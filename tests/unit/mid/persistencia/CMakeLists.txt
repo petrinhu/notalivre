@@ -35,7 +35,9 @@ foreach(nome IN ITEMS
     fallbackNuncaSobrescreve
     falhaNoFallbackNaoDeixaTemporario
     fallbackNaoRemoveArquivoAlheio
-    outroErroDeAberturaNaoVaiAoFallback)
+    outroErroDeAberturaNaoVaiAoFallback
+    arquivoRecebeCadaParteNaHora
+    aberturaDeLeituraRecusaLinkSimbolico)
     nl_registra_teste_qt(NAME mid.persistencia.arquivo.${nome} COMMAND tst_arquivo_copia ${nome})
     set_tests_properties(mid.persistencia.arquivo.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
