@@ -129,19 +129,9 @@ bool colunasConferem(const std::vector<ColunaCopia>& secao, std::span<const Colu
 
 // A seção da posição i tem de ser a entrada i do catálogo (DA-3.1c.42): a mais, repetida, fora de ordem ou de nome
 // desconhecido recusa na própria seção, antes das linhas dela.
-const EntradaDeCopia* entradaDaSecao(const CatalogoDeCopia& catalogo, QByteArrayView nome)
+bool secaoEhDaPosicao(const SecaoLida& secao, const CatalogoDeCopia& catalogo, std::size_t posicao)
 {
-    for (const EntradaDeCopia& entrada : catalogo.tabelas) {
-        if (entrada.catalogo.tabela == nome) {
-            return &entrada;
-        }
-    }
-    return nullptr;
-}
-
-Erro erroTabelaForaDoCatalogo()
-{
-    return erro("copia.tabela_fora_do_catalogo", "a cópia tem uma tabela que o catálogo deste app não conhece");
+    return posicao < catalogo.tabelas.size() && QByteArrayView(secao.nome) == catalogo.tabelas[posicao].catalogo.tabela;
 }
 
 bool valoresIguais(const Valor& esquerda, const Valor& direita)
@@ -431,6 +421,7 @@ private:
         if (auto cabecalho = passagem->leitor.cabecalho(); !cabecalho) {
             return std::unexpected(cabecalho.error());
         }
+        std::size_t posicao = 0;
         for (;;) {
             auto secao = passagem->leitor.proximaSecao();
             if (!secao) {
@@ -440,13 +431,16 @@ private:
                 break;
             }
             const SecaoLida& lida = **secao;
-            const EntradaDeCopia* entrada = entradaDaSecao(catalogo_, lida.nome);
-            if (entrada == nullptr) {
-                return std::unexpected(erroTabelaForaDoCatalogo());
+            if (!secaoEhDaPosicao(lida, catalogo_, posicao)) {
+                return std::unexpected(erroSecoesDivergentes());
             }
-            if (auto gravada = gravarSecao(sessao, passagem->leitor, lida, *entrada); !gravada) {
+            if (auto gravada = gravarSecao(sessao, passagem->leitor, lida, catalogo_.tabelas[posicao]); !gravada) {
                 return std::unexpected(gravada.error());
             }
+            ++posicao;
+        }
+        if (posicao != catalogo_.tabelas.size()) {
+            return std::unexpected(erroSecoesDivergentes());
         }
         return fecharComIdentidade(*passagem, copia_);
     }
@@ -635,8 +629,19 @@ Resultado<void> comBancoDeTrabalho(OperacoesDaRestauracao& operacoes, const Cata
                                    const CopiaGerada& copia,
                                    const std::function<Resultado<void>(BancoDeTrabalho&)>& corpo)
 {
-    static_cast<void>(operacoes); static_cast<void>(catalogo); static_cast<void>(copia); static_cast<void>(corpo);
-    return std::unexpected(erro("copia.nao_implementado", "operação de cópia ainda não implementada"));
+    auto banco = restaurar(operacoes, catalogo, copia);
+    if (!banco) {
+        return std::unexpected(banco.error());
+    }
+    auto resultado = corpo(*banco);
+    auto descartado = descartar(std::move(*banco));
+    if (!resultado) {
+        return std::unexpected(resultado.error());
+    }
+    if (!descartado) {
+        return std::unexpected(descartado.error());
+    }
+    return {};
 }
 
 Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operacoes, const CatalogoDeCopia& catalogo,
@@ -675,6 +680,7 @@ Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operaco
     if (auto cabecalho = passagem->leitor.cabecalho(); !cabecalho) {
         return std::unexpected(cabecalho.error());
     }
+    std::size_t posicao = 0;
     for (;;) {
         auto secao = passagem->leitor.proximaSecao();
         if (!secao) {
@@ -684,13 +690,16 @@ Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operaco
             break;
         }
         const SecaoLida& lida = **secao;
-        const EntradaDeCopia* entrada = entradaDaSecao(catalogo, lida.nome);
-        if (entrada == nullptr) {
-            return std::unexpected(erroTabelaForaDoCatalogo());
+        if (!secaoEhDaPosicao(lida, catalogo, posicao)) {
+            return std::unexpected(erroSecoesDivergentes());
         }
-        if (auto conferida = conferirSecao(**sessao, *entrada, passagem->leitor, lida); !conferida) {
+        if (auto conferida = conferirSecao(**sessao, catalogo.tabelas[posicao], passagem->leitor, lida); !conferida) {
             return std::unexpected(conferida.error());
         }
+        ++posicao;
+    }
+    if (posicao != catalogo.tabelas.size()) {
+        return std::unexpected(erroSecoesDivergentes());
     }
     return fecharComIdentidade(*passagem, copia);
 }
@@ -698,8 +707,9 @@ Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operaco
 Resultado<void> provarRestauracao(OperacoesDaRestauracao& operacoes, OperacoesDaConferencia& conferencia,
                                   const CatalogoDeCopia& catalogo, const CopiaGerada& copia)
 {
-    static_cast<void>(operacoes); static_cast<void>(conferencia); static_cast<void>(catalogo); static_cast<void>(copia);
-    return std::unexpected(erro("copia.nao_implementado", "operação de cópia ainda não implementada"));
+    return comBancoDeTrabalho(operacoes, catalogo, copia, [&](BancoDeTrabalho& banco) {
+        return conferir(banco, conferencia, catalogo, copia);
+    });
 }
 
 } // namespace nl::mid::persistencia

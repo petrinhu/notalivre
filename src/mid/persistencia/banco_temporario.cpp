@@ -117,7 +117,7 @@ Resultado<bool> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporar
     case DecisaoDoResto::Recusar:
         return std::unexpected(erroBancoOcupado());
     case DecisaoDoResto::ReaproveitarVazio:
-        return true;
+        return false;
     case DecisaoDoResto::CriarNovo:
         if (auto criado = ddl.executarDdl(ddlCriarTemporario()); !criado) {
             return std::unexpected(criado.error());
