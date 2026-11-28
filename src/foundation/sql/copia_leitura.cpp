@@ -498,16 +498,19 @@ std::expected<std::optional<Linha>, Erro> LeitorCopia::proximaLinha()
     if (!tamanho || *tamanho != secaoAtual_->colunas.size()) {
         return std::unexpected(formatoInvalido());
     }
+    // A linha nasce com uma posição por coluna, e cada valor entra por atribuição no índice. Sem append: o aviso de
+    // maybe-uninitialized do GCC 15 (job flatpak, -O3, log 46190165551) aponta para o temporário de
+    // QGenericArrayOps::Inserter::insertOne, que só o append e o emplace criam. Esta forma não chama nenhum dos dois;
+    // a prova é do CI, porque o GCC 16 local não reproduz o aviso.
+    const auto colunas = secaoAtual_->colunas.size();
     Linha linha;
-    for (const ColunaCopia& coluna : secaoAtual_->colunas) {
-        auto valor = lerValor(coluna.tipo);
+    linha.resize(static_cast<qsizetype>(colunas));
+    for (std::size_t i = 0; i < colunas; ++i) {
+        auto valor = lerValor(secaoAtual_->colunas[i].tipo);
         if (!valor) {
             return std::unexpected(valor.error());
         }
-        // Cópia, não movimento: mover um Valor (std::variant) para dentro do QList dispara maybe-uninitialized falso
-        // positivo no GCC 15 com -O3 no job flatpak (log do CI 46188170673). QByteArray e QDate copiam com custo de um
-        // incremento de contador, e o valor de origem morre logo depois.
-        linha.append(*valor);
+        linha[static_cast<qsizetype>(i)] = std::move(*valor);
     }
     ++linhasLidas_;
     return std::optional<Linha>{std::move(linha)};

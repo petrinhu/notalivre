@@ -243,6 +243,57 @@ std::expected<sql::CopiaBanco, nl::base::Erro> lerTudo(const QByteArray& arquivo
     return resultado;
 }
 
+// Dispositivo que entrega outro conteúdo no segundo seek(0). O primeiro é o da conferência; o segundo é o do
+// LeitorCopia::abrir, que volta ao começo para a passada de leitura (DA-3.1c.40).
+class DispositivoQueTrocaNoSegundoSeek : public QBuffer
+{
+public:
+    explicit DispositivoQueTrocaNoSegundoSeek(QByteArray depois) : depois_(std::move(depois)) {}
+
+    bool seek(qint64 posicao) override
+    {
+        if (posicao == 0 && ++seeks_ == 2) {
+            setData(depois_);
+        }
+        return QBuffer::seek(posicao);
+    }
+
+private:
+    QByteArray depois_;
+    int seeks_ = 0;
+};
+
+// Consome a cópia inteira pelo leitor e devolve o que o fechar devolveu.
+std::expected<QByteArray, nl::base::Erro> lerAteOFim(sql::LeitorCopia& leitor)
+{
+    auto cabecalho = leitor.cabecalho();
+    if (!cabecalho) {
+        return std::unexpected(cabecalho.error());
+    }
+    for (;;) {
+        auto secao = leitor.proximaSecao();
+        if (!secao) {
+            return std::unexpected(secao.error());
+        }
+        if (!secao->has_value()) {
+            break;
+        }
+        for (;;) {
+            auto linha = leitor.proximaLinha();
+            if (!linha) {
+                return std::unexpected(linha.error());
+            }
+            if (!linha->has_value()) {
+                break;
+            }
+        }
+        if (auto fechada = leitor.fecharSecao(); !fechada) {
+            return std::unexpected(fechada.error());
+        }
+    }
+    return leitor.fechar();
+}
+
 bool mesmoValor(const sql::Valor& esquerdo, const sql::Valor& direito)
 {
     if (esquerdo.index() != direito.index()) {
@@ -350,6 +401,7 @@ private slots:
     void codificacaoIgualADoQt();
     void escritorEntregaCadaLinhaAoDispositivo();
     void leitorNaoAdiantaMaisQueUmBloco();
+    void fecharDevolveOHashDoQueFoiLido();
 };
 
 void TstCopiaFormato::idaEVoltaDeCadaTipo()
@@ -624,6 +676,34 @@ void TstCopiaFormato::leitorNaoAdiantaMaisQueUmBloco()
     QCOMPARE(std::get<QByteArray>((**linha).at(0)), grande);
     QVERIFY2(origem.maiorPedido <= sql::kBlocoCopia,
              qPrintable(QStringLiteral("pedido de %1 bytes acima do bloco").arg(origem.maiorPedido)));
+}
+
+void TstCopiaFormato::fecharDevolveOHashDoQueFoiLido()
+{
+    // DA-3.1c.40: a cópia A é conferida, e no segundo seek(0) o dispositivo passa a entregar B, outro corpo válido com
+    // rodapé recalculado, do mesmo tamanho. O fechar tem de devolver o SHA-256 dos bytes que o leitor consumiu (B), não o
+    // da conferência (A).
+    const auto antes = escreverTudo(copiaDeTeste());
+    QVERIFY(antes.has_value());
+    sql::CopiaBanco trocada = copiaDeTeste();
+    trocada.secoes[0].linhas[0][1] = sql::Valor{QByteArray("b")};   // troca "a" por "b": mesmo tamanho
+    const auto depois = escreverTudo(trocada);
+    QVERIFY(depois.has_value());
+    QCOMPARE(depois->first.size(), antes->first.size());
+    QVERIFY(depois->first != antes->first);
+
+    DispositivoQueTrocaNoSegundoSeek origem(depois->first);
+    origem.setData(antes->first);
+    QVERIFY(origem.open(QIODevice::ReadOnly));
+    const auto conferido = sql::conferirArquivoCopia(origem);
+    QVERIFY2(conferido.has_value(), qPrintable(codigoDe(conferido)));
+    auto leitor = sql::LeitorCopia::abrir(origem, *conferido);
+    QVERIFY2(leitor.has_value(), qPrintable(codigoDe(leitor)));
+
+    const auto fim = lerAteOFim(*leitor);
+    QVERIFY2(fim.has_value(), qPrintable(codigoDe(fim)));
+    QCOMPARE(*fim, QCryptographicHash::hash(depois->first, QCryptographicHash::Sha256));
+    QVERIFY2(*fim != conferido->sha256(), "o fechar devolveu o SHA-256 da conferência, não o dos bytes lidos");
 }
 
 QTEST_GUILESS_MAIN(TstCopiaFormato)
