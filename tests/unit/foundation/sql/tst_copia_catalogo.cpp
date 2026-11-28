@@ -123,6 +123,7 @@ private slots:
     void cleanupTestCase() {}
     void catalogoQueCobreOBancoAceito();
     void tabelaForaDoCatalogoRecusada();
+    void tabelaDoCatalogoAusenteNoBancoRecusada();
     void colunaForaDoCatalogoRecusada();
     void tipoForaDaListaRecusado();
     void tipoForaDaListaRecusado_data();
@@ -171,6 +172,16 @@ void TstCopiaCatalogo::tabelaForaDoCatalogoRecusada()
     const auto indices = sql::conferirCompletude(catalogo, bancoCom({tabelaBanco("tabela_z", {colunaBanco("id", "int(11)")})}));
     QVERIFY(!indices.has_value());
     QCOMPARE(codigoDeValor(indices), QStringLiteral("copia.tabela_fora_do_catalogo"));
+}
+
+void TstCopiaCatalogo::tabelaDoCatalogoAusenteNoBancoRecusada()
+{
+    // Completude exata (DA-3.1c.46): o catálogo tem duas entradas e o banco tem só uma. A geração não grava cópia sem a
+    // seção da tabela que falta, e a restauração posicional a recusaria depois.
+    const std::vector<sql::EntradaCatalogo> dois{sql::entradaMigracoes(), catalogoDeTeste().front()};
+    const auto indices = sql::conferirCompletude(dois, bancoCom({migracaoBanco()}));
+    QVERIFY(!indices.has_value());
+    QCOMPARE(codigoDeValor(indices), QStringLiteral("copia.estrutura_divergente"));
 }
 
 void TstCopiaCatalogo::colunaForaDoCatalogoRecusada()
