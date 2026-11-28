@@ -82,7 +82,7 @@ DecisaoDoResto decidirResto(const std::optional<TemporarioLido>& lido, const std
 
 const Ddl& ddlCriarTemporario()
 {
-    static const Ddl ddl = Ddl::de("CREATE DATABASE " NL_NOME_DO_TEMPORARIO " CHARACTER SET " NL_CHARSET_DO_TEMPORARIO
+    static const Ddl ddl = Ddl::de("CREATE DATABASE " NL_NOME_DO_TEMPORARIO " CHARACTER SET " "utf8mb3"
                                    " COLLATE " NL_COLLATION_DO_TEMPORARIO);
     return ddl;
 }

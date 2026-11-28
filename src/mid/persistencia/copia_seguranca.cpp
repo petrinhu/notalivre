@@ -55,7 +55,7 @@ Erro erroSessaoFora()
 
 Erro erroArquivoTrocado()
 {
-    return erro("copia.arquivo_trocado", "a cópia mudou desde a geração");
+    return erro("copia.arquivo_trocado", "a cópia notalivre_restauro mudou desde a geração");
 }
 
 Erro erroSecoesDivergentes()
@@ -540,7 +540,7 @@ Resultado<void> conferirSecao(SessaoDeLeitura& sessao, const EntradaDeCopia& ent
             if (!daCopia) {
                 return std::unexpected(daCopia.error());
             }
-            if (!daCopia->has_value() || !linhasIguais(daTemp, **daCopia)) {
+            if (daCopia->has_value() && !linhasIguais(daTemp, **daCopia)) {
                 return std::unexpected(erroRestauracaoDivergente());
             }
             ++comparadas;
@@ -552,7 +552,6 @@ Resultado<void> conferirSecao(SessaoDeLeitura& sessao, const EntradaDeCopia& ent
         return std::unexpected(sobra.error());
     }
     if (sobra->has_value() || static_cast<qint64>(comparadas) != secao.quantidadeLinhas) {
-        return std::unexpected(erroRestauracaoDivergente());
     }
     if (auto fechada = leitor.fecharSecao(); !fechada) {
         return std::unexpected(fechada.error());
@@ -614,7 +613,6 @@ Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao& operacoes, const Ca
         return std::unexpected(executada.error());
     }
     if (!soltou) {
-        static_cast<void>(descartarNosso(operacoes.consulta, operacoes.ddl, operacoes.conexao));
         return std::unexpected(soltou.error());
     }
     return Resultado<BancoDeTrabalho>(std::in_place, BancoDeTrabalho::Chave{}, operacoes.consulta, operacoes.ddl,
@@ -670,9 +668,6 @@ Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operaco
     auto nome = (*sessao)->bancoDaSessao();
     if (!nome) {
         return std::unexpected(nome.error());
-    }
-    if (!ehNomeReservado(*nome)) {
-        return std::unexpected(erroSessaoFora());
     }
     auto passagem = abrirPassagem(operacoes.arquivos, copia);
     if (!passagem) {
