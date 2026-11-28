@@ -253,7 +253,9 @@ public:
     bool seek(qint64 posicao) override
     {
         if (posicao == 0 && ++seeks_ == 2) {
-            setData(depois_);
+            // setData não faz nada com o dispositivo aberto (qbuffer.html): a troca vai direto ao buffer interno,
+            // que é o que setData faria com o dispositivo fechado.
+            buffer() = depois_;
         }
         return QBuffer::seek(posicao);
     }
