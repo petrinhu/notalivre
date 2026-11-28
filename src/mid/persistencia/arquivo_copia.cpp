@@ -46,6 +46,24 @@ ssize_t escreverComWrite(int descritor, const std::byte* dados, std::size_t tama
     return ::write(descritor, dados, tamanho);
 }
 
+// Fecha o descritor do arquivo sem nome (O_TMPFILE) em toda saída, inclusive a de erro, para o arquivo sumir.
+class DescritorTemporario
+{
+public:
+    explicit DescritorTemporario(int descritor) noexcept : descritor_(descritor) {}
+    ~DescritorTemporario()
+    {
+        ::close(descritor_);
+    }
+    DescritorTemporario(const DescritorTemporario&) = delete;
+    DescritorTemporario& operator=(const DescritorTemporario&) = delete;
+
+    [[nodiscard]] int descritor() const noexcept { return descritor_; }
+
+private:
+    int descritor_;
+};
+
 // Caminho principal: arquivo sem nome. O kernel recusa com EOPNOTSUPP quando o sistema não tem O_TMPFILE e com EISDIR
 // quando o kernel é antigo demais para ele (open(2)).
 int abrirTemporarioSemNome(int descritorDaPasta)
@@ -63,7 +81,7 @@ bool semSuporteAoTmpfile(int codigoDoSistema)
 std::string nomeTemporario()
 {
     const QString aleatorio = QStringLiteral("%1").arg(
-        static_cast<qulonglong>(QRandomGenerator::securelyGenerated().generate64()), 16, 16, QLatin1Char('0'));
+        static_cast<qulonglong>(QRandomGenerator::system()->generate64()), 16, 16, QLatin1Char('0'));
     return ".nl-copia-tmp-" + aleatorio.toStdString();
 }
 

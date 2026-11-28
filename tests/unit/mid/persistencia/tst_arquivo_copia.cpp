@@ -4,10 +4,6 @@
 // DA-3.1c.7: o arquivo nasce 0600, nunca sobrescreve, não deixa resto quando a gravação falha, devolve código próprio
 // para falta de espaço e nomeia o arquivo sem dado pessoal. Escrita falsa entra pela costura de gravarCopiaNova.
 
-#include <nl/base/erro.h>
-#include <nl/mid/persistencia/arquivo_copia.h>
-#include <nl/mid/persistencia/pasta_copias.h>
-
 #include <QByteArray>
 #include <QDate>
 #include <QDateTime>
@@ -30,6 +26,10 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+
+#include <nl/base/erro.h>
+#include <nl/mid/persistencia/arquivo_copia.h>
+#include <nl/mid/persistencia/pasta_copias.h>
 
 namespace mid = nl::mid::persistencia;
 

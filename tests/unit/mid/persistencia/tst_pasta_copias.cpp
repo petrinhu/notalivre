@@ -3,9 +3,6 @@
 // Testes de unidade da pasta de cópias do Mid (NL-3.1c, passo 3): sem servidor. Cada slot prova uma linha de
 // DA-3.1c.7 (pasta 0700, do dono, sem seguir link) e de DA-3.1c.23 (XDG_DATA_HOME vazio ou relativo é ignorado).
 
-#include <nl/base/erro.h>
-#include <nl/mid/persistencia/pasta_copias.h>
-
 #include <QDir>
 #include <QFile>
 #include <QString>
@@ -16,6 +13,9 @@
 
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include <nl/base/erro.h>
+#include <nl/mid/persistencia/pasta_copias.h>
 
 namespace mid = nl::mid::persistencia;
 
