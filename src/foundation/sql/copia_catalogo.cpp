@@ -41,6 +41,11 @@ Erro tipoNaoSuportado()
     return detalhe::erroCopia("copia.tipo_nao_suportado", "tipo de coluna fora da lista da cópia");
 }
 
+Erro entradaAusenteNoBanco()
+{
+    return detalhe::erroCopia("copia.estrutura_divergente", "tabela do catálogo de cópia ausente no banco");
+}
+
 bool mesmoTexto(QByteArrayView esquerdo, QByteArrayView direito)
 {
     return std::string_view(esquerdo.data(), static_cast<std::size_t>(esquerdo.size()))
@@ -164,6 +169,12 @@ std::expected<std::vector<std::size_t>, Erro> conferirCompletude(std::span<const
             return std::unexpected(conferidas.error());
         }
         posicoes.push_back(*posicao);
+    }
+    // Completude exata (DA-3.1c.46): cada entrada do catálogo tem de estar no banco. Sem isso, a geração gravaria uma cópia
+    // sem a seção dessa tabela, e a restauração posicional a recusaria. Nomes de tabela são únicos no schema, então uma
+    // posição não se repete e o tamanho basta para conferir a cobertura.
+    if (posicoes.size() != catalogo.size()) {
+        return std::unexpected(entradaAusenteNoBanco());
     }
     // Ordem do catálogo, que é a da restauração, e não a ordem em que o banco devolveu as tabelas.
     std::sort(posicoes.begin(), posicoes.end());

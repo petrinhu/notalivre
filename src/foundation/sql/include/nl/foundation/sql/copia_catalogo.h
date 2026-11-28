@@ -92,11 +92,13 @@ struct LinhaMigracaoBanco {
 /// Erros: "copia.tipo_nao_suportado".
 [[nodiscard]] std::expected<TipoColunaCopia, nl::base::Erro> tipoDaColuna(const ColunaBanco& coluna);
 
-/// Completude (DA-3.1c.4): recusa o que a cópia não sabe levar e, nas tabelas que sabe, confere colunas (nome, ordem e
-/// tipo) e a chave primária. Devolve as posições no catálogo das tabelas do banco, em ordem de catálogo (a ordem da
-/// restauração). Tabela do catálogo ausente no banco não recusa: o schema do banco é conferido por conferirSchemaDaCopia.
+/// Completude exata (DA-3.1c.4 e DA-3.1c.46): recusa o que a cópia não sabe levar e, nas tabelas que sabe, confere colunas
+/// (nome, ordem e tipo) e a chave primária. Cada entrada do catálogo tem de ter tabela no banco: a ausente recusa, porque
+/// a geração não grava cópia sem a seção de uma tabela que o schema diz ter. Devolve as posições no catálogo das tabelas
+/// do banco, em ordem de catálogo (a ordem da restauração).
 /// Erros: "copia.objeto_nao_suportado" (visão, gatilho, rotina, evento, chave estrangeira, AUTO_INCREMENT, tabela sem
-/// chave primária), "copia.tabela_fora_do_catalogo", "copia.coluna_divergente", "copia.tipo_nao_suportado".
+/// chave primária), "copia.tabela_fora_do_catalogo", "copia.coluna_divergente", "copia.tipo_nao_suportado",
+/// "copia.estrutura_divergente" (entrada do catálogo ausente no banco).
 [[nodiscard]] std::expected<std::vector<std::size_t>, nl::base::Erro> conferirCompletude(
     std::span<const EntradaCatalogo> catalogo, const BancoDescrito& banco);
 
