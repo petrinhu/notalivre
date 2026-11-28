@@ -7,13 +7,15 @@
 #ifndef NL_FOUNDATION_SQL_COPIA_CATALOGO_H
 #define NL_FOUNDATION_SQL_COPIA_CATALOGO_H
 
+// QString antes do <string> do erro.h: o GCC 16 acusa sfinae-incomplete quando o QChar vem depois.
+#include <QString>
+#include <QByteArray>
+#include <QByteArrayView>
+
 #include "nl/base/erro.h"
 #include "nl/foundation/sql/consulta.h"
 #include "nl/foundation/sql/copia_formato.h"
 #include "nl/foundation/sql/migracao.h"
-
-#include <QByteArray>
-#include <QByteArrayView>
 
 #include <cstddef>
 #include <expected>
@@ -85,7 +87,7 @@ struct LinhaMigracaoBanco {
 /// descricao e aplicada_em da cópia (plano 2.1, passo h).
 [[nodiscard]] const EntradaCatalogo& entradaMigracoes();
 
-/// Tipo da cópia de uma coluna do banco. Lista fechada (DA-3.1c.5): inteiro com sinal (TINYINT a BIGINT), texto utf8mb4 com
+/// Tipo da cópia de uma coluna do banco. Lista fechada (DA-3.1c.5): inteiro com sinal (TINYINT, SMALLINT, MEDIUMINT, INT, BIGINT), texto utf8mb4 com
 /// utf8mb4_bin (VARCHAR e TEXT), bytes (BINARY, VARBINARY, BLOB), DATE e DATETIME(6).
 /// Erros: "copia.tipo_nao_suportado".
 [[nodiscard]] std::expected<TipoColunaCopia, nl::base::Erro> tipoDaColuna(const ColunaBanco& coluna);

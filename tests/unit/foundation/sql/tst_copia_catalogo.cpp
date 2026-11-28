@@ -3,15 +3,17 @@
 // Testes de unidade do catálogo de cópia (NL-3.1c, passo 2): completude, tipos, schema, isolamento e comparação de
 // estrutura, todos como funções puras sobre descrições de banco montadas à mão. Sem servidor e sem arquivo.
 
-#include <nl/base/erro.h>
 #include <nl/foundation/sql/copia_catalogo.h>
 #include <nl/foundation/sql/copia_formato.h>
 #include <nl/foundation/sql/migracao.h>
 
+#include <QString>
 #include <QByteArray>
 #include <QString>
 #include <QStringList>
 #include <QtTest>
+
+#include <nl/base/erro.h>
 
 #include <cstddef>
 #include <expected>
@@ -156,6 +158,11 @@ void TstCopiaCatalogo::catalogoQueCobreOBancoAceito()
     QCOMPARE(ordem->size(), std::size_t{2});
     QCOMPARE(ordem->at(0), std::size_t{0});
     QCOMPARE(ordem->at(1), std::size_t{1});
+
+    // MEDIUMINT entra como inteiro com sinal (DA-3.1c.30): a coluna dele cai na cópia como Inteiro.
+    const auto mediumint = sql::tipoDaColuna(colunaBanco("x", "mediumint(9)"));
+    QVERIFY(mediumint.has_value());
+    QVERIFY(*mediumint == sql::TipoColunaCopia::Inteiro);
 }
 
 void TstCopiaCatalogo::tabelaForaDoCatalogoRecusada()

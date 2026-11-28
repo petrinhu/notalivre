@@ -1,23 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Testes de unidade do formato da cópia do banco (NL-3.1c, passo 2): sem servidor e sem arquivo. Cada recusa afirma o
-// código exato. Os arquivos adulterados recalculam o SHA-256 do corpo, para o hash não mascarar a recusa que o slot prova;
-// só os slots que provam a ordem entre o hash e o parse deixam o hash errado de propósito.
+// Testes de unidade do formato da cópia (NL-3.1c, passos 2 e 2b): sem servidor e sem arquivo do sistema, sobre QBuffer.
+// Cada recusa afirma o código exato. Os arquivos adulterados recalculam o SHA-256 do corpo, para o hash não mascarar a
+// recusa que o slot prova. O QtCore só entra nos slots de oráculo (qtDecodificaAMesmaCopia, codificacaoIgualADoQt).
+
+#include <QString>
+#include <QByteArray>
+#include <QBuffer>
+#include <QCborArray>
+#include <QCborParserError>
+#include <QCborStreamWriter>
+#include <QCborValue>
+#include <QCryptographicHash>
+#include <QDate>
+#include <QStringList>
+#include <QtTest>
 
 #include <nl/base/erro.h>
 #include <nl/foundation/sql/copia_formato.h>
 #include <nl/foundation/sql/parametro.h>
 
-#include <QByteArray>
-#include <QCryptographicHash>
-#include <QDate>
-#include <QString>
-#include <QStringList>
-#include <QtTest>
-
+#include <algorithm>
 #include <cstdint>
 #include <expected>
 #include <limits>
+#include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -43,7 +51,7 @@ QByteArray sha256(QByteArrayView dados)
     return QCryptographicHash::hash(dados, QCryptographicHash::Sha256);
 }
 
-// Corpo com o rodapé de SHA-256 recalculado: a forma de um arquivo íntegro para o leitor.
+// Corpo com o rodapé de SHA-256 recalculado: a forma de um arquivo íntegro para a conferência.
 QByteArray comRodape(const QByteArray& corpo)
 {
     return corpo + sha256(corpo);
@@ -144,6 +152,97 @@ sql::CopiaBanco copiaMinima()
     return copia;
 }
 
+nl::base::Erro erroDeTeste(const char* mensagem)
+{
+    return nl::base::Erro{"copia.gravacao", std::nullopt, mensagem};
+}
+
+// Escreve a cópia com o escritor incremental sobre um QBuffer. Devolve os bytes e o ArquivoEscrito.
+std::expected<std::pair<QByteArray, sql::ArquivoEscrito>, nl::base::Erro> escreverTudo(const sql::CopiaBanco& copia)
+{
+    QByteArray bytes;
+    QBuffer destino(&bytes);
+    if (!destino.open(QIODevice::WriteOnly)) {
+        return std::unexpected(erroDeTeste("dispositivo de teste não abriu"));
+    }
+    sql::EscritorCopia escritor(destino);
+    if (auto iniciada = escritor.iniciar(copia.cabecalho, copia.secoes.size()); !iniciada) {
+        return std::unexpected(iniciada.error());
+    }
+    for (const sql::SecaoTabelaCopia& secao : copia.secoes) {
+        if (auto aberta = escritor.abrirSecao(secao.nome, secao.colunas, secao.linhas.size()); !aberta) {
+            return std::unexpected(aberta.error());
+        }
+        for (const sql::Linha& linha : secao.linhas) {
+            if (auto escrita = escritor.escreverLinha(linha); !escrita) {
+                return std::unexpected(escrita.error());
+            }
+        }
+        if (auto fechada = escritor.fecharSecao(); !fechada) {
+            return std::unexpected(fechada.error());
+        }
+    }
+    auto escrito = escritor.terminar();
+    if (!escrito) {
+        return std::unexpected(escrito.error());
+    }
+    return std::pair<QByteArray, sql::ArquivoEscrito>{bytes, *escrito};
+}
+
+// Lê um arquivo inteiro: conferência, cabeçalho, seções, linhas e fechamento. Nada é lido sem a conferência antes.
+std::expected<sql::CopiaBanco, nl::base::Erro> lerTudo(const QByteArray& arquivo)
+{
+    QBuffer origem;
+    origem.setData(arquivo);
+    if (!origem.open(QIODevice::ReadOnly)) {
+        return std::unexpected(erroDeTeste("dispositivo de teste não abriu"));
+    }
+    auto conferido = sql::conferirArquivoCopia(origem);
+    if (!conferido) {
+        return std::unexpected(conferido.error());
+    }
+    auto leitor = sql::LeitorCopia::abrir(origem, *conferido);
+    if (!leitor) {
+        return std::unexpected(leitor.error());
+    }
+    sql::CopiaBanco resultado;
+    auto cabecalho = leitor->cabecalho();
+    if (!cabecalho) {
+        return std::unexpected(cabecalho.error());
+    }
+    resultado.cabecalho = *cabecalho;
+    for (;;) {
+        auto secao = leitor->proximaSecao();
+        if (!secao) {
+            return std::unexpected(secao.error());
+        }
+        if (!secao->has_value()) {
+            break;
+        }
+        sql::SecaoTabelaCopia lida;
+        lida.nome = (*secao)->nome;
+        lida.colunas = (*secao)->colunas;
+        for (;;) {
+            auto linha = leitor->proximaLinha();
+            if (!linha) {
+                return std::unexpected(linha.error());
+            }
+            if (!linha->has_value()) {
+                break;
+            }
+            lida.linhas.append(std::move(**linha));
+        }
+        if (auto fechada = leitor->fecharSecao(); !fechada) {
+            return std::unexpected(fechada.error());
+        }
+        resultado.secoes.push_back(std::move(lida));
+    }
+    if (auto fim = leitor->fechar(); !fim) {
+        return std::unexpected(fim.error());
+    }
+    return resultado;
+}
+
 bool mesmoValor(const sql::Valor& esquerdo, const sql::Valor& direito)
 {
     if (esquerdo.index() != direito.index()) {
@@ -209,11 +308,19 @@ bool mesmaCopia(const sql::CopiaBanco& esquerda, const sql::CopiaBanco& direita)
     return true;
 }
 
-// Corpo mínimo com um item no lugar do cabeçalho: o leitor tem de recusar esse item pelo perfil.
-QByteArray arquivoComItem(const QByteArray& itemHex)
+// Dispositivo que anota o maior pedido de leitura. Testa que o leitor não puxa mais que um bloco por vez.
+class DispositivoMedido : public QBuffer
 {
-    return comRodape(prefixoDoCorpo() + QByteArray::fromHex(itemHex));
-}
+public:
+    qint64 maiorPedido = 0;
+
+protected:
+    qint64 readData(char* dados, qint64 maximo) override
+    {
+        maiorPedido = std::max(maiorPedido, maximo);
+        return QBuffer::readData(dados, maximo);
+    }
+};
 
 } // namespace
 
@@ -231,12 +338,18 @@ private slots:
     void hashErradoEMalformadoRecusadoPeloHash();
     void qualquerByteTrocadoOuCorteRecusado();
     void formatoDesconhecidoRecusado();
+    void formatoDesconhecidoRecusado_data();
     void versaoDeFormatoMaisNovaRecusada();
+    void versaoDeFormatoMaisNovaRecusada_data();
     void comprimentoMaiorQueOArquivoRecusado();
     void itemForaDoPerfilRecusado();
     void itemForaDoPerfilRecusado_data();
     void textoComUtf8InvalidoRecusado();
     void rodapeDaTabelaDivergenteRecusado();
+    void qtDecodificaAMesmaCopia();
+    void codificacaoIgualADoQt();
+    void escritorEntregaCadaLinhaAoDispositivo();
+    void leitorNaoAdiantaMaisQueUmBloco();
 };
 
 void TstCopiaFormato::idaEVoltaDeCadaTipo()
@@ -244,9 +357,9 @@ void TstCopiaFormato::idaEVoltaDeCadaTipo()
     // Inteiro mínimo, máximo, zero e negativo; texto de 4 bytes e maior que 256; bytes com os 256 valores; data;
     // instante com microssegundos; nulo em cada coluna.
     const sql::CopiaBanco original = copiaDeTeste();
-    const auto arquivo = sql::escreverCopia(original);
-    QVERIFY(arquivo.has_value());
-    const auto lida = sql::lerCopia(arquivo->bytes);
+    const auto escrito = escreverTudo(original);
+    QVERIFY(escrito.has_value());
+    const auto lida = lerTudo(escrito->first);
     QVERIFY(lida.has_value());
     QVERIFY(mesmaCopia(original, *lida));
 }
@@ -254,153 +367,259 @@ void TstCopiaFormato::idaEVoltaDeCadaTipo()
 void TstCopiaFormato::codificacaoDeterministica()
 {
     // Mesma cópia, mesmos bytes; e ler e escrever de novo devolve os mesmos bytes (forma mais curta em toda parte).
-    const auto primeiro = sql::escreverCopia(copiaDeTeste());
-    const auto segundo = sql::escreverCopia(copiaDeTeste());
+    const auto primeiro = escreverTudo(copiaDeTeste());
+    const auto segundo = escreverTudo(copiaDeTeste());
     QVERIFY(primeiro.has_value());
     QVERIFY(segundo.has_value());
-    QCOMPARE(primeiro->bytes, segundo->bytes);
+    QCOMPARE(primeiro->first, segundo->first);
 
-    const auto relida = sql::lerCopia(primeiro->bytes);
+    const auto relida = lerTudo(primeiro->first);
     QVERIFY(relida.has_value());
-    const auto reescrita = sql::escreverCopia(*relida);
+    const auto reescrita = escreverTudo(*relida);
     QVERIFY(reescrita.has_value());
-    QCOMPARE(reescrita->bytes, primeiro->bytes);
+    QCOMPARE(reescrita->first, primeiro->first);
 }
 
 void TstCopiaFormato::sha256DoArquivoInteiroDevolvido()
 {
-    // A escrita devolve o SHA-256 de todos os bytes do arquivo (2.2, item 1); o rodapé guarda o SHA-256 do corpo.
-    const auto arquivo = sql::escreverCopia(copiaDeTeste());
-    QVERIFY(arquivo.has_value());
-    QCOMPARE(arquivo->sha256, sha256(arquivo->bytes));
-    QCOMPARE(arquivo->bytes.last(kRodape), sha256(corpoDe(arquivo->bytes)));
+    // O terminar devolve o SHA-256 de todos os bytes escritos (2.2, item 1); o rodapé guarda o SHA-256 do corpo.
+    const auto escrito = escreverTudo(copiaDeTeste());
+    QVERIFY(escrito.has_value());
+    QCOMPARE(escrito->second.sha256, sha256(escrito->first));
+    QCOMPARE(escrito->second.tamanho, qint64{escrito->first.size()});
+    QCOMPARE(escrito->first.last(kRodape), sha256(corpoDe(escrito->first)));
 }
 
 void TstCopiaFormato::hashErradoRecusadoAntesDoParse()
 {
     // Um caractere trocado na marca mantém o CBOR válido e o texto UTF-8 válido. Só o hash, conferido antes do parse, o
-    // recusa: se o parse rodasse antes, a resposta seria copia.formato_desconhecido e o slot reprova.
-    const auto arquivo = sql::escreverCopia(copiaMinima());
-    QVERIFY(arquivo.has_value());
-    QByteArray adulterado = arquivo->bytes;
+    // recusa: se o parse rodasse antes, a resposta seria copia.formato_desconhecido e o slot reprova (M5).
+    const auto escrito = escreverTudo(copiaMinima());
+    QVERIFY(escrito.has_value());
+    QByteArray adulterado = escrito->first;
     const qsizetype posicao = adulterado.indexOf("NLCOPIA");
     QVERIFY(posicao > 0);
     adulterado[posicao] = 'X';
-    QCOMPARE(codigoDe(sql::lerCopia(adulterado)), QStringLiteral("copia.arquivo_corrompido"));
+    QCOMPARE(codigoDe(lerTudo(adulterado)), QStringLiteral("copia.arquivo_corrompido"));
 }
 
 void TstCopiaFormato::hashErradoEMalformadoRecusadoPeloHash()
 {
-    // Corpo que não é CBOR do perfil (indefinido, 0x9f), com rodapé que não confere. Recusa pelo hash, não pelo parse.
-    QByteArray arquivo = QByteArray::fromHex("9f") + QByteArray(kRodape, '\0');
-    QCOMPARE(codigoDe(sql::lerCopia(arquivo)), QStringLiteral("copia.arquivo_corrompido"));
+    // Corpo que não é CBOR do perfil (indefinido, 0x9f), com rodapé que não confere. Recusa pelo hash, não pelo parse (M6).
+    const QByteArray arquivo = QByteArray::fromHex("9f") + QByteArray(kRodape, '\0');
+    QCOMPARE(codigoDe(lerTudo(arquivo)), QStringLiteral("copia.arquivo_corrompido"));
 }
 
 void TstCopiaFormato::qualquerByteTrocadoOuCorteRecusado()
 {
     // Todo byte trocado e todo corte de um arquivo pequeno são recusados: nenhum arquivo adulterado vira cópia válida.
-    const auto arquivo = sql::escreverCopia(copiaMinima());
-    QVERIFY(arquivo.has_value());
-    QVERIFY(sql::lerCopia(arquivo->bytes).has_value());
-    for (qsizetype posicao = 0; posicao < arquivo->bytes.size(); ++posicao) {
-        QByteArray trocado = arquivo->bytes;
+    const auto escrito = escreverTudo(copiaMinima());
+    QVERIFY(escrito.has_value());
+    const QByteArray& bytes = escrito->first;
+    QVERIFY(lerTudo(bytes).has_value());
+    for (qsizetype posicao = 0; posicao < bytes.size(); ++posicao) {
+        QByteArray trocado = bytes;
         trocado[posicao] = static_cast<char>(trocado[posicao] ^ 0x01);
-        QVERIFY2(!sql::lerCopia(trocado).has_value(), qPrintable(QStringLiteral("byte %1 trocado foi aceito").arg(posicao)));
+        QVERIFY2(!lerTudo(trocado).has_value(), qPrintable(QStringLiteral("byte %1 trocado foi aceito").arg(posicao)));
     }
-    for (qsizetype corte = 0; corte < arquivo->bytes.size(); ++corte) {
-        QVERIFY2(!sql::lerCopia(arquivo->bytes.first(corte)).has_value(),
-                 qPrintable(QStringLiteral("corte em %1 foi aceito").arg(corte)));
+    for (qsizetype corte = 0; corte < bytes.size(); ++corte) {
+        QVERIFY2(!lerTudo(bytes.first(corte)).has_value(), qPrintable(QStringLiteral("corte em %1 foi aceito").arg(corte)));
     }
 }
 
 void TstCopiaFormato::formatoDesconhecidoRecusado()
 {
-    // Marca de outro formato, com o rodapé recalculado: o hash passa e a marca recusa.
-    const auto arquivo = sql::escreverCopia(copiaMinima());
-    QVERIFY(arquivo.has_value());
-    QByteArray corpo = corpoDe(arquivo->bytes);
-    const qsizetype posicao = corpo.indexOf("NLCOPIA");
-    QVERIFY(posicao > 0);
-    corpo[posicao + 6] = 'X';
-    QCOMPARE(codigoDe(sql::lerCopia(comRodape(corpo))), QStringLiteral("copia.formato_desconhecido"));
+    QFETCH(QByteArray, corpo);
+    QCOMPARE(codigoDe(lerTudo(comRodape(corpo))), QStringLiteral("copia.formato_desconhecido"));
+}
+
+void TstCopiaFormato::formatoDesconhecidoRecusado_data()
+{
+    QTest::addColumn<QByteArray>("corpo");
+    // Marca de outro formato, com versão 1 e o resto do corpo qualquer: a marca é conferida antes de tudo o mais.
+    QTest::newRow("marca errada") << QByteArray::fromHex("84" "674e4c434f504958" "01" "80");
+    // Versão 0 não existe no formato: abaixo do mínimo, é desconhecida, não mais nova.
+    QTest::newRow("versao 0") << QByteArray::fromHex("84" "674e4c434f504941" "00" "80");
 }
 
 void TstCopiaFormato::versaoDeFormatoMaisNovaRecusada()
 {
-    // A versão de formato é o inteiro 1 logo depois da marca. Versão 2, com o rodapé recalculado, é recusada.
-    const auto arquivo = sql::escreverCopia(copiaMinima());
-    QVERIFY(arquivo.has_value());
-    QByteArray corpo = corpoDe(arquivo->bytes);
-    const qsizetype posicao = corpo.indexOf("NLCOPIA");
-    QVERIFY(posicao > 0);
-    const qsizetype versao = posicao + 7;
-    QVERIFY(corpo.at(versao) == 0x01);
-    corpo[versao] = 0x02;
-    QCOMPARE(codigoDe(sql::lerCopia(comRodape(corpo))), QStringLiteral("copia.formato_desconhecido"));
+    QFETCH(QByteArray, corpo);
+    QCOMPARE(codigoDe(lerTudo(comRodape(corpo))), QStringLiteral("copia.formato_mais_novo"));
+}
+
+void TstCopiaFormato::versaoDeFormatoMaisNovaRecusada_data()
+{
+    QTest::addColumn<QByteArray>("corpo");
+    // Versão 2 com corpo de 4 itens, e versão 2 num corpo de 5 itens: a versão é conferida antes da quantidade (DA-3.1c.28).
+    QTest::newRow("versao 2 com 4 itens") << QByteArray::fromHex("84" "674e4c434f504941" "02" "80");
+    QTest::newRow("corpo de 5 itens com versao 2") << QByteArray::fromHex("85" "674e4c434f504941" "02" "80");
 }
 
 void TstCopiaFormato::comprimentoMaiorQueOArquivoRecusado()
 {
     // Marca de texto de 2^40 bytes e de 64 MiB + 1 (acima do teto por valor), e lista de 2^64-1 itens: formato inválido,
-    // antes de qualquer alocação. Texto de 40 bytes declarados com 8 no corpo e 32 no rodapé (o excesso máximo): o tipo e o
-    // teto passam, e a recusa é de arquivo corrompido, código que o caminho seguinte nunca produz (M7 morre aqui).
-    QCOMPARE(codigoDe(sql::lerCopia(comRodape(QByteArray::fromHex("847b0000010000000000")))),
+    // antes de qualquer alocação. Texto de 40 bytes declarados com 8 no corpo: comprimento além do corpo, que é estrutura
+    // inválida e não integridade, então formato inválido (DA-3.1c.28, M7 morre por esta asserção).
+    QCOMPARE(codigoDe(lerTudo(comRodape(QByteArray::fromHex("847b0000010000000000")))), QStringLiteral("copia.formato_invalido"));
+    QCOMPARE(codigoDe(lerTudo(comRodape(QByteArray::fromHex("847b0000000004000001")))), QStringLiteral("copia.formato_invalido"));
+    QCOMPARE(codigoDe(lerTudo(comRodape(QByteArray::fromHex("849bffffffffffffffff")))), QStringLiteral("copia.formato_invalido"));
+    QCOMPARE(codigoDe(lerTudo(comRodape(prefixoDoCorpo() + QByteArray::fromHex("85" "00" "7828") + QByteArray(8, 'a')))),
              QStringLiteral("copia.formato_invalido"));
-    QCOMPARE(codigoDe(sql::lerCopia(comRodape(QByteArray::fromHex("847b0000000004000001")))),
-             QStringLiteral("copia.formato_invalido"));
-    QCOMPARE(codigoDe(sql::lerCopia(comRodape(QByteArray::fromHex("849bffffffffffffffff")))),
-             QStringLiteral("copia.formato_invalido"));
-    QCOMPARE(codigoDe(sql::lerCopia(comRodape(prefixoDoCorpo() + QByteArray::fromHex("85" "00" "7828")
-                                              + QByteArray(8, 'a')))),
-             QStringLiteral("copia.arquivo_corrompido"));
 }
 
 void TstCopiaFormato::itemForaDoPerfilRecusado()
 {
     QFETCH(QByteArray, itemHex);
-    QFETCH(QString, motivo);
-    Q_UNUSED(motivo);
-    QCOMPARE(codigoDe(sql::lerCopia(arquivoComItem(itemHex))), QStringLiteral("copia.formato_invalido"));
+    QCOMPARE(codigoDe(lerTudo(comRodape(prefixoDoCorpo() + QByteArray::fromHex(itemHex)))),
+             QStringLiteral("copia.formato_invalido"));
 }
 
 void TstCopiaFormato::itemForaDoPerfilRecusado_data()
 {
     QTest::addColumn<QByteArray>("itemHex");
-    QTest::addColumn<QString>("motivo");
-    QTest::newRow("tamanho indefinido") << QByteArray("9f") << QStringLiteral("indefinido");
-    QTest::newRow("tag fora do perfil") << QByteArray("c000") << QStringLiteral("tag");
-    QTest::newRow("ponto flutuante") << QByteArray("f93c00") << QStringLiteral("flutuante");
-    QTest::newRow("inteiro fora da forma mais curta") << QByteArray("1805") << QStringLiteral("inteiro");
-    QTest::newRow("comprimento fora da forma mais curta") << QByteArray("780161") << QStringLiteral("comprimento");
-    QTest::newRow("simples fora do perfil") << QByteArray("f5") << QStringLiteral("simples");
-    QTest::newRow("mapa fora do perfil") << QByteArray("a0") << QStringLiteral("mapa");
+    QTest::newRow("tamanho indefinido") << QByteArray("9f");
+    QTest::newRow("tag fora do perfil") << QByteArray("c000");
+    QTest::newRow("ponto flutuante") << QByteArray("f93c00");
+    QTest::newRow("inteiro fora da forma mais curta") << QByteArray("1805");
+    QTest::newRow("comprimento fora da forma mais curta") << QByteArray("780161");
+    QTest::newRow("simples fora do perfil") << QByteArray("f5");
+    QTest::newRow("mapa fora do perfil") << QByteArray("a0");
 }
 
 void TstCopiaFormato::textoComUtf8InvalidoRecusado()
 {
     // Cabeçalho de 5 itens, instante 0, versão de app com o byte 0xff (UTF-8 inválido), com o rodapé recalculado.
     const QByteArray corpo = prefixoDoCorpo() + QByteArray::fromHex("85" "00" "61ff");
-    QCOMPARE(codigoDe(sql::lerCopia(comRodape(corpo))), QStringLiteral("copia.formato_invalido"));
+    QCOMPARE(codigoDe(lerTudo(comRodape(corpo))), QStringLiteral("copia.formato_invalido"));
 }
 
 void TstCopiaFormato::rodapeDaTabelaDivergenteRecusado()
 {
     // O último item do corpo é o rodapé da última seção: array de 2, contagem (uma linha) e SHA-256 do bloco de linhas.
     // Adulterar a contagem ou o SHA-256 dessa seção, com o SHA-256 do corpo recalculado, tem de recusar por arquivo corrompido.
-    const auto arquivo = sql::escreverCopia(copiaMinima());
-    QVERIFY(arquivo.has_value());
-    const QByteArray corpo = corpoDe(arquivo->bytes);
+    const auto escrito = escreverTudo(copiaMinima());
+    QVERIFY(escrito.has_value());
+    const QByteArray corpo = corpoDe(escrito->first);
     QVERIFY(corpo.size() >= 36);
     QVERIFY(corpo.at(corpo.size() - 36) == static_cast<char>(0x82));
     QVERIFY(corpo.at(corpo.size() - 35) == 0x01);
 
     QByteArray contagem = corpo;
     contagem[corpo.size() - 35] = 0x02;
-    QCOMPARE(codigoDe(sql::lerCopia(comRodape(contagem))), QStringLiteral("copia.arquivo_corrompido"));
+    QCOMPARE(codigoDe(lerTudo(comRodape(contagem))), QStringLiteral("copia.arquivo_corrompido"));
 
     QByteArray sha = corpo;
     sha[corpo.size() - 1] = static_cast<char>(sha.at(corpo.size() - 1) ^ 0x01);
-    QCOMPARE(codigoDe(sql::lerCopia(comRodape(sha))), QStringLiteral("copia.arquivo_corrompido"));
+    QCOMPARE(codigoDe(lerTudo(comRodape(sha))), QStringLiteral("copia.arquivo_corrompido"));
+}
+
+void TstCopiaFormato::qtDecodificaAMesmaCopia()
+{
+    // Oráculo do QtCore: o QCborValue decodifica o corpo do nosso escritor e acha os mesmos valores.
+    const auto escrito = escreverTudo(copiaDeTeste());
+    QVERIFY(escrito.has_value());
+    QCborParserError erro;
+    const QCborValue valor = QCborValue::fromCbor(corpoDe(escrito->first), &erro);
+    QVERIFY(erro.error == QCborError::NoError);
+    QVERIFY(valor.isArray());
+    const QCborArray corpoArray = valor.toArray();
+    QCOMPARE(corpoArray.size(), qsizetype{4});
+    QCOMPARE(corpoArray.at(0).toString(), QStringLiteral("NLCOPIA"));
+    QCOMPARE(corpoArray.at(1).toInteger(), qint64{1});
+    QCOMPARE(corpoArray.at(2).toArray().at(0).toInteger(), qint64{1798761600});
+    const QCborArray secoes = corpoArray.at(3).toArray();
+    QCOMPARE(secoes.size(), qsizetype{2});
+    const QCborArray primeira = secoes.at(0).toArray();
+    QCOMPARE(primeira.at(0).toString(), QStringLiteral("tabela_teste"));
+    const QCborArray linhas = primeira.at(2).toArray();
+    QCOMPARE(linhas.size(), qsizetype{4});
+    QCOMPARE(linhas.at(0).toArray().at(0).toInteger(), std::numeric_limits<qint64>::min());
+    QCOMPARE(linhas.at(0).toArray().at(2).toByteArray().size(), qsizetype{256});
+    QVERIFY(linhas.at(3).toArray().at(1).isNull());
+}
+
+void TstCopiaFormato::codificacaoIgualADoQt()
+{
+    // Oráculo do QtCore no perfil: o corpo do nosso escritor, com uma seção de cabeçalho conhecido e sem seções, é igual ao
+    // que o QCborStreamWriter grava para a mesma estrutura (forma mais curta em toda parte).
+    sql::CabecalhoCopia cabecalho;
+    cabecalho.instanteUtcSegundos = 5;
+    cabecalho.versaoApp = QByteArray("a");
+    cabecalho.familiaServidor = QByteArray("b");
+    cabecalho.versaoServidor = QByteArray("c");
+    const auto escrito = escreverTudo(sql::CopiaBanco{cabecalho, {}});
+    QVERIFY(escrito.has_value());
+
+    QByteArray oraculo;
+    QBuffer destino(&oraculo);
+    QVERIFY(destino.open(QIODevice::WriteOnly));
+    QCborStreamWriter escritorQt(&destino);
+    escritorQt.startArray(4);
+    escritorQt.append(QLatin1StringView(sql::kMarcaCopia));
+    escritorQt.append(qint64{1});
+    escritorQt.startArray(5);
+    escritorQt.append(qint64{5});
+    escritorQt.append(QLatin1StringView("a"));
+    escritorQt.append(QLatin1StringView("b"));
+    escritorQt.append(QLatin1StringView("c"));
+    escritorQt.startArray(0);
+    escritorQt.endArray();
+    escritorQt.startArray(0);
+    escritorQt.endArray();
+    QCOMPARE(corpoDe(escrito->first), oraculo);
+}
+
+void TstCopiaFormato::escritorEntregaCadaLinhaAoDispositivo()
+{
+    // Cada linha entra no dispositivo ao ser escrita: o tamanho do buffer cresce a cada linha, sem acumular a seção.
+    QByteArray bytes;
+    QBuffer destino(&bytes);
+    QVERIFY(destino.open(QIODevice::WriteOnly));
+    sql::EscritorCopia escritor(destino);
+    QVERIFY(escritor.iniciar(cabecalhoDeTeste(), 1).has_value());
+    const std::vector<sql::ColunaCopia> colunas{sql::ColunaCopia{QByteArray("id"), sql::TipoColunaCopia::Inteiro}};
+    QVERIFY(escritor.abrirSecao(QByteArray("tabela_longa"), colunas, 3).has_value());
+    qint64 antes = bytes.size();
+    for (qint64 i = 0; i < 3; ++i) {
+        QVERIFY(escritor.escreverLinha(sql::Linha{inteiroDe(i)}).has_value());
+        QVERIFY2(bytes.size() > antes, qPrintable(QStringLiteral("linha %1 não entrou no dispositivo").arg(i)));
+        antes = bytes.size();
+    }
+    QVERIFY(escritor.fecharSecao().has_value());
+    QVERIFY(escritor.terminar().has_value());
+}
+
+void TstCopiaFormato::leitorNaoAdiantaMaisQueUmBloco()
+{
+    // Valor de 200 KiB: o leitor puxa do dispositivo em pedidos de no máximo um bloco, e o valor volta inteiro.
+    sql::CopiaBanco copia;
+    copia.cabecalho = cabecalhoDeTeste();
+    sql::SecaoTabelaCopia tabela;
+    tabela.nome = QByteArray("tabela_grande");
+    tabela.colunas = {sql::ColunaCopia{QByteArray("dados"), sql::TipoColunaCopia::Bytes}};
+    const QByteArray grande(200 * 1024, 'g');
+    tabela.linhas.append(sql::Linha{sql::Valor{grande}});
+    copia.secoes.push_back(tabela);
+    const auto escrito = escreverTudo(copia);
+    QVERIFY(escrito.has_value());
+
+    DispositivoMedido origem;
+    origem.setData(escrito->first);
+    QVERIFY(origem.open(QIODevice::ReadOnly));
+    const auto conferido = sql::conferirArquivoCopia(origem);
+    QVERIFY(conferido.has_value());
+    origem.maiorPedido = 0;
+    auto leitor = sql::LeitorCopia::abrir(origem, *conferido);
+    QVERIFY(leitor.has_value());
+    QVERIFY(leitor->cabecalho().has_value());
+    const auto secao = leitor->proximaSecao();
+    QVERIFY(secao.has_value() && secao->has_value());
+    const auto linha = leitor->proximaLinha();
+    QVERIFY(linha.has_value() && linha->has_value());
+    QCOMPARE(std::get<QByteArray>((**linha).at(0)), grande);
+    QVERIFY2(origem.maiorPedido <= sql::kBlocoCopia,
+             qPrintable(QStringLiteral("pedido de %1 bytes acima do bloco").arg(origem.maiorPedido)));
 }
 
 QTEST_GUILESS_MAIN(TstCopiaFormato)

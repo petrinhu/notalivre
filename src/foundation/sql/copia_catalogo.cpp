@@ -123,7 +123,7 @@ std::expected<TipoColunaCopia, Erro> tipoDaColuna(const ColunaBanco& coluna)
         argumentos.chop(1);
     }
 
-    if (base == "tinyint" || base == "smallint" || base == "int" || base == "bigint") {
+    if (base == "tinyint" || base == "smallint" || base == "mediumint" || base == "int" || base == "bigint") {
         return TipoColunaCopia::Inteiro;
     }
     if (base == "varchar" || base == "text") {

@@ -1,23 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Formato da cópia do banco (NL-3.1c, passo 2): regra pura, sem servidor e sem arquivo. O arquivo é o corpo CBOR do perfil
-// (RFC 8949, forma determinística) seguido de 32 bytes com o SHA-256 do corpo. Quem lê confere o rodapé antes de qualquer
-// parse, e recusa todo item fora do perfil, inclusive o que não está na forma mais curta.
+// Formato da cópia do banco (NL-3.1c, passos 2 e 2b): regra pura sobre QIODevice, sem servidor e sem arquivo do sistema.
+// O arquivo é o corpo CBOR do perfil (RFC 8949, forma determinística) seguido de 32 bytes com o SHA-256 do corpo. Escrita e
+// leitura são incrementais (DA-3.1c.33): a linha entra no dispositivo na hora, e o leitor não guarda mais que um bloco.
+// Escritor e leitor são próprios (DA-3.1c.26); o QtCore só aparece nos testes, como oráculo.
 
 #ifndef NL_FOUNDATION_SQL_COPIA_FORMATO_H
 #define NL_FOUNDATION_SQL_COPIA_FORMATO_H
 
-#include "nl/base/erro.h"
-#include "nl/foundation/sql/parametro.h"
-
+// QString antes do <string> do erro.h: o GCC 16 acusa sfinae-incomplete quando o QChar vem depois.
+#include <QString>
 #include <QByteArray>
 #include <QByteArrayView>
+#include <QCryptographicHash>
+#include <QIODevice>
+
+#include "nl/base/erro.h"
+#include "nl/foundation/sql/parametro.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace nl::foundation::sql {
@@ -26,6 +32,7 @@ inline constexpr int kVersaoFormatoCopia = 1;
 inline constexpr qsizetype kTamanhoRodapeCopia = 32;               // SHA-256 do corpo, em bytes crus
 inline constexpr qsizetype kTamanhoChecksumMigracao = 32;          // SHA-256 do SQL de cada migração
 inline constexpr std::size_t kTetoValorCopia = std::size_t{64} * 1024 * 1024;   // 64 MiB por valor (DA-3.1c.3)
+inline constexpr qsizetype kBlocoCopia = qsizetype{64} * 1024;     // bloco de leitura e de conferência (DA-3.1c.33)
 inline constexpr char kMarcaCopia[] = "NLCOPIA";
 
 /// Tipo de uma coluna na cópia. Lista fechada (DA-3.1c.5): o que não está aqui recusa.
@@ -42,13 +49,6 @@ struct ColunaCopia {
     TipoColunaCopia tipo = TipoColunaCopia::Inteiro;
 };
 
-/// Uma tabela da cópia: nome, colunas na ordem da tabela e as linhas, com um Valor por coluna (Nulo quando é nulo).
-struct SecaoTabelaCopia {
-    QByteArray nome;
-    std::vector<ColunaCopia> colunas;
-    Linhas linhas;
-};
-
 /// Migração aplicada no banco de origem: versão a partir de 1 e o SHA-256 do SQL (32 bytes).
 struct MigracaoCopia {
     int versao = 0;
@@ -63,27 +63,129 @@ struct CabecalhoCopia {
     std::vector<MigracaoCopia> migracoes;  // o schema da cópia: versões 1..N
 };
 
+/// Uma tabela da cópia: nome, colunas no começo da seção (DA-3.1c.27) e as linhas, com um Valor por coluna (Nulo quando é nulo).
+struct SecaoTabelaCopia {
+    QByteArray nome;
+    std::vector<ColunaCopia> colunas;
+    Linhas linhas;
+};
+
+/// Cópia inteira em memória: só para testes e para o modelo de comparação. A cópia de produção não a monta (DA-3.1c.33).
 struct CopiaBanco {
     CabecalhoCopia cabecalho;
     std::vector<SecaoTabelaCopia> secoes;
 };
 
-/// Arquivo escrito e o SHA-256 de todos os seus bytes, que a geração guarda só na memória (DA-3.1c.20).
-struct ArquivoCopia {
-    QByteArray bytes;
+/// Arquivo escrito: tamanho e o SHA-256 de todos os bytes, que o chamador guarda só na memória (DA-3.1c.20).
+struct ArquivoEscrito {
+    qint64 tamanho = 0;
     QByteArray sha256;
 };
 
-/// Escreve a cópia. Erros: "copia.formato_invalido" (valor de tipo errado, tamanho acima do teto, checksum fora de 32 bytes,
-/// data ou instante fora da forma).
-[[nodiscard]] std::expected<ArquivoCopia, nl::base::Erro> escreverCopia(const CopiaBanco& copia);
+/// Arquivo cujo SHA-256 do corpo foi conferido contra o rodapé, em passada própria. Só conferirArquivoCopia constrói
+/// este tipo, e só o LeitorCopia o aceita: o hash vem antes do parse por construção (DA-3.1c.33).
+class ArquivoConferido {
+public:
+    [[nodiscard]] qint64 tamanho() const noexcept { return tamanho_; }
+    [[nodiscard]] const QByteArray& sha256() const noexcept { return sha256_; }
 
-/// Lê e confere o arquivo: primeiro o SHA-256 do corpo, depois o perfil, item a item.
-/// Erros: "copia.arquivo_corrompido" (tamanho menor que o rodapé, SHA-256 que não confere, contagem ou SHA-256 de
-/// seção que não batem, texto ou bytes com comprimento além do resto do corpo), "copia.formato_desconhecido" (marca ou
-/// versão de formato diferente da conhecida, inclusive mais nova), "copia.formato_invalido" (item fora do perfil, teto de
-/// 64 MiB por valor, UTF-8 inválido, valor de tipo errado).
-[[nodiscard]] std::expected<CopiaBanco, nl::base::Erro> lerCopia(QByteArrayView arquivo);
+private:
+    ArquivoConferido(qint64 tamanho, QByteArray sha256) : tamanho_(tamanho), sha256_(std::move(sha256)) {}
+    qint64 tamanho_ = 0;
+    QByteArray sha256_;
+    friend std::expected<ArquivoConferido, nl::base::Erro> conferirArquivoCopia(QIODevice& arquivo);
+};
+
+/// Confere o arquivo inteiro em blocos de kBlocoCopia: SHA-256 de todos os bytes e SHA-256 do corpo contra o rodapé.
+/// Erros: "copia.arquivo_corrompido" (tamanho menor que o rodapé, dispositivo que não lê o que diz ter, SHA-256 do corpo
+/// que não confere).
+[[nodiscard]] std::expected<ArquivoConferido, nl::base::Erro> conferirArquivoCopia(QIODevice& arquivo);
+
+/// Escritor incremental. Cada item vai ao dispositivo na hora; a memória fica em uma linha e no bloco da seção.
+/// Erros: "copia.formato_invalido" (valor de tipo errado, tamanho acima do teto, checksum fora de 32 bytes, data ou instante
+/// fora da forma, linha com a quantidade errada de colunas), "copia.contagem_divergente" (linha a mais ou a menos na
+/// seção, seção a mais ou a menos), "copia.gravacao" (o dispositivo não aceitou todos os bytes).
+class EscritorCopia {
+public:
+    explicit EscritorCopia(QIODevice& destino);
+
+    [[nodiscard]] std::expected<void, nl::base::Erro> iniciar(const CabecalhoCopia& cabecalho,
+                                                              std::uint64_t quantidadeSecoes);
+    /// quantidadeLinhas vem do COUNT(*) feito antes das páginas: a seção fecha quando chegarem exatamente essas linhas.
+    [[nodiscard]] std::expected<void, nl::base::Erro> abrirSecao(QByteArrayView nome,
+                                                                 const std::vector<ColunaCopia>& colunas,
+                                                                 qint64 quantidadeLinhas);
+    [[nodiscard]] std::expected<void, nl::base::Erro> escreverLinha(const Linha& linha);
+    [[nodiscard]] std::expected<void, nl::base::Erro> fecharSecao();
+    [[nodiscard]] std::expected<ArquivoEscrito, nl::base::Erro> terminar();
+
+private:
+    [[nodiscard]] std::expected<void, nl::base::Erro> emitir(const QByteArray& bytes);
+
+    QIODevice* destino_;
+    QCryptographicHash corpoHash_{QCryptographicHash::Sha256};
+    QCryptographicHash arquivoHash_{QCryptographicHash::Sha256};
+    QCryptographicHash blocoHash_{QCryptographicHash::Sha256};
+    qint64 escritos_ = 0;
+    bool iniciado_ = false;
+    bool emSecao_ = false;
+    bool emBloco_ = false;
+    std::uint64_t secoesRestantes_ = 0;
+    std::vector<ColunaCopia> colunas_;
+    qint64 quantidadeSecao_ = 0;
+    qint64 linhasEscritas_ = 0;
+};
+
+/// Uma seção como o leitor a encontra: o nome, as colunas (no começo da seção, DA-3.1c.27) e a quantidade de linhas.
+struct SecaoLida {
+    QByteArray nome;
+    std::vector<ColunaCopia> colunas;
+    qint64 quantidadeLinhas = 0;
+};
+
+/// Leitor incremental, aberto só a partir de um ArquivoConferido. Lê um item por vez e não guarda mais que um bloco de
+/// kBlocoCopia para cada leitura de bytes. Erros: "copia.formato_desconhecido" (marca errada ou versão abaixo de 1),
+/// "copia.formato_mais_novo" (versão acima da do app), "copia.formato_invalido" (perfil, comprimento além do corpo, teto,
+/// UTF-8, tipo, data ou instante), "copia.arquivo_corrompido" (contagem ou SHA-256 de seção, ou do corpo no fechamento).
+class LeitorCopia {
+public:
+    [[nodiscard]] static std::expected<LeitorCopia, nl::base::Erro> abrir(QIODevice& arquivo,
+                                                                          const ArquivoConferido& conferido);
+    [[nodiscard]] std::expected<CabecalhoCopia, nl::base::Erro> cabecalho();
+    [[nodiscard]] std::expected<std::optional<SecaoLida>, nl::base::Erro> proximaSecao();
+    [[nodiscard]] std::expected<std::optional<Linha>, nl::base::Erro> proximaLinha();
+    [[nodiscard]] std::expected<void, nl::base::Erro> fecharSecao();
+    /// Fecha o corpo: confere que nada sobra, que o SHA-256 do corpo lido confere com o rodapé, e devolve o SHA-256 do
+    /// arquivo inteiro conferido em abrir.
+    [[nodiscard]] std::expected<QByteArray, nl::base::Erro> fechar();
+
+private:
+    LeitorCopia(QIODevice& arquivo, ArquivoConferido conferido);
+
+    [[nodiscard]] std::expected<std::uint8_t, nl::base::Erro> lerByte();
+    [[nodiscard]] std::expected<void, nl::base::Erro> lerBytes(qsizetype quantidade, QByteArray& saida);
+    [[nodiscard]] std::expected<bool, nl::base::Erro> proximoEhNulo();
+    [[nodiscard]] std::expected<std::pair<std::uint8_t, std::uint64_t>, nl::base::Erro> cabecalhoItem();
+    [[nodiscard]] std::expected<qint64, nl::base::Erro> inteiro();
+    [[nodiscard]] std::expected<QByteArray, nl::base::Erro> sequencia(std::uint8_t maior);
+    [[nodiscard]] std::expected<QByteArray, nl::base::Erro> texto();
+    [[nodiscard]] std::expected<std::uint64_t, nl::base::Erro> lista();
+    [[nodiscard]] std::expected<void, nl::base::Erro> nulo();
+    [[nodiscard]] std::expected<Valor, nl::base::Erro> lerValor(TipoColunaCopia tipo);
+
+    QIODevice* arquivo_;
+    ArquivoConferido conferido_;
+    qsizetype corpoTamanho_ = 0;
+    qsizetype consumido_ = 0;
+    std::optional<std::uint8_t> pendente_;
+    QCryptographicHash corpoHash_{QCryptographicHash::Sha256};
+    QCryptographicHash blocoHash_{QCryptographicHash::Sha256};
+    bool emBloco_ = false;
+    bool cabecalhoLido_ = false;
+    std::uint64_t secoesRestantes_ = 0;
+    std::optional<SecaoLida> secaoAtual_;
+    qint64 linhasLidas_ = 0;
+};
 
 namespace detalhe {
 
@@ -115,8 +217,8 @@ inline void anexarCabecalhoCbor(QByteArray& saida, std::uint8_t maior, std::uint
     }
 }
 
-// Forma fixa de data e instante no texto da cópia: só dígitos nas posições de dígito. A validade do dia (mês e dia do
-// calendário) fica com QDate, que quem lê confere depois.
+// "AAAA-MM-DD" e "AAAA-MM-DD HH:MM:SS.ffffff": forma fixa, só dígitos nas posições de dígito. A validade do dia fica com
+// QDate, que quem lê confere depois.
 inline bool digitosEm(QByteArrayView texto, qsizetype inicio, qsizetype quantidade)
 {
     for (qsizetype posicao = inicio; posicao < inicio + quantidade; ++posicao) {
@@ -136,14 +238,12 @@ inline int numeroEm(QByteArrayView texto, qsizetype inicio, qsizetype quantidade
     return valor;
 }
 
-// "AAAA-MM-DD"
 inline bool ehDataTexto(QByteArrayView texto)
 {
     return texto.size() == 10 && texto[4] == '-' && texto[7] == '-' && digitosEm(texto, 0, 4)
         && digitosEm(texto, 5, 2) && digitosEm(texto, 8, 2);
 }
 
-// "AAAA-MM-DD HH:MM:SS.ffffff"
 inline bool ehInstanteTexto(QByteArrayView texto)
 {
     return texto.size() == 26 && texto[4] == '-' && texto[7] == '-' && texto[10] == ' ' && texto[13] == ':'
