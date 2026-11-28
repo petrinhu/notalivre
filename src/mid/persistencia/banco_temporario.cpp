@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Banco temporário da restauração (NL-3.1c, passo 4): decisão pura sobre o resto (DA-3.1c.18) e os literais de DDL. O
-// CREATE e a conferência do caso vazio usam as mesmas macros do cabeçalho, juntadas por concatenação de literais.
+// Banco temporário da restauração (NL-3.1c, passo 4): decisão pura sobre o resto (DA-3.1c.18), a função única que cria
+// o banco e os literais de DDL. O CREATE e a conferência do caso vazio usam as mesmas macros do cabeçalho.
 
-#include "nl/mid/persistencia/banco_temporario.h"
-
-#include "nl/mid/persistencia/copia_seguranca.h"
+#include "banco_temporario.h"
 
 #include <algorithm>
 
@@ -15,8 +13,20 @@ namespace {
 using nl::foundation::sql::Consulta;
 using nl::foundation::sql::Ddl;
 
-// A tabela da nl_migracao é a única da cópia que não é só do catálogo: o migrador a cria antes de qualquer tabela da cópia.
+// A nl_migracao é a única tabela da cópia que o migrador cria antes das demais (DA-3.1c.18, regra do resto).
 constexpr QByteArrayView kNomeDaMigracao = "nl_migracao";
+
+nl::base::Erro erroBancoOcupado()
+{
+    return nl::base::Erro{"copia.banco_temporario_ocupado", std::nullopt,
+                          "o banco reservado da restauração existe e não é resto deste app"};
+}
+
+nl::base::Erro erroDescarteIncompleto()
+{
+    return nl::base::Erro{"copia.descarte_incompleto", std::nullopt,
+                          "o banco reservado da restauração não foi apagado; a próxima restauração o recolhe"};
+}
 
 bool ehTabelaDaCopia(const QByteArray& nome, const std::vector<QByteArray>& tabelasDaCopia)
 {
@@ -34,30 +44,19 @@ bool temTabelaDaMarca(const TemporarioLido& lido)
 // Só tabelas da cópia deste binário ou a nl_migracao, além da marca: o resto que a restauração pode apagar.
 bool soTabelasDaCopiaMaisAMarca(const TemporarioLido& lido, const std::vector<QByteArray>& tabelasDaCopia)
 {
-    return std::all_of(lido.tabelas.begin(), lido.tabelas.end(), [&tabelasDaCopia](const nl::foundation::sql::TabelaBanco& tabela) {
-        if (QByteArrayView(tabela.nome) == kTabelaDaMarca) {
-            return true;
-        }
-        return QByteArrayView(tabela.nome) == kNomeDaMigracao || ehTabelaDaCopia(tabela.nome, tabelasDaCopia);
-    });
-}
-
-
-nl::base::Erro erroBancoOcupado()
-{
-    return nl::base::Erro{"copia.banco_temporario_ocupado", std::nullopt,
-                          "o banco reservado da restauração existe e não é resto deste app"};
-}
-
-nl::base::Erro erroDescarteIncompleto()
-{
-    return nl::base::Erro{"copia.banco_temporario_ocupado", std::nullopt,
-                          "o banco reservado da restauração continua existindo depois do descarte"};
+    return std::all_of(lido.tabelas.begin(), lido.tabelas.end(),
+                       [&tabelasDaCopia](const nl::foundation::sql::TabelaBanco& tabela) {
+                           if (QByteArrayView(tabela.nome) == kTabelaDaMarca) {
+                               return true;
+                           }
+                           return QByteArrayView(tabela.nome) == kNomeDaMigracao
+                               || ehTabelaDaCopia(tabela.nome, tabelasDaCopia);
+                       });
 }
 
 } // namespace
 
-static_assert(kTamanhoDaMarca == 16, "a tabela-marca tem BINARY(16): o literal do DDL e este valor andam juntos");
+static_assert(kTamanhoDaMarca == 16, "a tabela-marca tem BINARY(16): o DDL e o valor andam com este número");
 
 bool ehNomeReservado(QByteArrayView nome)
 {
@@ -96,8 +95,8 @@ const Ddl& ddlApagarTemporario()
 
 const Ddl& ddlTabelaDaMarca()
 {
-    static const Ddl ddl = Ddl::de("CREATE TABLE " NL_TABELA_DA_MARCA
-                                   " (id INT NOT NULL PRIMARY KEY, valor BINARY(16) NOT NULL) ENGINE=InnoDB");
+    static const Ddl ddl = Ddl::de("CREATE TABLE " NL_TABELA_DA_MARCA " (id INT NOT NULL PRIMARY KEY, valor BINARY("
+                                   NL_TEXTO(NL_TAMANHO_DA_MARCA) ") NOT NULL) ENGINE=InnoDB");
     return ddl;
 }
 
@@ -107,25 +106,10 @@ const Consulta& consultaGravarMarca()
     return consulta;
 }
 
-std::expected<void, nl::base::Erro> apagarTemporarioConferido(OperacoesCopia& operacoes)
+Resultado<bool> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
+                                   const std::vector<QByteArray>& tabelasDaCopia)
 {
-    if (auto apagado = operacoes.executarDdl(ddlApagarTemporario()); !apagado) {
-        return std::unexpected(apagado.error());
-    }
-    auto lido = operacoes.lerTemporario();
-    if (!lido) {
-        return std::unexpected(lido.error());
-    }
-    if (lido->has_value()) {
-        return std::unexpected(erroDescarteIncompleto());
-    }
-    return {};
-}
-
-std::expected<void, nl::base::Erro> prepararTemporario(OperacoesCopia& operacoes,
-                                                       const std::vector<QByteArray>& tabelasDaCopia)
-{
-    auto lido = operacoes.lerTemporario();
+    auto lido = consulta.lerTemporario();
     if (!lido) {
         return std::unexpected(lido.error());
     }
@@ -133,16 +117,34 @@ std::expected<void, nl::base::Erro> prepararTemporario(OperacoesCopia& operacoes
     case DecisaoDoResto::Recusar:
         return std::unexpected(erroBancoOcupado());
     case DecisaoDoResto::ReaproveitarVazio:
-        return {};
+        return true;
     case DecisaoDoResto::CriarNovo:
-        return operacoes.executarDdl(ddlCriarTemporario());
+        if (auto criado = ddl.executarDdl(ddlCriarTemporario()); !criado) {
+            return std::unexpected(criado.error());
+        }
+        return true;
     case DecisaoDoResto::ApagarECriar:
-        if (auto apagado = apagarTemporarioConferido(operacoes); !apagado) {
+        if (auto apagado = apagarTemporarioConferido(consulta, ddl); !apagado) {
             return std::unexpected(apagado.error());
         }
-        return operacoes.executarDdl(ddlCriarTemporario());
+        if (auto criado = ddl.executarDdl(ddlCriarTemporario()); !criado) {
+            return std::unexpected(criado.error());
+        }
+        return true;
     }
     return std::unexpected(erroBancoOcupado());
+}
+
+Resultado<void> apagarTemporarioConferido(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl)
+{
+    if (auto apagado = ddl.executarDdl(ddlApagarTemporario()); !apagado) {
+        return std::unexpected(erroDescarteIncompleto());
+    }
+    auto lido = consulta.lerTemporario();
+    if (!lido || lido->has_value()) {
+        return std::unexpected(erroDescarteIncompleto());
+    }
+    return {};
 }
 
 } // namespace nl::mid::persistencia
