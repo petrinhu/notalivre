@@ -466,6 +466,10 @@ void TstCopiaFormato::comprimentoMaiorQueOArquivoRecusado()
     QCOMPARE(codigoDe(lerTudo(comRodape(QByteArray::fromHex("849bffffffffffffffff")))), QStringLiteral("copia.formato_invalido"));
     QCOMPARE(codigoDe(lerTudo(comRodape(prefixoDoCorpo() + QByteArray::fromHex("85" "00" "7828") + QByteArray(8, 'a')))),
              QStringLiteral("copia.formato_invalido"));
+    // Texto de 4096 bytes declarado (0x79 e 0x1000) com 8 no corpo: passa do arquivo inteiro. A guarda do fim do corpo
+    // fica só em lerBytes (DA-3.1c.34); sem ela, a leitura chega ao rodapé e sai copia.arquivo_corrompido (M7).
+    QCOMPARE(codigoDe(lerTudo(comRodape(prefixoDoCorpo() + QByteArray::fromHex("85" "00" "791000") + QByteArray(8, 'a')))),
+             QStringLiteral("copia.formato_invalido"));
 }
 
 void TstCopiaFormato::itemForaDoPerfilRecusado()

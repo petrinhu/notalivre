@@ -37,7 +37,10 @@ foreach(nome IN ITEMS
     fallbackNaoRemoveArquivoAlheio
     outroErroDeAberturaNaoVaiAoFallback
     arquivoRecebeCadaParteNaHora
-    aberturaDeLeituraRecusaLinkSimbolico)
+    aberturaDeLeituraRecusaLinkSimbolico
+    aberturaDeLeituraRecusaArquivoNaoRegular
+    aberturaDeLeituraDeCopiaAusente)
     nl_registra_teste_qt(NAME mid.persistencia.arquivo.${nome} COMMAND tst_arquivo_copia ${nome})
-    set_tests_properties(mid.persistencia.arquivo.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+    # TIMEOUT: a FIFO sem O_NONBLOCK bloquearia o slot até outra ponta abrir (fifo(7)); o teto é a rede de segurança.
+    set_tests_properties(mid.persistencia.arquivo.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!" TIMEOUT 120)
 endforeach()

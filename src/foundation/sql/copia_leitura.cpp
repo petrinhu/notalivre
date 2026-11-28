@@ -126,6 +126,8 @@ std::expected<LeitorCopia, Erro> LeitorCopia::abrir(QIODevice& arquivo, const Ar
 }
 
 // Lê bytes crus do dispositivo, em pedidos de no máximo um bloco, e alimenta o SHA-256 do corpo e, se for o caso, do bloco.
+// Guarda única do fim do corpo (DA-3.1c.34): quantidade além do resto do corpo é formato_invalido, antes de ler. Os bytes
+// se juntam bloco a bloco, então a memória cresce com o que o arquivo tem, nunca com a quantidade declarada.
 // Nunca é chamada com um byte pendente: quem o pendura (proximoEhNulo) o consome antes de pedir mais bytes.
 std::expected<void, Erro> LeitorCopia::lerBytes(qsizetype quantidade, QByteArray& saida)
 {
@@ -238,8 +240,8 @@ std::expected<qint64, Erro> LeitorCopia::inteiro()
     return std::unexpected(formatoInvalido());
 }
 
-// Texto ou bytes. Tipo, teto e tamanho além do corpo são estrutura inválida (formato_invalido, DA-3.1c.28): o comprimento é
-// conferido contra o resto do corpo antes de qualquer byte ser lido.
+// Texto ou bytes. Tipo e teto são estrutura inválida (formato_invalido, DA-3.1c.28). O comprimento além do corpo não se
+// confere aqui: a guarda do fim do corpo fica só em lerBytes(), por onde passa toda leitura (DA-3.1c.34).
 std::expected<QByteArray, Erro> LeitorCopia::sequencia(std::uint8_t maior)
 {
     auto cab = cabecalhoItem();
@@ -247,10 +249,6 @@ std::expected<QByteArray, Erro> LeitorCopia::sequencia(std::uint8_t maior)
         return std::unexpected(cab.error());
     }
     if (cab->first != maior || cab->second > kTetoValorCopia) {
-        return std::unexpected(formatoInvalido());
-    }
-    const auto restante = static_cast<std::uint64_t>(corpoTamanho_ - consumido_);
-    if (cab->second > restante) {
         return std::unexpected(formatoInvalido());
     }
     QByteArray dados;

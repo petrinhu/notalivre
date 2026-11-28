@@ -47,10 +47,23 @@ nl::base::Erro erroDeGravacao(int codigoDoSistema)
     return nl::base::Erro("copia.gravacao", std::nullopt, "não foi possível gravar a cópia na pasta privada");
 }
 
-nl::base::Erro erroDeCopiaInsegura()
+// Códigos da abertura de leitura (DA-3.1c.35): ausente (ENOENT), inseguro (ELOOP do O_NOFOLLOW, não regular, outro dono)
+// e leitura (qualquer outra falha de abertura, o par de copia.gravacao). Nenhum mostra caminho.
+nl::base::Erro erroDeCopiaInseguro()
 {
-    return nl::base::Erro("copia.pasta_insegura", std::nullopt,
-                          "a cópia não é um arquivo regular próprio do usuário ou não pode ser aberta");
+    return nl::base::Erro("copia.arquivo_inseguro", std::nullopt,
+                          "a cópia não é um arquivo regular próprio do usuário");
+}
+
+nl::base::Erro erroDeAberturaDaCopia(int codigoDoSistema)
+{
+    if (codigoDoSistema == ENOENT) {
+        return nl::base::Erro("copia.ausente", std::nullopt, "a cópia não está mais na pasta");
+    }
+    if (codigoDoSistema == ELOOP) {
+        return erroDeCopiaInseguro();
+    }
+    return nl::base::Erro("copia.leitura", std::nullopt, "não foi possível abrir a cópia para leitura");
 }
 
 ssize_t escreverComWrite(int descritor, const std::byte* dados, std::size_t tamanho)
@@ -147,7 +160,7 @@ std::expected<void, nl::base::Erro> conferirRegularDoDono(int descritor)
 {
     struct stat estado{};
     if (::fstat(descritor, &estado) != 0 || !S_ISREG(estado.st_mode) || estado.st_uid != ::geteuid()) {
-        return std::unexpected(erroDeCopiaInsegura());
+        return std::unexpected(erroDeCopiaInseguro());
     }
     return {};
 }
@@ -299,11 +312,12 @@ struct ArquivoCopiaLeitura::Estado {
 std::expected<std::unique_ptr<ArquivoCopiaLeitura>, nl::base::Erro>
 ArquivoCopiaLeitura::abrir(const PastaCopias& pasta, const NomeDaCopia& nome)
 {
-    // O_NOFOLLOW recusa link simbólico no nome; a conferência de tipo e dono vem depois, pelo descritor.
+    // O_NOFOLLOW recusa link simbólico no nome (ELOOP). O_NONBLOCK faz a abertura de uma FIFO voltar sem esperar outra
+    // ponta (fifo(7)); a FIFO então cai na conferência de arquivo regular. A conferência de tipo e dono vem pelo descritor.
     const std::string caminho = nome.texto().toStdString();
-    const int descritor = ::openat(pasta.descritor(), caminho.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    const int descritor = ::openat(pasta.descritor(), caminho.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (descritor < 0) {
-        return std::unexpected(erroDeCopiaInsegura());
+        return std::unexpected(erroDeAberturaDaCopia(errno));
     }
     // A partir daqui o Estado é dono do descritor: qualquer saída de erro o fecha.
     auto estado = std::make_unique<Estado>(descritor);
@@ -311,7 +325,7 @@ ArquivoCopiaLeitura::abrir(const PastaCopias& pasta, const NomeDaCopia& nome)
         return std::unexpected(regular.error());
     }
     if (!estado->arquivo.open(descritor, QIODevice::ReadOnly)) {
-        return std::unexpected(erroDeCopiaInsegura());
+        return std::unexpected(nl::base::Erro("copia.leitura", std::nullopt, "não foi possível abrir a cópia para leitura"));
     }
     return std::unique_ptr<ArquivoCopiaLeitura>(new ArquivoCopiaLeitura(std::move(estado)));
 }

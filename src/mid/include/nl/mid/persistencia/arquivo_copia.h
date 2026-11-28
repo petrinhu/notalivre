@@ -89,9 +89,9 @@ private:
 class ArquivoCopiaLeitura
 {
 public:
-    /// Abre a cópia `nome` dentro de `pasta` para leitura. Link simbólico, arquivo que não é regular ou de outro dono
-    /// recusa com copia.pasta_insegura. Falha de abertura também recusa com copia.pasta_insegura (ENOENT incluído),
-    /// porque a lista de DA-3.1c.11 não tem código de leitura.
+    /// Abre a cópia `nome` dentro de `pasta` para leitura, sem seguir link e sem travar em FIFO (O_NONBLOCK). Códigos
+    /// (DA-3.1c.35): copia.ausente (ENOENT); copia.arquivo_inseguro (ELOOP, não regular ou outro dono); copia.leitura
+    /// (outra falha de abertura). copia.pasta_insegura fica só para a pasta.
     [[nodiscard]] static std::expected<std::unique_ptr<ArquivoCopiaLeitura>, nl::base::Erro>
     abrir(const PastaCopias& pasta, const NomeDaCopia& nome);
 

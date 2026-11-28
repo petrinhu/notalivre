@@ -155,6 +155,8 @@ private slots:
     void outroErroDeAberturaNaoVaiAoFallback();
     void arquivoRecebeCadaParteNaHora();
     void aberturaDeLeituraRecusaLinkSimbolico();
+    void aberturaDeLeituraRecusaArquivoNaoRegular();
+    void aberturaDeLeituraDeCopiaAusente();
 };
 
 void TstArquivoCopia::arquivoNasceSoDoDono()
@@ -433,7 +435,7 @@ void TstArquivoCopia::arquivoRecebeCadaParteNaHora()
 
 void TstArquivoCopia::aberturaDeLeituraRecusaLinkSimbolico()
 {
-    // Um link simbólico no lugar da cópia é recusado com copia.pasta_insegura; o arquivo real abre e lê byte a byte.
+    // Um link simbólico no lugar da cópia é recusado com copia.arquivo_inseguro (O_NOFOLLOW); o arquivo real abre e lê byte a byte.
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
     const auto pasta = mid::abrirPastaCopias(caminhoDaPasta(tmp));
@@ -451,11 +453,43 @@ void TstArquivoCopia::aberturaDeLeituraRecusaLinkSimbolico()
     QVERIFY(::symlink(alvo.constData(), ligacao.constData()) == 0);
 
     const auto recusado = mid::abrirCopiaParaLeitura(*pasta, link);
-    QCOMPARE(codigoDe(recusado), QStringLiteral("copia.pasta_insegura"));
+    QCOMPARE(codigoDe(recusado), QStringLiteral("copia.arquivo_inseguro"));
 
     const auto aberto = mid::abrirCopiaParaLeitura(*pasta, real);
     QVERIFY2(aberto.has_value(), qPrintable(codigoDe(aberto)));
     QCOMPARE((*aberto)->dispositivo().readAll(), conteudo);
+}
+
+void TstArquivoCopia::aberturaDeLeituraRecusaArquivoNaoRegular()
+{
+    // Diretório e FIFO no lugar da cópia recusam com copia.arquivo_inseguro. A FIFO tem de voltar sem travar: sem
+    // O_NONBLOCK, o openat bloqueia até outra ponta abrir (fifo(7)), e o slot ficaria preso até o limite do CTest.
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto pasta = mid::abrirPastaCopias(caminhoDaPasta(tmp));
+    QVERIFY2(pasta.has_value(), qPrintable(codigoDe(pasta)));
+
+    const QString pastaPath = caminhoDaPasta(tmp);
+    const auto dir = mid::nomeDaCopia(instanteUtc(2026, 11, 28, 18, 39, 0), 0x3333333333333333ULL);
+    QVERIFY(QDir(pastaPath).mkdir(dir.texto()));
+    QCOMPARE(codigoDe(mid::abrirCopiaParaLeitura(*pasta, dir)), QStringLiteral("copia.arquivo_inseguro"));
+
+    const auto fifo = mid::nomeDaCopia(instanteUtc(2026, 11, 28, 18, 39, 0), 0x4444444444444444ULL);
+    const QByteArray caminhoFifo = QFile::encodeName(pastaPath + QStringLiteral("/") + fifo.texto());
+    QVERIFY(::mkfifo(caminhoFifo.constData(), 0600) == 0);
+    QCOMPARE(codigoDe(mid::abrirCopiaParaLeitura(*pasta, fifo)), QStringLiteral("copia.arquivo_inseguro"));
+}
+
+void TstArquivoCopia::aberturaDeLeituraDeCopiaAusente()
+{
+    // Nome sem arquivo na pasta: ENOENT vira copia.ausente, e não copia.pasta_insegura nem copia.leitura.
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto pasta = mid::abrirPastaCopias(caminhoDaPasta(tmp));
+    QVERIFY2(pasta.has_value(), qPrintable(codigoDe(pasta)));
+
+    const auto ausente = mid::nomeDaCopia(instanteUtc(2026, 11, 28, 18, 39, 0), 0x5555555555555555ULL);
+    QCOMPARE(codigoDe(mid::abrirCopiaParaLeitura(*pasta, ausente)), QStringLiteral("copia.ausente"));
 }
 
 QTEST_APPLESS_MAIN(TstArquivoCopia)
