@@ -1,42 +1,706 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Esboço R (NL-3.1c, passo 4): cada função devolve copia.nao_implementado até o corpo entrar no passo G.
+// Orquestração da cópia (NL-3.1c, passo 4, plano 1.5, 2.1 e 2.2): a geração lê numa transação e escreve por páginas; a
+// restauração faz três passadas sobre o arquivo, cada uma com a conferência do SHA-256 da memória antes do parse. Toda
+// decisão de segurança aqui é a da regra única (banco_temporario.cpp) e as guardas da ordem de 2.1.
 
 #include "nl/mid/persistencia/copia_seguranca.h"
+
+#include "nl/foundation/sql/copia_catalogo.h"
+#include "nl/foundation/sql/copia_formato.h"
+
+#include <QByteArray>
+#include <QByteArrayView>
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <expected>
+#include <memory>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
 
 namespace nl::mid::persistencia {
 namespace {
 
-nl::base::Erro naoImplementado()
+using nl::base::Erro;
+using nl::foundation::sql::ColunaCatalogo;
+using nl::foundation::sql::ColunaCopia;
+using nl::foundation::sql::EntradaCatalogo;
+using nl::foundation::sql::LeitorCopia;
+using nl::foundation::sql::Linha;
+using nl::foundation::sql::Linhas;
+using nl::foundation::sql::SecaoLida;
+using nl::foundation::sql::Valor;
+
+Erro erro(const char* codigo, const char* mensagem)
 {
-    return nl::base::Erro{"copia.nao_implementado", std::nullopt, "operação de cópia ainda não implementada"};
+    return Erro{codigo, std::nullopt, mensagem};
+}
+
+Erro erroNomeReservado()
+{
+    return erro("copia.nome_reservado", "o banco da conexão é o nome reservado da restauração");
+}
+
+Erro erroSessaoFora()
+{
+    return erro("copia.nome_reservado", "a conexão de restauração não está no banco reservado");
+}
+
+Erro erroArquivoTrocado()
+{
+    return erro("copia.arquivo_trocado", "a cópia mudou desde a geração");
+}
+
+Erro erroBancoOcupado()
+{
+    return erro("copia.banco_temporario_ocupado", "o banco reservado da restauração existe e não é resto deste app");
+}
+
+Erro erroDescarteIncompleto()
+{
+    return erro("copia.banco_temporario_ocupado", "o banco reservado da restauração continua existindo depois do descarte");
+}
+
+Erro erroColunaDivergente()
+{
+    return erro("copia.coluna_divergente", "as colunas de uma tabela da cópia não são as do catálogo deste app");
+}
+
+Erro erroTabelaForaDoCatalogo()
+{
+    return erro("copia.tabela_fora_do_catalogo", "a cópia tem uma tabela que o catálogo deste app não conhece");
+}
+
+Erro erroRestauracaoDivergente()
+{
+    return erro("copia.restauracao_divergente", "a restauração não reproduz a cópia");
+}
+
+Erro erroEstruturaSemTemporario()
+{
+    return erro("copia.estrutura_divergente", "o banco reservado não existe para a conferência de estrutura");
+}
+
+// Catálogo como a Foundation o confere: a entrada fixa de cada tabela, na ordem de restauração.
+std::vector<EntradaCatalogo> entradasDoCatalogo(const CatalogoDeCopia& catalogo)
+{
+    std::vector<EntradaCatalogo> entradas;
+    entradas.reserve(catalogo.tabelas.size());
+    for (const EntradaDeCopia& tabela : catalogo.tabelas) {
+        entradas.push_back(tabela.catalogo);
+    }
+    return entradas;
+}
+
+std::vector<QByteArray> nomesDasTabelas(const CatalogoDeCopia& catalogo)
+{
+    std::vector<QByteArray> nomes;
+    nomes.reserve(catalogo.tabelas.size());
+    for (const EntradaDeCopia& tabela : catalogo.tabelas) {
+        nomes.push_back(tabela.catalogo.tabela.toByteArray());
+    }
+    return nomes;
+}
+
+std::vector<ColunaCopia> colunasDaEntrada(const EntradaDeCopia& entrada)
+{
+    std::vector<ColunaCopia> colunas;
+    for (const ColunaCatalogo& coluna : entrada.catalogo.colunas) {
+        colunas.push_back(ColunaCopia{coluna.nome.toByteArray(), coluna.tipo});
+    }
+    return colunas;
+}
+
+// Seção da cópia e o catálogo, coluna a coluna: nome, tipo e ordem (DA-3.1c.27).
+bool colunasConferem(const std::vector<ColunaCopia>& secao, std::span<const ColunaCatalogo> esperadas)
+{
+    if (secao.size() != esperadas.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < secao.size(); ++i) {
+        if (QByteArrayView(secao[i].nome) != esperadas[i].nome || secao[i].tipo != esperadas[i].tipo) {
+            return false;
+        }
+    }
+    return true;
+}
+
+const EntradaDeCopia* entradaDaSecao(const CatalogoDeCopia& catalogo, QByteArrayView nome)
+{
+    for (const EntradaDeCopia& entrada : catalogo.tabelas) {
+        if (entrada.catalogo.tabela == nome) {
+            return &entrada;
+        }
+    }
+    return nullptr;
+}
+
+bool valoresIguais(const Valor& esquerda, const Valor& direita)
+{
+    if (esquerda.index() != direita.index()) {
+        return false;
+    }
+    if (const auto* inteiro = std::get_if<qint64>(&esquerda)) {
+        return *inteiro == std::get<qint64>(direita);
+    }
+    if (const auto* bytes = std::get_if<QByteArray>(&esquerda)) {
+        return *bytes == std::get<QByteArray>(direita);
+    }
+    if (const auto* dia = std::get_if<QDate>(&esquerda)) {
+        return *dia == std::get<QDate>(direita);
+    }
+    return true;   // nulo: os dois são nulos
+}
+
+bool linhasIguais(const Linha& esquerda, const Linha& direita)
+{
+    if (esquerda.size() != direita.size()) {
+        return false;
+    }
+    for (qsizetype i = 0; i < esquerda.size(); ++i) {
+        if (!valoresIguais(esquerda.at(i), direita.at(i))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Uma passagem pelo arquivo: o dispositivo aberto de novo, conferido por inteiro contra o SHA-256 da memória antes do
+// parse (DA-3.1c.20 e DA-3.1c.33). O leitor só nasce daqui, então nada é lido de uma cópia não conferida.
+struct Passagem {
+    std::unique_ptr<nl::mid::persistencia::LeituraCopia> arquivo;
+    LeitorCopia leitor;
+};
+
+Resultado<Passagem> abrirPassagem(OperacoesCopia& operacoes, const CopiaGerada& copia)
+{
+    auto arquivo = operacoes.abrirArquivoParaLeitura(copia.nome);
+    if (!arquivo) {
+        return std::unexpected(arquivo.error());
+    }
+    auto conferido = nl::foundation::sql::conferirArquivoCopia((*arquivo)->dispositivo());
+    if (!conferido) {
+        return std::unexpected(conferido.error());
+    }
+    if (conferido->sha256() != copia.sha256) {
+        return std::unexpected(erroArquivoTrocado());
+    }
+    auto leitor = LeitorCopia::abrir((*arquivo)->dispositivo(), *conferido);
+    if (!leitor) {
+        return std::unexpected(leitor.error());
+    }
+    return Passagem{std::move(*arquivo), std::move(*leitor)};
+}
+
+// Fecha o corpo e confere que o SHA-256 da passada é o da memória, a identidade da cópia (plano 2.2, item 1).
+Resultado<void> fecharComIdentidade(Passagem& passagem, const CopiaGerada& copia)
+{
+    auto sha = passagem.leitor.fechar();
+    if (!sha) {
+        return std::unexpected(sha.error());
+    }
+    if (*sha != copia.sha256) {
+        return std::unexpected(erroArquivoTrocado());
+    }
+    return {};
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Geração (plano 1.5)
+
+Resultado<void> escreverSecoes(OperacoesCopia& operacoes, const CatalogoDeCopia& catalogo,
+                               const std::vector<std::size_t>& posicoes, nl::foundation::sql::EscritorCopia& escritor)
+{
+    for (const std::size_t posicao : posicoes) {
+        const EntradaDeCopia& entrada = catalogo.tabelas[posicao];
+        // COUNT(*) no mesmo snapshot, antes da primeira página (DA-3.1c.6): a seção fecha com essa quantidade.
+        auto quantidade = operacoes.contarLinhas(entrada);
+        if (!quantidade) {
+            return std::unexpected(quantidade.error());
+        }
+        auto aberta = escritor.abrirSecao(entrada.catalogo.tabela, colunasDaEntrada(entrada), *quantidade);
+        if (!aberta) {
+            return std::unexpected(aberta.error());
+        }
+        std::optional<Linha> ultima;
+        for (;;) {
+            auto pagina = operacoes.lerPaginaOrigem(entrada, ultima);
+            if (!pagina) {
+                return std::unexpected(pagina.error());
+            }
+            if (pagina->isEmpty()) {
+                break;
+            }
+            // Cada linha vai ao dispositivo antes da página seguinte ser pedida (DA-3.1c.33).
+            for (const Linha& linha : *pagina) {
+                if (auto escrita = escritor.escreverLinha(linha); !escrita) {
+                    return std::unexpected(escrita.error());
+                }
+            }
+            ultima = pagina->last();
+        }
+        if (auto fechada = escritor.fecharSecao(); !fechada) {
+            return std::unexpected(fechada.error());
+        }
+    }
+    return {};
+}
+
+// Uma geração terminada e ainda não publicada: a saída guarda o arquivo até publicar, e sem publicar ele some.
+struct GeracaoPendente {
+    std::unique_ptr<nl::mid::persistencia::SaidaCopia> saida;
+    NomeDaCopia nome;
+    nl::foundation::sql::ArquivoEscrito escrito;
+};
+
+Resultado<GeracaoPendente> geracaoNaTransacao(OperacoesCopia& operacoes, const CatalogoDeCopia& catalogo)
+{
+    auto isolamento = operacoes.lerIsolamento();
+    if (!isolamento) {
+        return std::unexpected(isolamento.error());
+    }
+    if (auto conferido = nl::foundation::sql::conferirIsolamento(*isolamento); !conferido) {
+        return std::unexpected(conferido.error());
+    }
+    auto banco = operacoes.descreverOrigem();
+    if (!banco) {
+        return std::unexpected(banco.error());
+    }
+    auto posicoes = nl::foundation::sql::conferirCompletude(entradasDoCatalogo(catalogo), *banco);
+    if (!posicoes) {
+        return std::unexpected(posicoes.error());
+    }
+    auto linhasDeMigracao = operacoes.lerMigracoesOrigem();
+    if (!linhasDeMigracao) {
+        return std::unexpected(linhasDeMigracao.error());
+    }
+    auto migracoes = nl::foundation::sql::migracoesDoBanco(*linhasDeMigracao, catalogo.migracoes);
+    if (!migracoes) {
+        return std::unexpected(migracoes.error());
+    }
+    auto identidade = operacoes.identidadeDoServidor();
+    if (!identidade) {
+        return std::unexpected(identidade.error());
+    }
+
+    const auto agora = operacoes.agora();
+    const NomeDaCopia nome = nomeDaCopia(agora, operacoes.aleatorio64());
+    auto saida = operacoes.abrirArquivoNovo(nome);
+    if (!saida) {
+        return std::unexpected(saida.error());
+    }
+
+    nl::foundation::sql::CabecalhoCopia cabecalho;
+    cabecalho.instanteUtcSegundos = std::chrono::duration_cast<std::chrono::seconds>(agora.time_since_epoch()).count();
+    cabecalho.versaoApp = catalogo.versaoDoApp;
+    cabecalho.familiaServidor = identidade->familia;
+    cabecalho.versaoServidor = identidade->versao;
+    cabecalho.migracoes = *migracoes;
+
+    nl::foundation::sql::EscritorCopia escritor((*saida)->dispositivo());
+    if (auto iniciada = escritor.iniciar(cabecalho, posicoes->size()); !iniciada) {
+        return std::unexpected(iniciada.error());
+    }
+    if (auto escritas = escreverSecoes(operacoes, catalogo, *posicoes, escritor); !escritas) {
+        return std::unexpected(escritas.error());
+    }
+    auto escrito = escritor.terminar();
+    if (!escrito) {
+        return std::unexpected(escrito.error());
+    }
+    return GeracaoPendente{std::move(*saida), nome, *escrito};
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Descarte: apagarTemporarioConferido (banco_temporario.cpp) é a única via de DROP do app
+
+// Apaga o banco que a restauração criou e solta a trava dela. A trava sai mesmo se o DROP falhar, para não prender a
+// próxima restauração; o erro do DROP é o que volta.
+Resultado<void> descartarNosso(OperacoesCopia& operacoes)
+{
+    auto apagado = apagarTemporarioConferido(operacoes);
+    auto soltou = operacoes.destravar(Trava::RestauroDoTemporario);
+    if (!apagado) {
+        return std::unexpected(apagado.error());
+    }
+    if (!soltou) {
+        return std::unexpected(soltou.error());
+    }
+    return {};
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Restauração (plano 2.1, passos c a h, sob a trava do restauro)
+
+class Restauracao {
+public:
+    Restauracao(OperacoesCopia& operacoes, const CatalogoDeCopia& catalogo, const CopiaGerada& copia)
+        : operacoes_(operacoes), catalogo_(catalogo), copia_(copia)
+    {
+    }
+
+    // Em falha, descarta o que a restauração criou (só depois de criar ou reaproveitar o banco), e solta a trava.
+    Resultado<void> executar()
+    {
+        if (auto travada = operacoes_.travar(Trava::RestauroDoTemporario); !travada) {
+            return std::unexpected(travada.error());
+        }
+        auto resultado = passos();
+        if (resultado) {
+            return {};
+        }
+        // A causa é o erro da passada que falhou. A limpeza que também falhar deixa resto, que a próxima restauração
+        // apaga pela regra única (DA-3.1c.18), e a trava sai com a sessão.
+        if (temporarioNosso_) {
+            static_cast<void>(descartarNosso(operacoes_));
+        } else {
+            static_cast<void>(operacoes_.destravar(Trava::RestauroDoTemporario));
+        }
+        return std::unexpected(resultado.error());
+    }
+
+private:
+    Resultado<void> passos()
+    {
+        auto schema = schemaDaCopia();
+        if (!schema) {
+            return std::unexpected(schema.error());
+        }
+        if (auto resto = prepararTemporario(); !resto) {
+            return std::unexpected(resto.error());
+        }
+        return gravarNoTemporario(*schema);
+    }
+
+    // (c) e (d): passada 1, cabeçalho com formato e versão, e o schema da cópia contra o do binário.
+    Resultado<std::vector<nl::foundation::sql::Migracao>> schemaDaCopia()
+    {
+        auto passagem = abrirPassagem(operacoes_, copia_);
+        if (!passagem) {
+            return std::unexpected(passagem.error());
+        }
+        auto cabecalho = passagem->leitor.cabecalho();
+        if (!cabecalho) {
+            return std::unexpected(cabecalho.error());
+        }
+        return nl::foundation::sql::conferirSchemaDaCopia(cabecalho->migracoes, catalogo_.migracoes);
+    }
+
+    // (e): o resto de tentativa anterior, pela regra única, e a criação, numa só função (banco_temporario.cpp). O banco
+    // só é nosso depois do CREATE ou do reaproveitamento com sucesso: falha do CREATE não deixa DROP (plano 2.3).
+    Resultado<void> prepararTemporario()
+    {
+        if (auto preparado = nl::mid::persistencia::prepararTemporario(operacoes_, nomesDasTabelas(catalogo_)); !preparado) {
+            return std::unexpected(preparado.error());
+        }
+        temporarioNosso_ = true;
+        return {};
+    }
+
+    // (f), (g) e (h): segunda conexão, nome conferido antes de qualquer escrita, marca, migração e as seções.
+    Resultado<void> gravarNoTemporario(const std::vector<nl::foundation::sql::Migracao>& schema)
+    {
+        auto sessao = operacoes_.abrirSessaoDoTemporario();
+        if (!sessao) {
+            return std::unexpected(sessao.error());
+        }
+        auto banco = (*sessao)->bancoDaSessao();
+        if (!banco) {
+            return std::unexpected(banco.error());
+        }
+        if (!ehNomeReservado(*banco)) {
+            return std::unexpected(erroSessaoFora());
+        }
+        if (auto marcada = (*sessao)->criarMarca(operacoes_.aleatorio16()); !marcada) {
+            return std::unexpected(marcada.error());
+        }
+        if (auto migrada = (*sessao)->migrarAsPrimeiras(schema.size()); !migrada) {
+            return std::unexpected(migrada.error());
+        }
+        return secoes(**sessao);
+    }
+
+    // (h): passada 2. Cada seção tem as colunas conferidas antes da primeira linha (DA-3.1c.27).
+    Resultado<void> secoes(SessaoTemporario& sessao)
+    {
+        auto passagem = abrirPassagem(operacoes_, copia_);
+        if (!passagem) {
+            return std::unexpected(passagem.error());
+        }
+        if (auto cabecalho = passagem->leitor.cabecalho(); !cabecalho) {
+            return std::unexpected(cabecalho.error());
+        }
+        for (;;) {
+            auto secao = passagem->leitor.proximaSecao();
+            if (!secao) {
+                return std::unexpected(secao.error());
+            }
+            if (!secao->has_value()) {
+                break;
+            }
+            if (auto gravada = gravarSecao(sessao, passagem->leitor, **secao); !gravada) {
+                return std::unexpected(gravada.error());
+            }
+        }
+        return fecharComIdentidade(*passagem, copia_);
+    }
+
+    Resultado<void> gravarSecao(SessaoTemporario& sessao, LeitorCopia& leitor, const SecaoLida& secao)
+    {
+        const EntradaDeCopia* entrada = entradaDaSecao(catalogo_, secao.nome);
+        if (entrada == nullptr) {
+            return std::unexpected(erroTabelaForaDoCatalogo());
+        }
+        if (!colunasConferem(secao.colunas, entrada->catalogo.colunas)) {
+            return std::unexpected(erroColunaDivergente());
+        }
+        if (auto gravada = entrada->migracao ? atualizarMigracoes(sessao, leitor) : inserirLinhas(sessao, *entrada, leitor);
+            !gravada) {
+            return std::unexpected(gravada.error());
+        }
+        if (auto fechada = leitor.fecharSecao(); !fechada) {
+            return std::unexpected(fechada.error());
+        }
+        return {};
+    }
+
+    // A nl_migracao já tem as linhas, gravadas pelo migrador: cada linha da cópia atualiza descricao e aplicada_em, e
+    // a linha tem de existir com a versão e o checksum dela (uma linha afetada).
+    Resultado<void> atualizarMigracoes(SessaoTemporario& sessao, LeitorCopia& leitor)
+    {
+        for (;;) {
+            auto linha = leitor.proximaLinha();
+            if (!linha) {
+                return std::unexpected(linha.error());
+            }
+            if (!linha->has_value()) {
+                return {};
+            }
+            auto afetadas = sessao.atualizarMigracao(**linha);
+            if (!afetadas) {
+                return std::unexpected(afetadas.error());
+            }
+            if (*afetadas != 1) {
+                return std::unexpected(erroRestauracaoDivergente());
+            }
+        }
+    }
+
+    // Uma transação por página: as linhas vão em lotes de kLinhasPorPaginaRestauracao, e o lote sai antes de o leitor
+    // avançar para o seguinte; nada das páginas anteriores fica guardado.
+    Resultado<void> inserirLinhas(SessaoTemporario& sessao, const EntradaDeCopia& entrada, LeitorCopia& leitor)
+    {
+        Linhas pagina;
+        for (;;) {
+            auto linha = leitor.proximaLinha();
+            if (!linha) {
+                return std::unexpected(linha.error());
+            }
+            if (!linha->has_value()) {
+                break;
+            }
+            pagina.append(std::move(**linha));
+            if (static_cast<std::size_t>(pagina.size()) == kLinhasPorPaginaRestauracao) {
+                if (auto inserida = sessao.inserirPagina(entrada, pagina); !inserida) {
+                    return std::unexpected(inserida.error());
+                }
+                pagina.clear();
+            }
+        }
+        if (pagina.isEmpty()) {
+            return {};
+        }
+        if (auto inserida = sessao.inserirPagina(entrada, pagina); !inserida) {
+            return std::unexpected(inserida.error());
+        }
+        return {};
+    }
+
+    OperacoesCopia& operacoes_;
+    const CatalogoDeCopia& catalogo_;
+    const CopiaGerada& copia_;
+    bool temporarioNosso_ = false;
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Conferência (plano 2.2): estrutura pela função pura, e releitura do temporário linha a linha
+
+Resultado<void> conferirSecao(SessaoTemporario& sessao, const EntradaDeCopia& entrada, LeitorCopia& leitor,
+                              const SecaoLida& secao)
+{
+    std::optional<Linha> ultima;
+    qsizetype comparadas = 0;
+    for (;;) {
+        auto pagina = sessao.lerPagina(entrada, ultima);
+        if (!pagina) {
+            return std::unexpected(pagina.error());
+        }
+        if (pagina->isEmpty()) {
+            break;
+        }
+        for (const Linha& daTemp : *pagina) {
+            auto daCopia = leitor.proximaLinha();
+            if (!daCopia) {
+                return std::unexpected(daCopia.error());
+            }
+            if (!daCopia->has_value() || !linhasIguais(daTemp, **daCopia)) {
+                return std::unexpected(erroRestauracaoDivergente());
+            }
+            ++comparadas;
+        }
+        ultima = pagina->last();
+    }
+    auto sobra = leitor.proximaLinha();
+    if (!sobra) {
+        return std::unexpected(sobra.error());
+    }
+    if (sobra->has_value() || static_cast<qint64>(comparadas) != secao.quantidadeLinhas) {
+        return std::unexpected(erroRestauracaoDivergente());
+    }
+    if (auto fechada = leitor.fecharSecao(); !fechada) {
+        return std::unexpected(fechada.error());
+    }
+    return {};
 }
 
 } // namespace
 
-Resultado<CopiaGerada> gerarCopia(OperacoesCopia&, const CatalogoDeCopia&)
+// ---------------------------------------------------------------------------------------------------------------------
+// Funções públicas
+
+Resultado<CopiaGerada> gerarCopia(OperacoesCopia& operacoes, const CatalogoDeCopia& catalogo)
 {
-    return std::unexpected(naoImplementado());
+    if (auto travada = operacoes.travar(Trava::BaseDoMigrador); !travada) {
+        return std::unexpected(travada.error());
+    }
+    std::optional<GeracaoPendente> geracao;
+    auto leitura = operacoes.leituraConsistente([&]() -> Resultado<void> {
+        auto resultado = geracaoNaTransacao(operacoes, catalogo);
+        if (!resultado) {
+            return std::unexpected(resultado.error());
+        }
+        geracao = std::move(*resultado);
+        return {};
+    });
+    auto soltou = operacoes.destravar(Trava::BaseDoMigrador);
+    if (!leitura) {
+        return std::unexpected(leitura.error());   // a saída pendente some sem publicar: nenhum arquivo
+    }
+    if (!soltou) {
+        return std::unexpected(soltou.error());
+    }
+    // Publicar é o último passo que pode falhar: só aqui o arquivo ganha nome (toda falha antes recusa sem arquivo).
+    if (auto publicada = geracao->saida->publicar(); !publicada) {
+        return std::unexpected(publicada.error());
+    }
+    return CopiaGerada{geracao->nome, geracao->escrito.tamanho, geracao->escrito.sha256};
 }
 
-Resultado<BancoDeTrabalho> restaurar(OperacoesCopia&, const CatalogoDeCopia&, const CopiaGerada&)
+Resultado<BancoDeTrabalho> restaurar(OperacoesCopia& operacoes, const CatalogoDeCopia& catalogo, const CopiaGerada& copia)
 {
-    return std::unexpected(naoImplementado());
+    auto real = operacoes.bancoDaConexaoReal();
+    if (!real) {
+        return std::unexpected(real.error());
+    }
+    if (ehNomeReservado(*real)) {
+        return std::unexpected(erroNomeReservado());
+    }
+    if (auto travada = operacoes.travar(Trava::BaseDoMigrador); !travada) {
+        return std::unexpected(travada.error());
+    }
+    Restauracao restauracao(operacoes, catalogo, copia);
+    auto executada = restauracao.executar();
+    auto soltou = operacoes.destravar(Trava::BaseDoMigrador);
+    if (!executada) {
+        return std::unexpected(executada.error());
+    }
+    if (!soltou) {
+        static_cast<void>(descartarNosso(operacoes));
+        return std::unexpected(soltou.error());
+    }
+    return BancoDeTrabalho(operacoes);
 }
 
-Resultado<void> conferir(const BancoDeTrabalho&, const CatalogoDeCopia&, const CopiaGerada&)
+Resultado<void> conferir(const BancoDeTrabalho& banco, const CatalogoDeCopia& catalogo, const CopiaGerada& copia)
 {
-    return std::unexpected(naoImplementado());
+    OperacoesCopia& operacoes = *banco.operacoes_;
+    auto real = operacoes.descreverOrigem();
+    if (!real) {
+        return std::unexpected(real.error());
+    }
+    auto lido = operacoes.lerTemporario();
+    if (!lido) {
+        return std::unexpected(lido.error());
+    }
+    if (!lido->has_value()) {
+        return std::unexpected(erroEstruturaSemTemporario());
+    }
+    if (auto estrutura = nl::foundation::sql::compararEstrutura(real->tabelas, (*lido)->tabelas,
+                                                                kTabelaDaMarca.toByteArray());
+        !estrutura) {
+        return std::unexpected(estrutura.error());
+    }
+    auto sessao = operacoes.abrirSessaoDoTemporario();
+    if (!sessao) {
+        return std::unexpected(sessao.error());
+    }
+    auto nome = (*sessao)->bancoDaSessao();
+    if (!nome) {
+        return std::unexpected(nome.error());
+    }
+    if (!ehNomeReservado(*nome)) {
+        return std::unexpected(erroSessaoFora());
+    }
+    auto passagem = abrirPassagem(operacoes, copia);
+    if (!passagem) {
+        return std::unexpected(passagem.error());
+    }
+    if (auto cabecalho = passagem->leitor.cabecalho(); !cabecalho) {
+        return std::unexpected(cabecalho.error());
+    }
+    for (;;) {
+        auto secao = passagem->leitor.proximaSecao();
+        if (!secao) {
+            return std::unexpected(secao.error());
+        }
+        if (!secao->has_value()) {
+            break;
+        }
+        const EntradaDeCopia* entrada = entradaDaSecao(catalogo, (**secao).nome);
+        if (entrada == nullptr) {
+            return std::unexpected(erroTabelaForaDoCatalogo());
+        }
+        if (auto conferida = conferirSecao(**sessao, *entrada, passagem->leitor, **secao); !conferida) {
+            return std::unexpected(conferida.error());
+        }
+    }
+    return fecharComIdentidade(*passagem, copia);
 }
 
-Resultado<void> descartar(BancoDeTrabalho&&)
+Resultado<void> descartar(BancoDeTrabalho&& banco)
 {
-    return std::unexpected(naoImplementado());
+    return descartarNosso(*banco.operacoes_);
 }
 
-Resultado<void> provarRestauracao(OperacoesCopia&, const CatalogoDeCopia&, const CopiaGerada&)
+Resultado<void> provarRestauracao(OperacoesCopia& operacoes, const CatalogoDeCopia& catalogo, const CopiaGerada& copia)
 {
-    return std::unexpected(naoImplementado());
+    auto banco = restaurar(operacoes, catalogo, copia);
+    if (!banco) {
+        return std::unexpected(banco.error());
+    }
+    auto conferida = conferir(*banco, catalogo, copia);
+    auto descartada = descartar(std::move(*banco));
+    if (!conferida) {
+        return std::unexpected(conferida.error());
+    }
+    if (!descartada) {
+        return std::unexpected(descartada.error());
+    }
+    return {};
 }
 
 } // namespace nl::mid::persistencia
