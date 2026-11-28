@@ -4,3 +4,38 @@
 add_executable(tst_politica_conexao tst_politica_conexao.cpp)
 target_link_libraries(tst_politica_conexao PRIVATE Qt6::Test nl_mid_persistencia nl_foundation_pkcs12 nl_warnings)
 nl_registra_teste_qt(NAME tst_politica_conexao COMMAND tst_politica_conexao)
+
+# Pasta e arquivo de cópia (NL-3.1c, passo 3): sem servidor. Um teste no CTest por slot (mid.persistencia.<pasta|arquivo>.<slot>),
+# sem vírgula no nome (L-45). Os nomes dos slots são os de DA-3.1c.7 e de 5.2 do plano da fatia.
+add_executable(tst_pasta_copias tst_pasta_copias.cpp)
+target_link_libraries(tst_pasta_copias PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_warnings)
+
+foreach(nome IN ITEMS
+    pastaPeloXdgDataHome
+    pastaPadraoSemXdg
+    xdgDataHomeRelativoIgnorado
+    pastaNasceSoDoDono
+    pastaLargaFicaSoDoDono
+    pastaQueELinkSimbolicoRecusada)
+    nl_registra_teste_qt(NAME mid.persistencia.pasta.${nome} COMMAND tst_pasta_copias ${nome})
+    set_tests_properties(mid.persistencia.pasta.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+endforeach()
+
+add_executable(tst_arquivo_copia tst_arquivo_copia.cpp)
+target_link_libraries(tst_arquivo_copia PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_warnings)
+
+foreach(nome IN ITEMS
+    arquivoNasceSoDoDono
+    copiaAnteriorNuncaSobrescrita
+    falhaNaGravacaoNaoDeixaArquivo
+    semEspacoDevolveCodigoProprio
+    nomeSemDadoPessoal
+    erroSemCaminho
+    fallbackGravaComoDono0600ConteudoExato
+    fallbackNuncaSobrescreve
+    falhaNoFallbackNaoDeixaTemporario
+    fallbackNaoRemoveArquivoAlheio
+    outroErroDeAberturaNaoVaiAoFallback)
+    nl_registra_teste_qt(NAME mid.persistencia.arquivo.${nome} COMMAND tst_arquivo_copia ${nome})
+    set_tests_properties(mid.persistencia.arquivo.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+endforeach()
