@@ -70,12 +70,14 @@ bool semSuporteAoTmpfile(int codigoDoSistema)
     return codigoDoSistema == EOPNOTSUPP || codigoDoSistema == EISDIR;
 }
 
-// Nome temporário do caminho alternativo: prefixo fixo e 64 bits do gerador de sistema do Qt. O O_EXCL recusa o que já
-// existe; nenhum arquivo alheio é aberto nem sobrescrito.
+// Nome temporário do caminho alternativo: prefixo fixo e 64 bits do gerador global do Qt. A documentação do Qt diz que o
+// global é semeado por securelySeeded(), que vem do system(), e é thread-safe; o system() não serve para geração em
+// massa, mas aqui basta um nome por arquivo. O O_EXCL recusa o que já existe; nenhum arquivo alheio é aberto nem
+// sobrescrito.
 std::string nomeTemporario()
 {
     const QString aleatorio = QStringLiteral("%1").arg(
-        static_cast<qulonglong>(QRandomGenerator::system()->generate64()), 16, 16, QLatin1Char('0'));
+        static_cast<qulonglong>(QRandomGenerator::global()->generate64()), 16, 16, QLatin1Char('0'));
     return ".nl-copia-tmp-" + aleatorio.toStdString();
 }
 
