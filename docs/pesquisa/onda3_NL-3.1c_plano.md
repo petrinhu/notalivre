@@ -35,6 +35,8 @@ Para a thread principal: em todo despacho desta fatia, ponha no prompt o caminho
 
 **Oitava emenda de 28/11/2026 (CTO), sobre o plano em `f196b70` e o R3 em `b7a68a2`.** Registra a quarta sabotagem que o líder autorizou e corrige a nota da DA-3.1c.49: a sabotagem não passa pela linha do N2, e quem a vê vermelha é uma linha nova de `falhaEmCadaPassoDescartaOTemporario` (DA-3.1c.50, com a ordem da linha). Ajusta a terceira sabotagem, que lia um `optional` vazio (DA-3.1c.45), e as seções 4.4, 5.2, 6 e 8.
 
+**Nona emenda de 28/11/2026 (CTO), sobre a prova de vermelho do R2 (PR #10, run 46195126642, pelo relato do main) e o `fd56adc`.** Registra que `sessaoDeLeituraForaDoTemporarioRecusada` discrimina, mas nasceu verde porque o R2 já tinha a guarda e o código dela, e leva a prova de vermelho ao líder como P3 (DA-3.1c.51). Corrige a terceira sabotagem, que derrubaria o build do push (DA-3.1c.45), e fixa a âncora do M15 (4.4).
+
 ---
 
 ## 0. O que foi lido, medido e pesquisado
@@ -273,7 +275,7 @@ Nada. A fatia não chama o `Log`. Devolve resultado estruturado e erro com códi
 | M12 SEM_SHA_ESPERADO | ignora o SHA-256 da geração | `tst_prova_restauracao` `arquivoTrocadoRecusadoAntesDoTemporario` (nome novo, DA-3.1c.45) |
 | M13 SEM_COMPLETUDE | a conferência de completude sempre aprova | `tst_copia_catalogo` `tabelaForaDoCatalogoRecusada` |
 | M14 SCHEMA_MAIS_NOVO_ACEITO | aceita N maior que o catálogo | `tst_copia_catalogo` `schemaMaisNovoQueOCatalogoRecusado` |
-| M15 SEM_CONFERENCIA_DO_BANCO_DA_SESSAO | a segunda conexão deixa de conferir `SELECT DATABASE()` igual ao reservado (2.1, passo f) | `tst_prova_restauracao` `sessaoForaDoTemporarioNaoEscreve` |
+| M15 SEM_CONFERENCIA_DO_BANCO_DA_SESSAO | a segunda conexão deixa de conferir `SELECT DATABASE()` igual ao reservado (2.1, passo f), no `if (!ehNomeReservado(*banco))` da sessão de escrita; a guarda da sessão de leitura de `conferir` não é dele (DA-3.1c.51) | `tst_prova_restauracao` `sessaoForaDoTemporarioNaoEscreve` |
 | M16 SEM_CONFERENCIA_DE_ESTRUTURA | a comparação de estrutura sempre aprova | `tst_copia_catalogo` `estruturaDivergenteRecusada` |
 | M17 RESTO_COM_TABELA_ALHEIA_APAGADO | a regra do resto aceita a marca com uma tabela fora do catálogo | `tst_prova_restauracao` `restoAlheioRecusadoSemApagar` (linha: marca com tabela fora do catálogo) |
 
@@ -532,12 +534,14 @@ Cada revisor entra logo que o executor dele entrega, dentro do teto de 4 agentes
   - **Slots que nascem verdes no R2,** porque o G já tem o comportamento, e como cada um é visto vermelho:
     - `limpezaQueFalhaDevolveOErroPrimario`: pelo M10, já aprovado, desde que o slot exija a tentativa de DROP no diário;
     - `arquivoTrocadoComCabecalhoRuimRecusadoPelaIdentidade`: pelo M12, já aprovado, porque sem a conferência da memória o leitor chega ao cabeçalho ruim e sai `formato_invalido`;
+    - `sessaoDeLeituraForaDoTemporarioRecusada`: a mensagem do R2 o dava como vermelho, mas a prova do R2 o mediu verde, porque o R2 já tinha a guarda e o código dela. A prova de vermelho espera a P3 (DA-3.1c.51);
     - `literaisDoTemporarioSaoOsDaConferencia`, `mensagensSemCaminhoNomeOuValor`, `conferenciaComLinhaAMaisOuAMenosReprova` e a linha "trava da base que falha depois da restauracao" de `falhaEmCadaPassoDescartaOTemporario` (DA-3.1c.50): por uma sabotagem por caso, num push só numa branch descartável com PR, nunca mergeada, como a prova vermelha da NL-3.1v. A branch sai da `fatia/NL-3.1c` já com a linha da DA-3.1c.50.
       - Para o primeiro, trocar, só no CREATE do produto, o `NL_CHARSET_DO_TEMPORARIO` pelo literal `utf8mb3`. Fica vermelho porque o teste compara com o texto literal escrito nele (DA-3.1c.49).
       - Para o segundo, pôr o nome do banco reservado na mensagem da cópia trocada (`copia.arquivo_trocado`), como "a cópia notalivre_restauro mudou desde a geração".
-      - Para o terceiro, apagar o `if` que, depois do laço da conferência, recusa a linha que sobra e a contagem diferente. Para a linha "a mais", trocar também, na comparação de cada linha, `!daCopia->has_value() || !linhasIguais(...)` por `daCopia->has_value() && !linhasIguais(...)`. A revisão do QA propunha tirar só o `!daCopia->has_value() ||`, mas aí a linha a mais desreferencia um `optional` vazio (`proximaLinha` devolve `std::expected<std::optional<Linha>, Erro>`, `src/foundation/sql/include/nl/foundation/sql/copia_formato.h:156`). É comportamento indefinido: o caso pode cair, parar no ASan ou até ficar verde, em vez de falhar na asserção. INFERÊNCIA, pela leitura de `src/mid/persistencia/copia_seguranca.cpp:543` e `:554` e de `src/foundation/sql/copia_leitura.cpp:510-511`, onde o leitor devolve `optional` vazio no fim da seção: com as duas trocas, as duas linhas do slot passam na conferência e ficam vermelhas na asserção do código. O push mede, e o qa-engineer confere o ajuste antes dele.
+      - Para o terceiro, esvaziar o corpo do `if` que, depois do laço da conferência, recusa a linha que sobra e a contagem diferente, sem tirar a condição. Apagar o `if` inteiro deixaria sem uso o parâmetro `secao` e derrubaria o build do push (DA-3.1c.51). Para a linha "a mais", trocar também, na comparação de cada linha, `!daCopia->has_value() || !linhasIguais(...)` por `daCopia->has_value() && !linhasIguais(...)`. A revisão do QA propunha tirar só o `!daCopia->has_value() ||`, mas aí a linha a mais desreferencia um `optional` vazio (`proximaLinha` devolve `std::expected<std::optional<Linha>, Erro>`, `src/foundation/sql/include/nl/foundation/sql/copia_formato.h:156`). É comportamento indefinido: o caso pode cair, parar no ASan ou até ficar verde, em vez de falhar na asserção. INFERÊNCIA, pela leitura de `src/mid/persistencia/copia_seguranca.cpp:543` e `:554` e de `src/foundation/sql/copia_leitura.cpp:510-511`, onde o leitor devolve `optional` vazio no fim da seção: com as duas trocas, as duas linhas do slot passam na conferência e ficam vermelhas na asserção do código. O push mede, e o qa-engineer confere o ajuste antes dele.
       - Para o quarto, tirar o `descartarNosso` do ramo `!soltou` de `restaurar`.
       - As três primeiras vêm da lista da revisão do QA (`/var/tmp/builds/claude-1000/nl3-1c-passo4-revisao2-qa.md:12-15`), com o ajuste do terceiro.
+      - Nenhuma troca pode deixar função, variável ou parâmetro sem uso: com `-Werror` (`CMakeLists.txt:25`), um aviso derruba o build do push inteiro, e nenhum caso fica vermelho (DA-3.1c.51).
       - O qa-engineer do 6a faz o push. O main lê no log o vermelho de cada caso e confere, pela linha `Loc:` do QtTest, que a asserção que falhou é a ligada à sabotagem dele. Caso que cair, ou que não aparecer no log, não conta como vermelho e volta ao CTO.
       - Autorizações do líder, 28/11/2026, por AskUserQuestion, verbatim: "Branch descartável, como o CTO pediu (Recomendado)", para as três primeiras, e "Incluir, total de 4 sabotagens (Recomendado)", para a quarta.
 
@@ -585,10 +589,24 @@ Cada revisor entra logo que o executor dele entrega, dentro do teto de 4 agentes
     4. Pronto: a linha verde no log do ctest do CI, e os outros slots do arquivo verdes. A conta de funções é do 6a.
     5. Proibições: sem mexer no produto, na linha do N2 nem em outro slot; sem slot novo; sem sabotagem nem mutação; sem travessão nem meia-risca. A frase-guarda vai verbatim na ordem.
     6. Relatório em até 4 linhas.
+- **DA-3.1c.51** `sessaoDeLeituraForaDoTemporarioRecusada` não tem prova de vermelho: o slot discrimina, e o R2 já tinha a guarda.
+  - **Relato do main, 28/11/2026.** A prova de vermelho do R2 rodou numa branch descartável (PR #10, run 46195126642, já fechado e apagado), com o `8e1f162` sem a função de erro sem uso que tinha quebrado o build. Ficaram vermelhos por asserção, nos 7 jobs, `escopoDoBancoDeTrabalhoSempreDescarta`, `secoesDiferentesDoCatalogoRecusadas`, `marcaQueFalhaNoReaproveitamentoNaoApaga` e `fecharDevolveOHashDoQueFoiLido` (2d). O `sessaoDeLeituraForaDoTemporarioRecusada` passou nos 7, ao contrário do que a mensagem do R2 previa. Não li esse log.
+  - **FATO, pela leitura dos commits:**
+    - a guarda está em `conferir` desde o G1 (`9a8cb9b`, `src/mid/persistencia/copia_seguranca.cpp:647-657`) e seguia no R2 (`42b80f3`, mesmo arquivo, `:660-670`): a sessão de leitura lê `bancoDaSessao` e recusa com `erroSessaoFora()` quando o banco não é o reservado;
+    - o código também já estava no R2: `erroSessaoFora()` devolve `copia.sessao_fora_do_temporario` em `42b80f3:53` e devolvia `copia.nome_reservado` no G1 (`9a8cb9b:50`). A troca era da DA-3.1c.37, que o plano punha no G2, e foi ela que desmentiu a previsão;
+    - o slot (`42b80f3`, `tests/unit/mid/persistencia/tst_prova_restauracao.cpp:1461-1478`, igual no `fd56adc` em `:1475-1492`) só chama `restaurar`, `conferir` e `descartar`, e nenhuma das três era esboço no R2. Os esboços eram `comBancoDeTrabalho` e `provarRestauracao` (`42b80f3`, `copia_seguranca.cpp:634-640` e `:698-703`).
+  - **O slot discrimina e não precisa de conserto.** INFERÊNCIA, pela leitura da falsa no `fd56adc`: `SessaoLeituraFalsa::bancoDaSessao` só devolve o nome configurado (`tst_prova_restauracao.cpp:582-586`), e `lerPagina` lê o temporário qualquer que seja esse nome (`:588-595`). Sem a guarda, a conferência lê as páginas e passa; `codigoDe` de um sucesso é vazio (`:63-66`), e o slot fica vermelho no `QCOMPARE` do código (`:1488`). Ninguém viu esse vermelho.
+  - **Mesmo um R2 sem a troca do código só mostraria vermelho pelo nome do código**, nunca pela falta da guarda, que existe desde o G1. Só uma sabotagem ou um mutante prova que o slot pega a guarda ausente, e as duas são decisão do líder (NF-12 e DA-3.1c.45). Vão como P3 (seção 8), e este trecho para até a resposta. A seção 4.4, a linha do passo 6 e as proibições seguem com quatro sabotagens até lá.
+  - **O M15 não cobre esta guarda.** Ele fica na sessão de escrita da restauração, no `if (!ehNomeReservado(*banco))` de `copia_seguranca.cpp:397-399` (no `fd56adc`). A linha do `return` é idêntica em `:675`, então a âncora do script do 6b usa o `*banco`.
+  - **O que muda em cada opção da P3:**
+    1. Sabotagem do slot: entra na lista da DA-3.1c.45, na de 4.4, na linha do passo 6 e nas proibições, com total de 5. A troca tira de `conferir` o `if (!ehNomeReservado(*nome))` e o `return` dele (`copia_seguranca.cpp:674-676`). Nada fica sem uso: `nome` segue lido em `:671`, `erroSessaoFora` em `:398` e `ehNomeReservado` em `:397` e `:604`. Vermelho esperado no `QCOMPARE` de `tst_prova_restauracao.cpp:1488`. Nenhuma das outras quatro esconde este vermelho, nem ele o delas: o cenário de sessão fora de `mensagensSemCaminhoNomeOuValor` passa por `restaurar`, não por `conferir`.
+    2. Mutante: o M18 `SEM_CONFERENCIA_DO_BANCO_DA_LEITURA` entra na tabela de 4.4, no script do 6b e no critério de pronto, com total de 18, e é o slot que o mata.
+    3. Sem prova: o slot fica como teste de regressão declarado, com o parecer do Narciso e o risco no aceite de `AUDITORIAS.md` (passo 7).
+  - **Ajuste da terceira sabotagem, que não depende da P3** (DA-3.1c.45). Apagar o `if` de depois do laço deixaria sem uso o parâmetro `secao` de `conferirSecao`, lido só ali (`copia_seguranca.cpp:526` e `:554`). Com `-Wall -Wextra -Wpedantic -Werror` (`CMakeLists.txt:25`), o build do push cairia e nenhum caso ficaria vermelho, como na primeira tentativa da prova do R2. A troca passa a esvaziar o corpo do `if`, sem tirar a condição. Vale para o push inteiro a regra: nenhuma troca deixa função, variável ou parâmetro sem uso.
 
 ---
 
-## 8. Perguntas ao líder: todas respondidas
+## 8. Perguntas ao líder: uma em aberto (P3)
 
 As duas foram ao líder depois do parecer do Narciso (passo 0). Fica o registro, com o texto do plano corrigido onde o parecer apontou exagero (achado M-5).
 
@@ -614,7 +632,15 @@ Por que a 1: quem altera a cópia na pasta, ou num backup dela, já tem o acesso
 
 **Prova vermelha dos casos que nascem verdes (DA-3.1c.45 e DA-3.1c.50).** O main levou ao líder como provar o vermelho dos casos sem mutante que os mate e, depois, a quarta sabotagem. **Respostas do líder, 28/11/2026, por AskUserQuestion, verbatim:** "Branch descartável, como o CTO pediu (Recomendado)" e "Incluir, total de 4 sabotagens (Recomendado)". Depois da segunda resposta, a linha que vê a quarta sabotagem vermelha mudou, por decisão técnica (DA-3.1c.50); a sabotagem e o total são os autorizados.
 
-**Não sobra pergunta ao líder nesta fatia.**
+**P3. Prova de vermelho de `sessaoDeLeituraForaDoTemporarioRecusada` (DA-3.1c.51). Em aberto.** O slot confere que a conferência recusa a sessão de leitura fora do banco reservado. Ele nasceu verde, porque a guarda já existia, e nenhum mutante a cobre. Opções:
+
+1. **Uma sabotagem a mais no mesmo push, total de 5 (Recomendado).** Tira a guarda de `conferir` uma vez, na branch descartável, e o main lê o vermelho do slot no log.
+2. **Um mutante a mais, o M18, total de 18.** A guarda fica vigiada em toda rodada de mutação, com um build e um teste a mais por rodada.
+3. **Sem prova de vermelho.** O slot fica como regressão declarada, com o parecer do Narciso e o risco registrado.
+
+Por que a 1: é o mesmo caso das quatro sabotagens já autorizadas, slot que nasce verde e sem mutante. A guarda é da leitura: sem ela, a conferência compararia a cópia com o banco do produto e daria uma prova falsa, mas não escreveria nada. Por isso uma prova única basta, e o mutante permanente fica com a guarda da escrita, o M15, em que o erro escreveria no banco do produto. O push das sabotagens ainda não foi feito, então a troca a mais não pede CI a mais.
+
+**Sobra uma pergunta ao líder nesta fatia: a P3.**
 
 ---
 
