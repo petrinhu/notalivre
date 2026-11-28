@@ -5,7 +5,10 @@
 add_library(nl_mid_persistencia STATIC
     politica_conexao.cpp
     pasta_copias.cpp
-    arquivo_copia.cpp)
+    arquivo_copia.cpp
+    banco_temporario.cpp
+    copia_seguranca.cpp
+    catalogo_copia_produto.cpp)
 target_include_directories(nl_mid_persistencia PUBLIC ${CMAKE_SOURCE_DIR}/src/mid/include)
 target_link_libraries(nl_mid_persistencia PUBLIC nl_foundation_base nl_foundation_sql nl_foundation_pkcs12)
 target_link_libraries(nl_mid_persistencia PRIVATE nl_warnings)

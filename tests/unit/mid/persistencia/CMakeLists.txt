@@ -44,3 +44,26 @@ foreach(nome IN ITEMS
     # TIMEOUT: a FIFO sem O_NONBLOCK bloquearia o slot até outra ponta abrir (fifo(7)); o teto é a rede de segurança.
     set_tests_properties(mid.persistencia.arquivo.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!" TIMEOUT 120)
 endforeach()
+
+# Prova de restauração (NL-3.1c, passo 4, plano 5.2): sem servidor, operações falsas. Um teste no CTest por slot
+# (mid.persistencia.prova.<slot>), sem vírgula no nome (L-45).
+add_executable(tst_prova_restauracao tst_prova_restauracao.cpp)
+target_link_libraries(tst_prova_restauracao PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_warnings)
+
+foreach(nome IN ITEMS
+    nomeReservadoRecusadoAntesDeQualquerDdl
+    arquivoTrocadoRecusadoAntesDoServidor
+    restoVazioReaproveitado
+    restoVazioComOpcaoDiferenteRecusado
+    restoComMarcaApagado
+    restoAlheioRecusadoSemApagar
+    sessaoForaDoTemporarioNaoEscreve
+    linhaDivergenteReprova
+    falhaEmCadaPassoDescartaOTemporario
+    geracaoEntregaCadaPaginaAntesDaSeguinte
+    restauracaoInserePorPaginaSemGuardarAsAnteriores
+    arquivoTrocadoEntrePassadasRecusado
+    colunasDaSecaoDivergentesRecusadasAntesDeInserir)
+    nl_registra_teste_qt(NAME mid.persistencia.prova.${nome} COMMAND tst_prova_restauracao ${nome})
+    set_tests_properties(mid.persistencia.prova.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+endforeach()
