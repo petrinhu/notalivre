@@ -504,7 +504,10 @@ std::expected<std::optional<Linha>, Erro> LeitorCopia::proximaLinha()
         if (!valor) {
             return std::unexpected(valor.error());
         }
-        linha.append(std::move(*valor));
+        // Cópia, não movimento: mover um Valor (std::variant) para dentro do QList dispara maybe-uninitialized falso
+        // positivo no GCC 15 com -O3 no job flatpak (log do CI 46188170673). QByteArray e QDate copiam com custo de um
+        // incremento de contador, e o valor de origem morre logo depois.
+        linha.append(*valor);
     }
     ++linhasLidas_;
     return std::optional<Linha>{std::move(linha)};

@@ -400,7 +400,8 @@ void TstArquivoCopia::outroErroDeAberturaNaoVaiAoFallback()
 void TstArquivoCopia::arquivoRecebeCadaParteNaHora()
 {
     // Cada parte chega ao descritor (pela costura) no instante em que é escrita no dispositivo, sem acumular em memória:
-    // depois da primeira parte, a costura viu só ela; depois da segunda, viu as duas, uma por chamada.
+    // depois da primeira parte, a costura viu só ela; depois da segunda, viu as duas, uma por chamada. A costura anota e
+    // escreve de verdade no descritor, então o conteúdo publicado no fim é o das duas partes.
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
     const auto pasta = mid::abrirPastaCopias(caminhoDaPasta(tmp));
@@ -408,8 +409,16 @@ void TstArquivoCopia::arquivoRecebeCadaParteNaHora()
 
     const auto nome = mid::nomeDaCopia(instanteUtc(2026, 11, 28, 18, 39, 0), 0x0001020304050607ULL);
     std::vector<std::size_t> chegadas;
-    const auto gravaChegada = [&chegadas](int, const std::byte*, std::size_t n) -> ssize_t {
+    const auto gravaChegada = [&chegadas](int descritor, const std::byte* dados, std::size_t n) -> ssize_t {
         chegadas.push_back(n);
+        std::size_t escritos = 0;
+        while (escritos < n) {
+            const ssize_t aceitos = ::write(descritor, dados + escritos, n - escritos);
+            if (aceitos <= 0) {
+                return -1;
+            }
+            escritos += static_cast<std::size_t>(aceitos);
+        }
         return static_cast<ssize_t>(n);
     };
     const QByteArray parte1("primeira parte");
