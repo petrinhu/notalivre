@@ -5,7 +5,7 @@
 # (ou da linha de resultado) que o harness precisa dar, e o rc. Um caso só passa com a saída e o rc que o harness deve dar.
 # Não sobe contêiner: o docker é um de mentira no PATH. O de mentira lê a entrada do exec -i (como o docker real) e
 # responde ao que o harness pede: portão de funções, servidor, prontidão, conta, plugin, versão, sonda e executor.
-# Casos (28; os 26, 27 e 28 são do H-R do NL-3.1a, vermelhos até o H-G): servidor ausente; zero testes banco; build sem NL_TESTES_BANCO; junitxml do par anterior; junitxml com
+# Casos (30; o 16b é o GRANT da conta do produto nas duas famílias, NL-3.1c passo 1; os 26, 27 e 28 são do H-R do NL-3.1a, vermelhos até o H-G): servidor ausente; zero testes banco; build sem NL_TESTES_BANCO; junitxml do par anterior; junitxml com
 # skipped; limpeza em falha; docker run sem o vetor da cota; par fora da matriz; arquivo de banco/ executado direto;
 # portão de funções sem linha; portão de funções com faltam; só três linhas NL-TLS; volume do Qt ausente; classe disco
 # sem PEM; controle verde; todos com dois pares; GRANT da conta de teste; só três linhas NL-CONECTOR; ruído e reimpressão
@@ -378,6 +378,26 @@ else
     falha "GRANT da conta de teste: rc=$rc, grant_esperado_em_grant_log=$n_grant, 'command not found' na saída"
 fi
 
+# Caso 16b (NL-3.1c, passo 1): a conta do produto recebe exatamente os 8 privilégios no prefixo, sem privilégio global nem
+# CREATE TEMPORARY TABLES, e a conta de teste continua com os 9 do caso 16. Roda nas duas famílias: mysql97 e mariadb118.
+GRANT_PRODUTO="GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX ON \`notalivre\\_%\`.* TO 'notalivre_produto'@'%';"
+for par_produto in "fedora45 mysql97 mysql" "ubuntu26.04 mariadb118 mariadb"; do
+    set -- $par_produto
+    novo_caso "grant_conta_produto_$3" || { echo "ABORTA: caso 16b ($3)"; exit 1; }
+    TOTAL=$((TOTAL + 1))
+    saida="$(bash "$CONTEINER/integracao_banco.sh" "$1" "$2" 2>&1)"; rc=$?
+    n_produto="$(/usr/bin/grep -cxF -- "$GRANT_PRODUTO" "$CASO/grant.log" 2>/dev/null || true)"
+    n_teste="$(/usr/bin/grep -cxF -- "$GRANT_ESPERADO" "$CASO/grant.log" 2>/dev/null || true)"
+    n_linhas="$(/usr/bin/grep -c '^GRANT' "$CASO/grant.log" 2>/dev/null || true)"
+    if [ "$rc" -eq 0 ] && [ "$n_produto" = 1 ] && [ "$n_teste" = 1 ] && [ "$n_linhas" = 2 ] \
+        && [[ "$saida" != *"command not found"* ]]; then
+        ok "GRANT da conta do produto, 8 privilégios, família $3 (rc=$rc, produto=$n_produto, teste=$n_teste, linhas=$n_linhas)"
+    else
+        falha "GRANT da conta do produto, família $3: rc=$rc, produto_exato=$n_produto, teste_exato=$n_teste, linhas_GRANT=$n_linhas (esperado 1, 1 e 2)"
+    fi
+done
+set --
+
 # Caso 26 (H-R, NL-3.1a): NL_PRESET_BANCO fora de banco e banco-asan é PARADA, antes de qualquer par.
 novo_caso preset_fora_da_lista || { echo "ABORTA: caso 26"; exit 1; }
 export NL_PRESET_BANCO=outro
@@ -410,8 +430,8 @@ else
 fi
 
 echo "casos=$TOTAL falharam=$FALHAS"
-if [ "$TOTAL" -ne 28 ]; then
-    echo "AUTOTESTE INTEGRACAO BANCO: contagem de casos diferente de 28"
+if [ "$TOTAL" -ne 30 ]; then
+    echo "AUTOTESTE INTEGRACAO BANCO: contagem de casos diferente de 30"
     exit 1
 fi
 if [ "$FALHAS" -eq 0 ]; then

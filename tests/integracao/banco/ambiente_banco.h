@@ -25,6 +25,8 @@ struct DadosBanco {
     QString servidorTls;   // "sim" ou "nao": o servidor do par exige TLS (require_secure_transport)
     QString certificado;   // "disco", "memoria" ou "nenhum": de onde vem o certificado do servidor
     QString impressao;     // 64 hexadecimais (SHA-256 do certificado do servidor) ou "nenhuma"
+    QString usuarioProduto;       // conta do produto (NL-3.1c): 8 privilégios no prefixo notalivre\_%
+    QString arquivoSenhaProduto;  // arquivo da senha da conta do produto; a senha nunca vai a log
 };
 
 // Valor de uma variável NL_BANCO_* obrigatória; vazia ou ausente devolve nada.
@@ -58,8 +60,9 @@ bool impressaoValida(const QString &valor)
 }
 
 // Dados do servidor do par, pelas variáveis NL_BANCO_HOST, NL_BANCO_PORTA, NL_BANCO_USUARIO, NL_BANCO_BASE,
-// NL_BANCO_SENHA_ARQUIVO, NL_BANCO_SERVIDOR_TLS, NL_BANCO_CERTIFICADO e NL_BANCO_IMPRESSAO. Qualquer uma faltando,
-// porta que não é número positivo, ou valor fora do conjunto devolve nada.
+// NL_BANCO_SENHA_ARQUIVO, NL_BANCO_SERVIDOR_TLS, NL_BANCO_CERTIFICADO, NL_BANCO_IMPRESSAO, e a conta do produto,
+// NL_BANCO_USUARIO_PRODUTO e NL_BANCO_SENHA_ARQUIVO_PRODUTO. Qualquer uma faltando, porta que não é número positivo,
+// ou valor fora do conjunto devolve nada.
 std::optional<DadosBanco> dadosDoAmbiente()
 {
     const auto host = variavelDoBanco("NL_BANCO_HOST");
@@ -70,7 +73,10 @@ std::optional<DadosBanco> dadosDoAmbiente()
     const auto servidorTls = variavelDoBanco("NL_BANCO_SERVIDOR_TLS");
     const auto certificado = variavelDoBanco("NL_BANCO_CERTIFICADO");
     const auto impressao = variavelDoBanco("NL_BANCO_IMPRESSAO");
-    if (!host || !porta || !usuario || !base || !arquivo || !servidorTls || !certificado || !impressao) {
+    const auto usuarioProduto = variavelDoBanco("NL_BANCO_USUARIO_PRODUTO");
+    const auto arquivoProduto = variavelDoBanco("NL_BANCO_SENHA_ARQUIVO_PRODUTO");
+    if (!host || !porta || !usuario || !base || !arquivo || !servidorTls || !certificado || !impressao
+        || !usuarioProduto || !arquivoProduto) {
         return std::nullopt;
     }
     bool ok = false;
@@ -88,7 +94,8 @@ std::optional<DadosBanco> dadosDoAmbiente()
     if (!impressaoValida(*impressao)) {
         return std::nullopt;
     }
-    return DadosBanco{*host, numeroPorta, *usuario, *base, *arquivo, *servidorTls, *certificado, *impressao};
+    return DadosBanco{*host,      numeroPorta, *usuario,  *base,           *arquivo,
+                      *servidorTls, *certificado, *impressao, *usuarioProduto, *arquivoProduto};
 }
 
 // Conteúdo do arquivo de senha, sem o fim de linha. Arquivo ilegível ou vazio devolve nada.
