@@ -58,11 +58,6 @@ Erro erroArquivoTrocado()
     return erro("copia.arquivo_trocado", "a cópia mudou desde a geração");
 }
 
-Erro erroSecoesDivergentes()
-{
-    return erro("copia.secoes_divergentes", "as seções da cópia não são as do catálogo deste app, na ordem dele");
-}
-
 Erro erroColunaDivergente()
 {
     return erro("copia.coluna_divergente", "as colunas de uma tabela da cópia não são as do catálogo deste app");
