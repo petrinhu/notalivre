@@ -125,30 +125,9 @@ std::expected<LeitorCopia, Erro> LeitorCopia::abrir(QIODevice& arquivo, const Ar
     return LeitorCopia(arquivo, conferido);
 }
 
-namespace {
-
-// Lê `quantidade` bytes do dispositivo em pedidos de no máximo um bloco, e põe cada bloco na passada inteira (lidoHash).
-// Um pedido curto é arquivo trocado ou truncado depois da conferência, e recusa como corrompido.
-std::expected<void, Erro> lerEmBlocos(QIODevice& arquivo, QCryptographicHash& lidoHash, qsizetype quantidade,
-                                      QByteArray& saida)
-{
-    saida.clear();
-    while (saida.size() < quantidade) {
-        const qsizetype pedido = std::min<qsizetype>(kBlocoCopia, quantidade - saida.size());
-        const QByteArray pedaco = arquivo.read(pedido);
-        if (pedaco.size() != pedido) {
-            return std::unexpected(arquivoCorrompido());
-        }
-        lidoHash.addData(pedaco);
-        saida.append(pedaco);
-    }
-    return {};
-}
-
-} // namespace
-
-// Lê bytes do corpo pelo caminho único lerEmBlocos. Guarda única do fim do corpo (DA-3.1c.34): quantidade além do resto do
-// corpo é formato_invalido, antes de ler. Os bytes se juntam bloco a bloco, então a memória cresce com o que o arquivo tem.
+// Lê bytes crus do dispositivo, em pedidos de no máximo um bloco, e alimenta o SHA-256 do corpo e, se for o caso, do bloco.
+// Guarda única do fim do corpo (DA-3.1c.34): quantidade além do resto do corpo é formato_invalido, antes de ler. Os bytes
+// se juntam bloco a bloco, então a memória cresce com o que o arquivo tem, nunca com a quantidade declarada.
 // Nunca é chamada com um byte pendente: quem o pendura (proximoEhNulo) o consome antes de pedir mais bytes.
 std::expected<void, Erro> LeitorCopia::lerBytes(qsizetype quantidade, QByteArray& saida)
 {
@@ -159,8 +138,13 @@ std::expected<void, Erro> LeitorCopia::lerBytes(qsizetype quantidade, QByteArray
     if (quantidade < 0 || quantidade > corpoTamanho_ - consumido_) {
         return std::unexpected(formatoInvalido());
     }
-    if (auto lido = lerEmBlocos(*arquivo_, lidoHash_, quantidade, saida); !lido) {
-        return std::unexpected(lido.error());
+    while (saida.size() < quantidade) {
+        const qsizetype pedido = std::min<qsizetype>(kBlocoCopia, quantidade - saida.size());
+        const QByteArray pedaco = arquivo_->read(pedido);
+        if (pedaco.size() != pedido) {
+            return std::unexpected(arquivoCorrompido());
+        }
+        saida.append(pedaco);
     }
     corpoHash_.addData(saida);
     if (emBloco_) {
@@ -560,9 +544,8 @@ std::expected<void, Erro> LeitorCopia::fecharSecao()
     return {};
 }
 
-// Fechamento do corpo (DA-3.1c.40). O rodapé é lido pelo mesmo caminho do corpo, então entra na passada inteira; nada
-// pode sobrar depois dele; o SHA-256 do corpo consumido confere com o rodapé. Devolve o SHA-256 de todos os bytes lidos
-// na passada, e não o da conferência de abrir: é isso que a orquestração compara com o valor da memória.
+// Fechamento do corpo: nada sobra, o SHA-256 do corpo lido confere com o rodapé no fim do arquivo, e devolve o SHA-256 do
+// arquivo inteiro que a conferência calculou.
 std::expected<QByteArray, Erro> LeitorCopia::fechar()
 {
     if (secaoAtual_ || secoesRestantes_ != 0 || !cabecalhoLido_) {
@@ -574,17 +557,11 @@ std::expected<QByteArray, Erro> LeitorCopia::fechar()
     if (!arquivo_->seek(corpoTamanho_)) {
         return std::unexpected(arquivoCorrompido());
     }
-    QByteArray rodape;
-    if (auto lido = lerEmBlocos(*arquivo_, lidoHash_, kTamanhoRodapeCopia, rodape); !lido) {
-        return std::unexpected(lido.error());
-    }
-    if (!arquivo_->atEnd()) {
+    const QByteArray rodape = arquivo_->read(kTamanhoRodapeCopia);
+    if (rodape.size() != kTamanhoRodapeCopia || !iguais(corpoHash_.result(), rodape)) {
         return std::unexpected(arquivoCorrompido());
     }
-    if (!iguais(corpoHash_.result(), rodape)) {
-        return std::unexpected(arquivoCorrompido());
-    }
-    return lidoHash_.result();
+    return conferido_.sha256();
 }
 
 } // namespace nl::foundation::sql

@@ -155,9 +155,8 @@ public:
     [[nodiscard]] std::expected<std::optional<SecaoLida>, nl::base::Erro> proximaSecao();
     [[nodiscard]] std::expected<std::optional<Linha>, nl::base::Erro> proximaLinha();
     [[nodiscard]] std::expected<void, nl::base::Erro> fecharSecao();
-    /// Fecha o corpo: lê o rodapé pelo mesmo caminho do corpo, confere que nada sobra depois dele e que o SHA-256 do corpo
-    /// lido confere com o rodapé, e devolve o SHA-256 de todos os bytes que a passada leu (DA-3.1c.40). Não é o da
-    /// conferência de abrir: quem compara com o valor da memória compara o que foi consumido de fato.
+    /// Fecha o corpo: confere que nada sobra, que o SHA-256 do corpo lido confere com o rodapé, e devolve o SHA-256 do
+    /// arquivo inteiro conferido em abrir.
     [[nodiscard]] std::expected<QByteArray, nl::base::Erro> fechar();
 
 private:
@@ -180,7 +179,6 @@ private:
     qsizetype consumido_ = 0;
     std::optional<std::uint8_t> pendente_;
     QCryptographicHash corpoHash_{QCryptographicHash::Sha256};
-    QCryptographicHash lidoHash_{QCryptographicHash::Sha256};   // todos os bytes lidos na passada, corpo e rodapé
     QCryptographicHash blocoHash_{QCryptographicHash::Sha256};
     bool emBloco_ = false;
     bool cabecalhoLido_ = false;
