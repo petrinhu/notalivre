@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
+// Completude do banco frente ao catálogo de cópia (NL-3.1c, passo 2): decisão pura sobre descrições já lidas. Não lê o
+// information_schema; isso é do passo 5.
+
+#include "nl/foundation/sql/copia_catalogo.h"
+
+#include <QByteArray>
+#include <QByteArrayView>
+
+#include <algorithm>
+#include <cstddef>
+#include <expected>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace nl::foundation::sql {
+namespace {
+
+using nl::base::Erro;
+
+Erro objetoNaoSuportado()
+{
+    return detalhe::erroCopia("copia.objeto_nao_suportado", "objeto do banco que a cópia não sabe levar");
+}
+
+Erro tabelaForaDoCatalogo()
+{
+    return detalhe::erroCopia("copia.tabela_fora_do_catalogo", "tabela do banco fora do catálogo de cópia");
+}
+
+Erro colunaDivergente()
+{
+    return detalhe::erroCopia("copia.coluna_divergente", "coluna do banco diverge do catálogo de cópia");
+}
+
+Erro tipoNaoSuportado()
+{
+    return detalhe::erroCopia("copia.tipo_nao_suportado", "tipo de coluna fora da lista da cópia");
+}
+
+bool mesmoTexto(QByteArrayView esquerdo, QByteArrayView direito)
+{
+    return std::string_view(esquerdo.data(), static_cast<std::size_t>(esquerdo.size()))
+        == std::string_view(direito.data(), static_cast<std::size_t>(direito.size()));
+}
+
+std::optional<std::size_t> posicaoNoCatalogo(std::span<const EntradaCatalogo> catalogo, const QByteArray& tabela)
+{
+    for (std::size_t posicao = 0; posicao < catalogo.size(); ++posicao) {
+        if (mesmoTexto(catalogo[posicao].tabela, tabela)) {
+            return posicao;
+        }
+    }
+    return std::nullopt;
+}
+
+const IndiceBanco* chavePrimariaDo(const TabelaBanco& tabela)
+{
+    for (const IndiceBanco& indice : tabela.indices) {
+        if (indice.primario) {
+            return &indice;
+        }
+    }
+    return nullptr;
+}
+
+// A chave primária do banco tem de ser a do catálogo, coluna por coluna e na mesma ordem.
+std::expected<void, Erro> conferirChave(const EntradaCatalogo& entrada, const TabelaBanco& tabela)
+{
+    const IndiceBanco* primario = chavePrimariaDo(tabela);
+    if (primario == nullptr) {
+        return std::unexpected(objetoNaoSuportado());
+    }
+    if (primario->colunas.size() != entrada.chavePrimaria.size()) {
+        return std::unexpected(colunaDivergente());
+    }
+    for (std::size_t i = 0; i < entrada.chavePrimaria.size(); ++i) {
+        if (!mesmoTexto(entrada.chavePrimaria[i], primario->colunas[i])) {
+            return std::unexpected(colunaDivergente());
+        }
+    }
+    return {};
+}
+
+// Colunas do banco contra as do catálogo: mesma quantidade, mesmo nome e mesma ordem, e tipo da cópia igual ao esperado.
+std::expected<void, Erro> conferirColunas(const EntradaCatalogo& entrada, const TabelaBanco& tabela)
+{
+    if (tabela.colunas.size() != entrada.colunas.size()) {
+        return std::unexpected(colunaDivergente());
+    }
+    for (std::size_t i = 0; i < entrada.colunas.size(); ++i) {
+        const ColunaCatalogo& esperada = entrada.colunas[i];
+        const ColunaBanco& real = tabela.colunas[i];
+        if (!mesmoTexto(esperada.nome, real.nome)) {
+            return std::unexpected(colunaDivergente());
+        }
+        const auto tipo = tipoDaColuna(real);
+        if (!tipo) {
+            return std::unexpected(tipo.error());
+        }
+        if (*tipo != esperada.tipo) {
+            return std::unexpected(colunaDivergente());
+        }
+    }
+    return conferirChave(entrada, tabela);
+}
+
+} // namespace
+
+std::expected<TipoColunaCopia, Erro> tipoDaColuna(const ColunaBanco& coluna)
+{
+    const QByteArray tipo = coluna.tipoSql.toLower();
+    if (tipo.contains("unsigned")) {
+        return std::unexpected(tipoNaoSuportado());
+    }
+    const qsizetype abre = tipo.indexOf('(');
+    const QByteArray base = abre < 0 ? tipo : tipo.first(abre);
+    QByteArray argumentos = abre < 0 ? QByteArray() : tipo.sliced(abre + 1);
+    if (argumentos.endsWith(')')) {
+        argumentos.chop(1);
+    }
+
+    if (base == "tinyint" || base == "smallint" || base == "int" || base == "bigint") {
+        return TipoColunaCopia::Inteiro;
+    }
+    if (base == "varchar" || base == "text") {
+        if (coluna.charset == "utf8mb4" && coluna.collation == "utf8mb4_bin") {
+            return TipoColunaCopia::Texto;
+        }
+        return std::unexpected(tipoNaoSuportado());
+    }
+    if (base == "binary" || base == "varbinary" || base == "blob") {
+        return TipoColunaCopia::Bytes;
+    }
+    if (base == "date" && argumentos.isEmpty()) {
+        return TipoColunaCopia::Data;
+    }
+    if (base == "datetime" && argumentos == "6") {
+        return TipoColunaCopia::Instante;
+    }
+    return std::unexpected(tipoNaoSuportado());
+}
+
+std::expected<std::vector<std::size_t>, Erro> conferirCompletude(std::span<const EntradaCatalogo> catalogo,
+                                                                 const BancoDescrito& banco)
+{
+    if (banco.gatilhos > 0 || banco.rotinas > 0 || banco.eventos > 0) {
+        return std::unexpected(objetoNaoSuportado());
+    }
+    std::vector<std::size_t> posicoes;
+    for (const TabelaBanco& tabela : banco.tabelas) {
+        if (tabela.visao || tabela.chaveEstrangeira || tabela.autoIncremento || chavePrimariaDo(tabela) == nullptr) {
+            return std::unexpected(objetoNaoSuportado());
+        }
+        const std::optional<std::size_t> posicao = posicaoNoCatalogo(catalogo, tabela.nome);
+        if (!posicao) {
+            return std::unexpected(tabelaForaDoCatalogo());
+        }
+        const auto conferidas = conferirColunas(catalogo[*posicao], tabela);
+        if (!conferidas) {
+            return std::unexpected(conferidas.error());
+        }
+        posicoes.push_back(*posicao);
+    }
+    // Ordem do catálogo, que é a da restauração, e não a ordem em que o banco devolveu as tabelas.
+    std::sort(posicoes.begin(), posicoes.end());
+    return posicoes;
+}
+
+} // namespace nl::foundation::sql
