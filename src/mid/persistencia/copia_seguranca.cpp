@@ -80,7 +80,7 @@ Erro erroEstruturaSemTemporario()
 
 Erro erroMarcaInvalida()
 {
-    return erro("copia.restauracao_divergente", "o valor da marca da restauração não tem o tamanho do contrato");
+    return erro("copia.marca_invalida", "o valor da marca da restauração não tem o tamanho do contrato");
 }
 
 // Catálogo como a Foundation o confere: a entrada fixa de cada tabela, na ordem de restauração.

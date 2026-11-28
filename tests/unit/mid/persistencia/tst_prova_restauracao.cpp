@@ -1122,6 +1122,10 @@ void TstProvaRestauracao::falhaEmCadaPassoDescartaOTemporario_data()
     QTest::newRow("insercao") << QByteArray("sessao:inserir") << 0 << QByteArray("teste.falha.sessao:inserir") << true;
     QTest::newRow("atualizacao da nl_migracao") << QByteArray("sessao:atualizar") << 0 << QByteArray("teste.falha.sessao:atualizar") << true;
     QTest::newRow("valor da marca com tamanho errado") << QByteArray("marca:tamanho") << 0 << QByteArray("copia.marca_invalida") << true;
+    // Ramo !soltou de restaurar (DA-3.1c.50): a restauração já deu certo, e soltar a trava da base falha depois dela.
+    // O banco era nosso, então o descarte roda (DROP) antes de devolver o erro da trava.
+    QTest::newRow("trava da base que falha depois da restauracao") << QByteArray("destravar:base") << 0
+        << QByteArray("teste.falha.destravar:base") << true;
     QTest::newRow("arquivo trocado na segunda passada") << QByteArray() << 2 << QByteArray("copia.arquivo_trocado") << true;
 }
 
@@ -1368,13 +1372,13 @@ void TstProvaRestauracao::secoesDiferentesDoCatalogoRecusadas()
     if (caso == "faltando") {
         secoes = {itens};
     } else if (caso == "a mais") {
-        secoes = {itens, migracao, SecaoDeTeste{QByteArray("tabela_extra"), {sql::ColunaCopia{QByteArray("id"), sql::TipoColunaCopia::Inteiro}}, Linhas{linhaItem(1, "x")}}};
+        secoes = {itens, migracao, SecaoDeTeste{QByteArray("tabela_extra"), {sql::ColunaCopia{QByteArray("id"), sql::TipoColunaCopia::Inteiro}}, Linhas{Linha{Valor(qint64(1))}}}};
     } else if (caso == "repetida") {
         secoes = {itens, itens};
     } else if (caso == "fora de ordem") {
         secoes = {migracao, itens};
     } else {
-        secoes = {itens, SecaoDeTeste{QByteArray("tabela_fantasma"), {sql::ColunaCopia{QByteArray("id"), sql::TipoColunaCopia::Inteiro}}, Linhas{linhaItem(1, "x")}}};
+        secoes = {itens, SecaoDeTeste{QByteArray("tabela_fantasma"), {sql::ColunaCopia{QByteArray("id"), sql::TipoColunaCopia::Inteiro}}, Linhas{Linha{Valor(qint64(1))}}}};
     }
     const auto bytes = escreverCopia(cabecalhoDeTeste(), secoes);
     QVERIFY2(bytes.has_value(), "copia escrita à mão");
@@ -1501,6 +1505,7 @@ void TstProvaRestauracao::mensagensSemCaminhoNomeOuValor()
     {   // nome reservado
         Mundo mundo;
         const auto gerada = copiaDoMundo(mundo);
+        QVERIFY2(gerada.has_value(), "copia de teste");
         mundo.ops.conexao = QByteArray("notalivre_restauro");
         auto operacoes = restauracaoDe(mundo.ops);
         mensagens.append(mensagemDe(mid::restaurar(operacoes, mundo.catalogo, *gerada)));
@@ -1508,7 +1513,9 @@ void TstProvaRestauracao::mensagensSemCaminhoNomeOuValor()
     {   // arquivo trocado
         Mundo mundo;
         const auto gerada = copiaDoMundo(mundo);
+        QVERIFY2(gerada.has_value(), "copia de teste");
         const auto outra = copiaAlternativa(mundo);
+        QVERIFY2(outra.has_value(), "copia alternativa");
         mundo.ops.substituto = *outra;
         mundo.ops.trocaNaAbertura = 1;
         auto operacoes = restauracaoDe(mundo.ops);
@@ -1517,6 +1524,7 @@ void TstProvaRestauracao::mensagensSemCaminhoNomeOuValor()
     {   // sessão fora do temporário
         Mundo mundo;
         const auto gerada = copiaDoMundo(mundo);
+        QVERIFY2(gerada.has_value(), "copia de teste");
         mundo.ops.sessaoBanco = QByteArray("notalivre_produto");
         auto operacoes = restauracaoDe(mundo.ops);
         mensagens.append(mensagemDe(mid::restaurar(operacoes, mundo.catalogo, *gerada)));
@@ -1524,30 +1532,35 @@ void TstProvaRestauracao::mensagensSemCaminhoNomeOuValor()
     {   // banco ocupado por resto alheio
         Mundo mundo;
         const auto gerada = copiaDoMundo(mundo);
+        QVERIFY2(gerada.has_value(), "copia de teste");
         mundo.ops.temp = TemporarioFalso{QByteArray(NL_CHARSET_DO_TEMPORARIO), QByteArray(NL_COLLATION_DO_TEMPORARIO), {Tabela{tabelaAlheiaBanco(), Linhas{}}}};
         auto operacoes = restauracaoDe(mundo.ops);
         mensagens.append(mensagemDe(mid::restaurar(operacoes, mundo.catalogo, *gerada)));
     }
-    {   // descarte incompleto
+    {   // descarte incompleto: a mensagem tem de ser a do produto, não a "falha de teste" da falsa
         Mundo mundo;
         const auto gerada = copiaDoMundo(mundo);
+        QVERIFY2(gerada.has_value(), "copia de teste");
         mundo.ops.falhas = QStringList{QStringLiteral("temp:apagar")};
         auto operacoes = restauracaoDe(mundo.ops);
         auto conferencia = conferenciaDe(mundo.ops);
-        // Mensagem do produto (o descarte incompleto), não a "falha de teste" da falsa.
-        const QString descarte = mensagemDe(mid::provarRestauracao(operacoes, conferencia, mundo.catalogo, *gerada));
+        const auto provada = mid::provarRestauracao(operacoes, conferencia, mundo.catalogo, *gerada);
+        QVERIFY2(!provada.has_value(), "o descarte que falha tem de reprovar");
+        const QString descarte = mensagemDe(provada);
         QCOMPARE(descarte, QStringLiteral("o banco reservado da restauração não foi apagado; a próxima restauração o recolhe"));
         mensagens.append(descarte);
     }
     {   // seções divergentes
         Mundo mundo;
         const auto bytes = escreverCopia(cabecalhoDeTeste(), {
-            SecaoDeTeste{QByteArray("tabela_fantasma"), {sql::ColunaCopia{QByteArray("id"), sql::TipoColunaCopia::Inteiro}}, Linhas{linhaItem(1, "x")}},
+            SecaoDeTeste{QByteArray("tabela_fantasma"), {sql::ColunaCopia{QByteArray("id"), sql::TipoColunaCopia::Inteiro}}, Linhas{Linha{Valor(qint64(1))}}},
         });
+        QVERIFY2(bytes.has_value(), "copia escrita à mão");
         const mid::CopiaGerada copia = instalar(mundo.ops, *bytes, mid::nomeDaCopia(instanteFixo(), 21));
         auto operacoes = restauracaoDe(mundo.ops);
         mensagens.append(mensagemDe(mid::restaurar(operacoes, mundo.catalogo, copia)));
     }
+    QVERIFY2(mensagens.size() == 6, "os seis cenários devolveram mensagem");
     for (const QString& mensagem : mensagens) {
         QVERIFY2(!mensagem.isEmpty(), "cada cenário devolveu erro");
         for (const QString& proibido : proibidos) {
