@@ -78,7 +78,7 @@ Erro erroEstruturaSemTemporario()
     return erro("copia.estrutura_divergente", "o banco reservado não existe para a conferência de estrutura");
 }
 
-Erro erroValorDaMarca()
+Erro erroMarcaInvalida()
 {
     return erro("copia.restauracao_divergente", "o valor da marca da restauração não tem o tamanho do contrato");
 }
@@ -399,7 +399,7 @@ private:
         }
         const QByteArray valor = ops_.tempo.aleatorio16();
         if (valor.size() != kTamanhoDaMarca) {
-            return std::unexpected(erroValorDaMarca());
+            return std::unexpected(erroMarcaInvalida());
         }
         if (auto marcada = (*sessao)->criarMarca(valor); !marcada) {
             return std::unexpected(marcada.error());
@@ -617,7 +617,8 @@ Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao& operacoes, const Ca
         static_cast<void>(descartarNosso(operacoes.consulta, operacoes.ddl, operacoes.conexao));
         return std::unexpected(soltou.error());
     }
-    return BancoDeTrabalho(operacoes.consulta, operacoes.ddl, operacoes.conexao);
+    return Resultado<BancoDeTrabalho>(std::in_place, BancoDeTrabalho::Chave{}, operacoes.consulta, operacoes.ddl,
+                                      operacoes.conexao);
 }
 
 Resultado<void> descartar(BancoDeTrabalho&& banco)
