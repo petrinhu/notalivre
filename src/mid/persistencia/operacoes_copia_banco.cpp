@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Adaptadores reais da cópia sobre o banco (NL-3.1c, passo 5b2, DA-3.1c.58 e .60). A geração tem os adaptadores de verdade. A
-// restauração (o banco reservado e a trava nl_restauro) fica em esboço que devolve copia.nao_implementado até o passo 5b3.
+// Adaptadores reais da cópia sobre o banco (NL-3.1c, passos 5b2 e 5b3, DA-3.1c.58, .60 e .61): geração e restauração.
 // Os nomes das classes concretas são diferentes dos das interfaces de copia_seguranca.h (desvio declarado no relatório).
 
 #include "nl/mid/persistencia/operacoes_copia_banco.h"
@@ -30,9 +29,13 @@ using nl::foundation::sql::Executor;
 using nl::foundation::sql::Linha;
 using nl::foundation::sql::Linhas;
 
-Erro naoImplementado()
+// Trava da restauração ocupada: o código da cópia, com mensagem fixa. A trava da base mantém o código do migrador.
+Erro travaDoRestauro(const Erro& erro)
 {
-    return Erro{"copia.nao_implementado", std::nullopt, "passo 5b3 em esboço"};
+    if (erro.codigo() == "migracao.trava_ocupada") {
+        return Erro{"copia.restauracao_ocupada", std::nullopt, "a restauração já está em curso neste servidor"};
+    }
+    return semTextoDoServidor(erro);
 }
 
 Erro conexaoSemBanco()
@@ -46,7 +49,17 @@ class ConexaoSqlDoApp final : public ConexaoDoBancoReal {
 public:
     explicit ConexaoSqlDoApp(Executor& executor) : executor_(executor) {}
 
-    Resultado<QByteArray> bancoDaConexaoReal() override { return std::unexpected(naoImplementado()); }
+    Resultado<QByteArray> bancoDaConexaoReal() override
+    {
+        auto nome = nl::foundation::sql::bancoDaSessao(executor_);
+        if (!nome) {
+            return std::unexpected(semTextoDoServidor(nome.error()));
+        }
+        if (!nome->has_value()) {
+            return std::unexpected(conexaoSemBanco());
+        }
+        return **nome;
+    }
 
     Resultado<IdentidadeDoServidor> identidadeDoServidor() override
     {
@@ -68,22 +81,30 @@ public:
 
     Resultado<void> travar(Trava trava) override
     {
-        if (trava != Trava::BaseDoMigrador) {
-            return std::unexpected(naoImplementado());
+        if (trava == Trava::BaseDoMigrador) {
+            auto tomada = nl::foundation::sql::tomarTravaDaBase(executor_);
+            if (!tomada) {
+                return std::unexpected(semTextoDoServidor(tomada.error()));
+            }
+            return {};
         }
-        auto tomada = nl::foundation::sql::tomarTravaDaBase(executor_);
+        auto tomada = nl::foundation::sql::tomarTravaNomeada(executor_, kNomeDaTravaDoRestauro);
         if (!tomada) {
-            return std::unexpected(semTextoDoServidor(tomada.error()));
+            return std::unexpected(travaDoRestauro(tomada.error()));
         }
         return {};
     }
 
     Resultado<void> destravar(Trava trava) override
     {
-        if (trava != Trava::BaseDoMigrador) {
-            return std::unexpected(naoImplementado());
+        if (trava == Trava::BaseDoMigrador) {
+            auto soltada = nl::foundation::sql::soltarTravaDaBase(executor_);
+            if (!soltada) {
+                return std::unexpected(semTextoDoServidor(soltada.error()));
+            }
+            return {};
         }
-        auto soltada = nl::foundation::sql::soltarTravaDaBase(executor_);
+        auto soltada = nl::foundation::sql::soltarTravaNomeada(executor_, kNomeDaTravaDoRestauro);
         if (!soltada) {
             return std::unexpected(semTextoDoServidor(soltada.error()));
         }
