@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
 # Mutantes da cópia do banco (NL-3.1c, passo 6b; plano DA-3.1c.12, .34, .45, .50, .51, .63 e .64; NF-12, NF-33, L-27, L-35,
-# L-36). Os 17 mutantes da seção 4.4 do plano, M1 a M17, aprovados pelo líder em 28/11/2026. Nenhum além deles.
+# L-36). Os 17 mutantes da seção 4.4 do plano, M1 a M17, aprovados pelo líder em 28/11/2026, em 19 pares: o M10 e o M12
+# rodam também em limpezaQueFalhaDevolveOErroPrimario e arquivoTrocadoComCabecalhoRuimRecusadoPelaIdentidade (DA-3.1c.67).
+# Nenhum mutante além deles.
 # Roda no job nativo ubuntu26.04, a cada PR ou push, e só quando o diff toca a cópia (passo `caminhos_copia` do ci.yml;
 # fail-secure: sem base confiável, roda). Pelo mesmo molde de mutante_log_4xx.sh e mutante_catalogo.sh.
 #
@@ -30,7 +32,7 @@
 #   g. a linha FAIL! e o Loc: saem na saída padrão deste script (o log do contêiner os leva);
 #   h. restaura todos os fontes ao pristino e confere o sha256 de cada um.
 #
-# Escolha dos mutantes (um por par; cada troca escrita para não deixar função, variável ou parâmetro sem uso, com -Werror):
+# Escolha dos mutantes (um por par, salvo M10 e M12, que têm dois pares; cada troca escrita para não deixar função, variável ou parâmetro sem uso, com -Werror):
 #   M1  PASTA_LARGA: a pasta não é reduzida a 0700 (fchmod com o modo que ela já tem). pasta_copias.cpp.
 #   M2  PASTA_SEGUE_LINK: a pasta é aberta sem O_NOFOLLOW. pasta_copias.cpp.
 #   M3  ARQUIVO_0644: o arquivo nasce com 0644. arquivo_copia.cpp.
@@ -52,8 +54,8 @@
 #   M16 SEM_CONFERENCIA_DE_ESTRUTURA: a comparação de estrutura sempre aprova (DA-3.1c.24). copia_estrutura.cpp.
 #   M17 RESTO_COM_TABELA_ALHEIA_APAGADO: a regra do resto aceita a marca com tabela fora do catálogo. banco_temporario.cpp.
 #
-# Contagem: encontradas (tamanho da lista de pares), aplicadas, mortas, sobreviventes. Sai por trap EXIT em todo caminho,
-# inclusive zero. Saídas: 0 com as 17 mortas; 1 com sobrevivente ou par não aplicado; 2 com PARADA.
+# Contagem: encontradas (número de pares, 19), aplicadas, mortas, sobreviventes. Sai por trap EXIT em todo caminho,
+# inclusive zero. Saídas: 0 com os 19 pares mortos; 1 com sobrevivente ou par não aplicado; 2 com PARADA.
 #
 # Uso: mutante_copia.sh REPO SHA TRABALHO
 #   REPO       repositório git de onde sai o SHA
@@ -77,6 +79,7 @@ MUTANTES=(
     SEM_GUARDA_DO_NOME APAGA_RESTO_ALHEIO SEM_DESCARTE_NA_FALHA SEM_CONFERENCIA_LINHA_A_LINHA SEM_SHA_ESPERADO
     SEM_COMPLETUDE SCHEMA_MAIS_NOVO_ACEITO SEM_CONFERENCIA_DO_BANCO_DA_SESSAO SEM_CONFERENCIA_DE_ESTRUTURA
     RESTO_COM_TABELA_ALHEIA_APAGADO
+    SEM_DESCARTE_NA_FALHA SEM_SHA_ESPERADO
 )
 ARQS_REL=(
     src/mid/persistencia/pasta_copias.cpp
@@ -96,6 +99,8 @@ ARQS_REL=(
     src/mid/persistencia/copia_seguranca.cpp
     src/foundation/sql/copia_estrutura.cpp
     src/mid/persistencia/banco_temporario.cpp
+    src/mid/persistencia/copia_seguranca.cpp
+    src/mid/persistencia/copia_seguranca.cpp
 )
 ANTIGOS=(
     '::fchmod(descritor, modoPastaPrivada) != 0'
@@ -115,6 +120,8 @@ ANTIGOS=(
     'if (!ehNomeReservado(*banco)) {'
     '!tabelasIguais(tabelaReal, **encontrada)'
     'return QByteArrayView(tabela.nome) == kNomeDaMigracao'
+    'static_cast<void>(descartarNosso(ops_.consulta, ops_.ddl, ops_.conexao));'
+    'if (conferido->sha256() != copia.sha256) {'
 )
 NOVOS=(
     '::fchmod(descritor, estado.st_mode & 07777) != 0'
@@ -134,12 +141,15 @@ NOVOS=(
     'if (!ehNomeReservado(*banco) && false) {'
     '!tabelasIguais(tabelaReal, tabelaReal)'
     'return true || QByteArrayView(tabela.nome) == kNomeDaMigracao'
+    'static_cast<void>(ops_.conexao.destravar(Trava::RestauroDoTemporario)); /* mutante: sem descarte na falha */'
+    'if (conferido->sha256() != copia.sha256 && false) {'
 )
 ALVOS=(
     tst_pasta_copias tst_pasta_copias tst_arquivo_copia tst_arquivo_copia
     tst_copia_formato tst_copia_formato tst_copia_formato
     tst_prova_restauracao tst_prova_restauracao tst_prova_restauracao tst_prova_restauracao tst_prova_restauracao
     tst_copia_catalogo tst_copia_catalogo tst_prova_restauracao tst_copia_catalogo tst_prova_restauracao
+    tst_prova_restauracao tst_prova_restauracao
 )
 # Modo do slot: ctest (pelo nome no CTest) ou exe (executável inteiro com o nome do slot como argumento).
 MODOS=(
@@ -147,6 +157,7 @@ MODOS=(
     exe exe exe
     ctest ctest ctest ctest ctest
     exe exe ctest exe ctest
+    ctest ctest
 )
 # Nome do teste no CTest (modo ctest) ou do executável que o registra (modo exe, sem entrada por slot).
 CTEST_NOMES=(
@@ -167,6 +178,8 @@ CTEST_NOMES=(
     mid.persistencia.prova.sessaoForaDoTemporarioNaoEscreve
     tst_copia_catalogo
     mid.persistencia.prova.restoAlheioRecusadoSemApagar
+    mid.persistencia.prova.limpezaQueFalhaDevolveOErroPrimario
+    mid.persistencia.prova.arquivoTrocadoComCabecalhoRuimRecusadoPelaIdentidade
 )
 # Nome do slot no QTest (é o argumento do executável no modo exe, e o nome do teste no CTest no modo ctest).
 SLOTS=(
@@ -187,6 +200,8 @@ SLOTS=(
     sessaoForaDoTemporarioNaoEscreve
     estruturaDivergenteRecusada
     restoAlheioRecusadoSemApagar
+    limpezaQueFalhaDevolveOErroPrimario
+    arquivoTrocadoComCabecalhoRuimRecusadoPelaIdentidade
 )
 # Linha FAIL! esperada, com a linha de dados (o nome da linha do _data) quando há. Substring exata, sem regex.
 FAILS=(
@@ -207,6 +222,8 @@ FAILS=(
     'FAIL!  : TstProvaRestauracao::sessaoForaDoTemporarioNaoEscreve() Compared values are not the same'
     'FAIL!  : TstCopiaCatalogo::estruturaDivergenteRecusada(tipo) Compared values are not the same'
     'FAIL!  : TstProvaRestauracao::restoAlheioRecusadoSemApagar(marca com tabela fora do catalogo) Compared values are not the same'
+    "FAIL!  : TstProvaRestauracao::limpezaQueFalhaDevolveOErroPrimario(DROP que falha) 'mundo.ops.diario.contains(QStringLiteral(\"ddl:DROP DATABASE notalivre_restauro\"))' returned FALSE."
+    'FAIL!  : TstProvaRestauracao::arquivoTrocadoComCabecalhoRuimRecusadoPelaIdentidade() Compared values are not the same'
 )
 
 encontradas=${#MUTANTES[@]}
@@ -218,9 +235,9 @@ contagem=""
 imprime_contagem() {
     sobreviventes=$((aplicadas - mortas))
     contagem="encontradas=$encontradas aplicadas=$aplicadas mortas=$mortas sobreviventes=$sobreviventes"
-    echo "mutantes copia: $contagem"
+    echo "mutantes copia (17 mutantes em 19 pares): $contagem"
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-        printf '%s\n' "- Mutantes da cópia do banco (NL-3.1c, passo 6b): $contagem" >> "$GITHUB_STEP_SUMMARY"
+        printf '%s\n' "- Mutantes da cópia do banco (NL-3.1c, 17 mutantes em 19 pares): $contagem" >> "$GITHUB_STEP_SUMMARY"
     fi
 }
 trap imprime_contagem EXIT

@@ -573,12 +573,17 @@ jobs:
           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             decisao=true
             echo "Base do diff ausente ou fora do histórico: o mutante do log do 4xx roda (fail-secure)."
-          elif ! lista=$(git diff --name-only "$base" "$GITHUB_SHA"); then
+          elif ! lista=$(git diff --no-renames --name-only "$base" "$GITHUB_SHA"); then
             decisao=true
             echo "git diff falhou entre $base e $GITHUB_SHA: o mutante do log do 4xx roda (fail-secure)."
           else
-            casados=$(printf '%s\n' "$lista" | grep -E '^(src/mid/sefin/cliente/registro_resposta_sem_codigo|src/mid/sefin/cliente/allowlist_log_sefin[.]cpp|src/mid/sefin/cliente/cliente_sefin[.]cpp|src/foundation/log/|tests/unit/mid/sefin/cliente/tst_registro_resposta_sem_codigo[.]cpp|tests/unit/mid/sefin/cliente/tst_cliente_sefin_falhas_envio[.]cpp|tools/mutacao/mutante_log_4xx[.]sh|src/mid/include/nl/mid/sefin/cliente/allowlist_log_sefin[.]h|src/mid/include/nl/mid/sefin/cliente/registro_resposta_sem_codigo[.]h|src/mid/composicao/registro_cli[.]cpp|tools/servidor_falso/|src/foundation/transporte/)' || true)
-            if [ -n "$casados" ]; then decisao=true; else decisao=false; fi
+            rc_grep=0
+            casados=$(printf '%s\n' "$lista" | grep -E '^(src/mid/sefin/cliente/registro_resposta_sem_codigo|src/mid/sefin/cliente/allowlist_log_sefin[.]cpp|src/mid/sefin/cliente/cliente_sefin[.]cpp|src/foundation/log/|tests/unit/mid/sefin/cliente/tst_registro_resposta_sem_codigo[.]cpp|tests/unit/mid/sefin/cliente/tst_cliente_sefin_falhas_envio[.]cpp|tools/mutacao/mutante_log_4xx[.]sh|src/mid/include/nl/mid/sefin/cliente/allowlist_log_sefin[.]h|src/mid/include/nl/mid/sefin/cliente/registro_resposta_sem_codigo[.]h|src/mid/composicao/registro_cli[.]cpp|tools/servidor_falso/|src/foundation/transporte/|[.]github/workflows/ci[.]yml|(.*/)?CMakeLists[.]txt|CMakePresets[.]json|tests/cmake/|tools/conteiner/)') || rc_grep=$?
+            case "$rc_grep" in
+              0) decisao=true ;;
+              1) decisao=false ;;
+              *) decisao=true; echo "grep falhou (rc=$rc_grep): o mutante do log do 4xx roda (fail-secure)." ;;
+            esac
             echo "Caminhos do log do 4xx casados no diff de $base..$GITHUB_SHA:"
             printf '%s\n' "${casados:-(nenhum)}"
           fi
@@ -610,12 +615,17 @@ jobs:
           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             decisao=true
             echo "Base do diff ausente ou fora do histórico: o mutante do catálogo roda (fail-secure)."
-          elif ! lista=$(git diff --name-only "$base" "$GITHUB_SHA"); then
+          elif ! lista=$(git diff --no-renames --name-only "$base" "$GITHUB_SHA"); then
             decisao=true
             echo "git diff falhou entre $base e $GITHUB_SHA: o mutante do catálogo roda (fail-secure)."
           else
-            casados=$(printf '%s\n' "$lista" | grep -E '^(src/mid/tabelas/|src/mid/include/nl/mid/tabelas/|apps/cli/configuracao_cli[.]|tests/unit/mid/tabelas/|tests/unit/cli/tst_configuracao_cli[.]cpp|tools/mutacao/mutante_catalogo[.]sh)' || true)
-            if [ -n "$casados" ]; then decisao=true; else decisao=false; fi
+            rc_grep=0
+            casados=$(printf '%s\n' "$lista" | grep -E '^(src/mid/tabelas/|src/mid/include/nl/mid/tabelas/|apps/cli/configuracao_cli[.]|tests/unit/mid/tabelas/|tests/unit/cli/tst_configuracao_cli[.]cpp|tools/mutacao/mutante_catalogo[.]sh|src/mid/composicao/dps_validar[.]cpp|[.]github/workflows/ci[.]yml|(.*/)?CMakeLists[.]txt|CMakePresets[.]json|tests/cmake/|tools/conteiner/)') || rc_grep=$?
+            case "$rc_grep" in
+              0) decisao=true ;;
+              1) decisao=false ;;
+              *) decisao=true; echo "grep falhou (rc=$rc_grep): o mutante do catálogo roda (fail-secure)." ;;
+            esac
             echo "Caminhos do catálogo casados no diff de $base..$GITHUB_SHA:"
             printf '%s\n' "${casados:-(nenhum)}"
           fi
@@ -649,12 +659,17 @@ jobs:
           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             decisao=true
             echo "Base do diff ausente ou fora do histórico: os mutantes da cópia rodam (fail-secure)."
-          elif ! lista=$(git diff --name-only "$base" "$GITHUB_SHA"); then
+          elif ! lista=$(git diff --no-renames --name-only "$base" "$GITHUB_SHA"); then
             decisao=true
             echo "git diff falhou entre $base e $GITHUB_SHA: os mutantes da cópia rodam (fail-secure)."
           else
-            casados=$(printf '%s\n' "$lista" | grep -E '^(src/mid/persistencia/pasta_copias[.]cpp|src/mid/persistencia/arquivo_copia[.]cpp|src/foundation/sql/copia_leitura[.]cpp|src/mid/persistencia/copia_seguranca[.]cpp|src/mid/persistencia/banco_temporario[.]cpp|src/foundation/sql/copia_catalogo[.]cpp|src/foundation/sql/copia_migracoes[.]cpp|src/foundation/sql/copia_estrutura[.]cpp|tests/unit/mid/persistencia/tst_pasta_copias[.]cpp|tests/unit/mid/persistencia/tst_arquivo_copia[.]cpp|tests/unit/mid/persistencia/tst_prova_restauracao[.]cpp|tests/unit/foundation/sql/tst_copia_formato[.]cpp|tests/unit/foundation/sql/tst_copia_catalogo[.]cpp|tools/mutacao/mutante_copia[.]sh)$' || true)
-            if [ -n "$casados" ]; then decisao=true; else decisao=false; fi
+            rc_grep=0
+            casados=$(printf '%s\n' "$lista" | grep -E '^(src/mid/persistencia/pasta_copias[.]cpp|src/mid/persistencia/arquivo_copia[.]cpp|src/foundation/sql/copia_leitura[.]cpp|src/mid/persistencia/copia_seguranca[.]cpp|src/mid/persistencia/banco_temporario[.]cpp|src/foundation/sql/copia_catalogo[.]cpp|src/foundation/sql/copia_migracoes[.]cpp|src/foundation/sql/copia_estrutura[.]cpp|tests/unit/mid/persistencia/tst_pasta_copias[.]cpp|tests/unit/mid/persistencia/tst_arquivo_copia[.]cpp|tests/unit/mid/persistencia/tst_prova_restauracao[.]cpp|tests/unit/foundation/sql/tst_copia_formato[.]cpp|tests/unit/foundation/sql/tst_copia_catalogo[.]cpp|tools/mutacao/mutante_copia[.]sh|[.]github/workflows/ci[.]yml|src/foundation/sql/include/nl/foundation/sql/copia_(banco|catalogo|formato)[.]h|src/mid/include/nl/mid/persistencia/(arquivo_copia|catalogo_copia_produto|copia_seguranca|operacoes_copia_banco|pasta_copias)[.]h|src/mid/persistencia/(adaptadores_copia|banco_temporario|restauracao)[.]h|(.*/)?CMakeLists[.]txt|CMakePresets[.]json|tests/cmake/|tools/conteiner/)$') || rc_grep=$?
+            case "$rc_grep" in
+              0) decisao=true ;;
+              1) decisao=false ;;
+              *) decisao=true; echo "grep falhou (rc=$rc_grep): os mutantes da cópia rodam (fail-secure)." ;;
+            esac
             echo "Caminhos da cópia casados no diff de $base..$GITHUB_SHA:"
             printf '%s\n' "${casados:-(nenhum)}"
           fi
@@ -662,7 +677,7 @@ jobs:
           echo "Decisão dos mutantes da cópia: tocou=$decisao"
           echo "- Caminhos da cópia do banco no diff (NL-3.1c): tocou=$decisao" >> "$GITHUB_STEP_SUMMARY"
 
-      # NL-3.1c (passo 6b, NF-12): 17 mutantes da cópia do banco (DA-3.1c.12 a .64, seção 4.4 do plano). Mesma forma do
+      # NL-3.1c (passo 6b, NF-12): 17 mutantes da cópia do banco em 19 pares (DA-3.1c.12 a .67, seção 4.4 do plano). Mesma forma do
       # mutante do catálogo: cópia do SHA fora do workspace, morte só pela linha FAIL! esperada de cada slot. Pulado (skipped)
       # quando o diff não toca a cópia.
       - name: Mutantes da cópia do banco (NL-3.1c, cópia fora do workspace)
