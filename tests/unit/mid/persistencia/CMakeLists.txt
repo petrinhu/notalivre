@@ -78,3 +78,18 @@ foreach(nome IN ITEMS
     nl_registra_teste_qt(NAME mid.persistencia.prova.${nome} COMMAND tst_prova_restauracao ${nome})
     set_tests_properties(mid.persistencia.prova.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
+
+# Adaptadores puros da cópia (NL-3.1c, passo 5, plano 5.2): semTextoDoServidor, ehDdlDoTemporario, primeirasEmbutidas e a
+# fonte de tempo. Um teste no CTest por slot (mid.persistencia.adaptadores.<slot>), sem vírgula no nome (L-45).
+add_executable(tst_adaptadores_copia tst_adaptadores_copia.cpp)
+target_include_directories(tst_adaptadores_copia PRIVATE ${CMAKE_SOURCE_DIR}/src/mid/persistencia)
+target_link_libraries(tst_adaptadores_copia PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_warnings)
+
+foreach(nome IN ITEMS
+    semTextoDoServidorTrocaOTexto
+    ehDdlDoTemporarioAceitaSoOsLiterais
+    primeirasEmbutidasRecusaAlemDoSchema
+    fonteDeTempoDevolve16Bytes)
+    nl_registra_teste_qt(NAME mid.persistencia.adaptadores.${nome} COMMAND tst_adaptadores_copia ${nome})
+    set_tests_properties(mid.persistencia.adaptadores.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+endforeach()

@@ -21,6 +21,7 @@ add_library(nl_foundation_sql STATIC
     migracao_plano.cpp
     migracao_aplicacao.cpp
     trava_migracao.cpp
+    trava_da_base.cpp
     copia_escrita.cpp
     copia_leitura.cpp
     copia_catalogo.cpp
