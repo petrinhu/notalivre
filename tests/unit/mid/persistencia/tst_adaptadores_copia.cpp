@@ -261,24 +261,31 @@ void TstAdaptadoresCopia::marcaDoLeitorSoAceitaDezesseisBytes_data()
 {
     QTest::addColumn<int>("caso");
     QTest::addColumn<bool>("devolveOsBytes");
-    QTest::newRow("erro do kernel") << 0 << false;
-    QTest::newRow("retorno curto") << 1 << false;
-    QTest::newRow("sem a chamada") << 2 << false;
-    QTest::newRow("interrupcao sempre") << 3 << false;
-    QTest::newRow("interrupcao e depois tudo") << 4 << true;
-    QTest::newRow("tudo de uma vez") << 5 << true;
+    // Chamadas esperadas do leitor; -1 quer dizer que a linha não confere a contagem.
+    QTest::addColumn<int>("chamadasEsperadas");
+    QTest::newRow("erro do kernel") << 0 << false << -1;
+    QTest::newRow("retorno curto") << 1 << false << -1;
+    QTest::newRow("sem a chamada") << 2 << false << -1;
+    QTest::newRow("interrupcao sempre") << 3 << false << 3;
+    QTest::newRow("interrupcao e depois tudo") << 4 << true << -1;
+    QTest::newRow("interrupcao duas vezes e depois tudo") << 6 << true << 3;
+    QTest::newRow("interrupcao tres vezes e depois tudo") << 7 << false << 3;
+    QTest::newRow("tudo de uma vez") << 5 << true << -1;
 }
 
 void TstAdaptadoresCopia::marcaDoLeitorSoAceitaDezesseisBytes()
 {
     QFETCH(int, caso);
     QFETCH(bool, devolveOsBytes);
+    QFETCH(int, chamadasEsperadas);
     // Roteiros do leitor falso. A interrupção (EINTR) repete a chamada; a terceira interrupção seguida devolve vazio.
     static const Passo erroDoKernel[] = {{-1, EIO}};
     static const Passo retornoCurto[] = {{8, 0}};
     static const Passo semAChamada[] = {{-1, ENOSYS}};
     static const Passo interrupcaoSempre[] = {{-1, EINTR}};
     static const Passo interrupcaoEDepoisTudo[] = {{-1, EINTR}, {16, 0}};
+    static const Passo interrupcaoDuasVezesEDepoisTudo[] = {{-1, EINTR}, {-1, EINTR}, {16, 0}};
+    static const Passo interrupcaoTresVezesEDepoisTudo[] = {{-1, EINTR}, {-1, EINTR}, {-1, EINTR}, {16, 0}};
     static const Passo tudoDeUmaVez[] = {{16, 0}};
     std::span<const Passo> roteiro{tudoDeUmaVez};
     switch (caso) {
@@ -287,6 +294,8 @@ void TstAdaptadoresCopia::marcaDoLeitorSoAceitaDezesseisBytes()
     case 2: roteiro = std::span<const Passo>{semAChamada}; break;
     case 3: roteiro = std::span<const Passo>{interrupcaoSempre}; break;
     case 4: roteiro = std::span<const Passo>{interrupcaoEDepoisTudo}; break;
+    case 6: roteiro = std::span<const Passo>{interrupcaoDuasVezesEDepoisTudo}; break;
+    case 7: roteiro = std::span<const Passo>{interrupcaoTresVezesEDepoisTudo}; break;
     default: break;
     }
     roteiroAtual = roteiro.data();
@@ -300,6 +309,9 @@ void TstAdaptadoresCopia::marcaDoLeitorSoAceitaDezesseisBytes()
         QCOMPARE(marca, QByteArray(kBytesDoLeitorFalso, 16));
     } else {
         QVERIFY2(marca.isEmpty(), "sem os 16 bytes do leitor, a marca vem vazia");
+    }
+    if (chamadasEsperadas >= 0) {
+        QCOMPARE(chamadasDoLeitor, static_cast<std::size_t>(chamadasEsperadas));
     }
 }
 
