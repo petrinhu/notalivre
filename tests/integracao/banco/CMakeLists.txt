@@ -59,3 +59,18 @@ foreach(slot IN ITEMS
                        LABELS banco
                        TIMEOUT 120)
 endforeach()
+
+# Foundation da cópia no banco (NL-3.1c, passo 5b1, DA-3.1c.58): 4 slots, um por comportamento, no label banco. Cada slot
+# é um processo, com uma linha NL-CONECTOR e uma NL-TLS. Banco e nome de trava só deste executável, sem RESOURCE_LOCK.
+add_executable(tst_copia_sql_banco tst_copia_sql_banco.cpp)
+target_include_directories(tst_copia_sql_banco PRIVATE ${NL_MARIADB_INCLUDE_DIR})
+target_compile_definitions(tst_copia_sql_banco PRIVATE "NL_MARIADB_PREFIXO_DO_BUILD=\"${NL_MARIADB_PREFIX}\"")
+target_link_libraries(tst_copia_sql_banco PRIVATE Qt6::Core Qt6::Test nl_foundation_sql ${NL_MARIADB_LIB} nl_warnings)
+foreach(slot IN ITEMS
+        sessaoEIsolamentoLidos descricaoBateComOBancoCriado travasTomadasEsperadasESoltas
+        paginasContagemEInsercaoIdaEVolta)
+  nl_registra_teste_qt(NAME integracao.banco.copia_sql.${slot} COMMAND tst_copia_sql_banco ${slot})
+  set_tests_properties(integracao.banco.copia_sql.${slot} PROPERTIES
+                       LABELS banco
+                       TIMEOUT 120)
+endforeach()

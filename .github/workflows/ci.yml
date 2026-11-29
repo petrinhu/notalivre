@@ -840,16 +840,16 @@ jobs:
         include:
           - distro: fedora45
             pares: 7
-            slots: 43
+            slots: 47
           - distro: ubuntu26.04
             pares: 2
-            slots: 43
+            slots: 47
           - distro: manjaro
             pares: 3
-            slots: 43
+            slots: 47
           - distro: mint22.3
             pares: 4
-            slots: 43
+            slots: 47
     env:
       NL_SHA: ${{ github.sha }}
       NL_FATIA: ci-banco-${{ matrix.distro }}
