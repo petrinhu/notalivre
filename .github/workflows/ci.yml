@@ -634,6 +634,45 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           bash tools/mutacao/mutante_catalogo.sh "$GITHUB_WORKSPACE" "$GITHUB_SHA" "$RUNNER_TEMP/mutante-catalogo"
 
+      # NL-3.1c (passo 6b, NF-12, L-35): caminhos da cópia do banco no diff. Mesma forma do filtro do catálogo: base do PR
+      # ou do push, fail-secure (sem base confiável, decide RODAR). Os caminhos são os arquivos de produto que os mutantes
+      # tocam, os cinco testes que os matam e o próprio script.
+      - name: "Caminhos da cópia do banco no diff (NL-3.1c, NF-12)"
+        id: caminhos_copia
+        if: matrix.distro == 'ubuntu26.04'
+        env:
+          BASE_PR: ${{ github.event.pull_request.base.sha }}
+          BASE_PUSH: ${{ github.event.before }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
+          base="${BASE_PR:-$BASE_PUSH}"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            decisao=true
+            echo "Base do diff ausente ou fora do histórico: os mutantes da cópia rodam (fail-secure)."
+          elif ! lista=$(git diff --name-only "$base" "$GITHUB_SHA"); then
+            decisao=true
+            echo "git diff falhou entre $base e $GITHUB_SHA: os mutantes da cópia rodam (fail-secure)."
+          else
+            casados=$(printf '%s\n' "$lista" | grep -E '^(src/mid/persistencia/pasta_copias[.]cpp|src/mid/persistencia/arquivo_copia[.]cpp|src/foundation/sql/copia_leitura[.]cpp|src/mid/persistencia/copia_seguranca[.]cpp|src/mid/persistencia/banco_temporario[.]cpp|src/foundation/sql/copia_catalogo[.]cpp|src/foundation/sql/copia_migracoes[.]cpp|src/foundation/sql/copia_estrutura[.]cpp|tests/unit/mid/persistencia/tst_pasta_copias[.]cpp|tests/unit/mid/persistencia/tst_arquivo_copia[.]cpp|tests/unit/mid/persistencia/tst_prova_restauracao[.]cpp|tests/unit/foundation/sql/tst_copia_formato[.]cpp|tests/unit/foundation/sql/tst_copia_catalogo[.]cpp|tools/mutacao/mutante_copia[.]sh)$' || true)
+            if [ -n "$casados" ]; then decisao=true; else decisao=false; fi
+            echo "Caminhos da cópia casados no diff de $base..$GITHUB_SHA:"
+            printf '%s\n' "${casados:-(nenhum)}"
+          fi
+          echo "tocou=$decisao" >> "$GITHUB_OUTPUT"
+          echo "Decisão dos mutantes da cópia: tocou=$decisao"
+          echo "- Caminhos da cópia do banco no diff (NL-3.1c): tocou=$decisao" >> "$GITHUB_STEP_SUMMARY"
+
+      # NL-3.1c (passo 6b, NF-12): 17 mutantes da cópia do banco (DA-3.1c.12 a .64, seção 4.4 do plano). Mesma forma do
+      # mutante do catálogo: cópia do SHA fora do workspace, morte só pela linha FAIL! esperada de cada slot. Pulado (skipped)
+      # quando o diff não toca a cópia.
+      - name: Mutantes da cópia do banco (NL-3.1c, cópia fora do workspace)
+        id: mutante_copia
+        if: matrix.distro == 'ubuntu26.04' && steps.caminhos_copia.outputs.tocou == 'true'
+        run: |
+          # Mesmo caminho de confiança do mutante do catálogo (dubious ownership no contêiner do runner).
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash tools/mutacao/mutante_copia.sh "$GITHUB_WORKSPACE" "$GITHUB_SHA" "$RUNNER_TEMP/mutante-copia"
+
       # A0-05 (L-36): o build nativo tem de REPROVAR uma sabotagem do próprio tst_sanidade, pelo motivo esperado.
       # Roda no mesmo contêiner, sobre uma cópia em NL_TMP_BASE. Este step passa só se a sabotagem reprovar.
       - name: Sabotagem de estreia do tst_sanidade (deve reprovar)
