@@ -89,6 +89,11 @@ nl::base::Erro erroFormatoDaLinha()
     return nl::base::Erro{"copia.formato_invalido", std::nullopt, "linha da nl_migracao fora da forma do catálogo"};
 }
 
+nl::base::Erro erroSessaoForaDoTemporario()
+{
+    return nl::base::Erro{"copia.sessao_fora_do_temporario", std::nullopt, "a conexão não está no banco reservado da restauração"};
+}
+
 nl::base::Erro erroDdlForaDoTemporario()
 {
     return nl::base::Erro{"copia.ddl_fora_do_temporario", std::nullopt,
@@ -106,6 +111,19 @@ Resultado<QByteArray> bancoDaSessaoComoTexto(nl::foundation::sql::Executor& exec
         return QByteArray();
     }
     return **nome;
+}
+
+// Conferência ao abrir (DA-3.1c.63, B1 e B4): nulo ou nome que não é o reservado recusa antes de devolver a sessão.
+Resultado<void> conferirBancoDaSessao(nl::foundation::sql::Executor& executor)
+{
+    auto nome = bancoDaSessaoComoTexto(executor);
+    if (!nome) {
+        return std::unexpected(nome.error());
+    }
+    if (!ehNomeReservado(*nome)) {
+        return std::unexpected(erroSessaoForaDoTemporario());
+    }
+    return {};
 }
 
 } // namespace
@@ -140,6 +158,9 @@ Resultado<std::unique_ptr<SessaoDeLeitura>> ConsultaSqlDoTemporario::abrirSessao
     auto conexao = abrir_(kNomeDoTemporario);
     if (!conexao) {
         return std::unexpected(semTextoDoServidor(conexao.error()));
+    }
+    if (auto conferida = conferirBancoDaSessao(*conexao); !conferida) {
+        return std::unexpected(conferida.error());
     }
     return std::unique_ptr<SessaoDeLeitura>(std::make_unique<SessaoSqlDeLeitura>(std::move(*conexao)));
 }
@@ -192,6 +213,9 @@ Resultado<std::unique_ptr<SessaoDeEscrita>> DdlSqlDoTemporario::abrirSessaoDeEsc
     auto conexao = abrir_(kNomeDoTemporario);
     if (!conexao) {
         return std::unexpected(semTextoDoServidor(conexao.error()));
+    }
+    if (auto conferida = conferirBancoDaSessao(*conexao); !conferida) {
+        return std::unexpected(conferida.error());
     }
     return std::unique_ptr<SessaoDeEscrita>(std::make_unique<SessaoSqlDeEscrita>(std::move(*conexao), embutidas_));
 }
