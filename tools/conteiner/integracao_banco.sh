@@ -100,11 +100,12 @@ executar_par() {
     : > "$log_par"
 
     nl_banco_credencial_nova "$cred" || { echo "PARADA: credencial de $nome"; return 1; }
-    printf 'NL_BANCO_HOST=127.0.0.1\nNL_BANCO_PORTA=3306\nNL_BANCO_USUARIO=notalivre_teste\nNL_BANCO_BASE=notalivre_teste\nNL_BANCO_SENHA_ARQUIVO=/run/nl/senha_app\nNL_BANCO_SERVIDOR_TLS=%s\nNL_BANCO_CERTIFICADO=%s\n' \
+    printf 'NL_BANCO_HOST=127.0.0.1\nNL_BANCO_PORTA=3306\nNL_BANCO_USUARIO=notalivre_teste\nNL_BANCO_BASE=notalivre_teste\nNL_BANCO_SENHA_ARQUIVO=/run/nl/senha_app\nNL_BANCO_USUARIO_PRODUTO=notalivre_produto\nNL_BANCO_SENHA_ARQUIVO_PRODUTO=/run/nl/senha_produto\nNL_BANCO_SERVIDOR_TLS=%s\nNL_BANCO_CERTIFICADO=%s\n' \
         "$tlsc" "$certc" > "$cred/executor.env"
 
     if nl_banco_subir_servidor "$nome" "$cred" "$cont" && nl_banco_esperar_pronto "$cont" "$fam" \
-        && nl_banco_criar_conta_teste "$cont" "$fam" "$metodo" "$cred"; then
+        && nl_banco_criar_conta_teste "$cont" "$fam" "$metodo" "$cred" \
+        && nl_banco_criar_conta_produto "$cont" "$fam" "$metodo" "$cred"; then
         plugin="$(nl_banco_ler_metodo "$cont" "$fam")"
         versao="$(nl_banco_cliente "$cont" "$fam" -N -e 'SELECT VERSION();' 2>/dev/null)"
         rede="$(docker inspect -f '{{.HostConfig.NetworkMode}} {{.HostConfig.PortBindings}}' "$cont" 2>/dev/null)"
@@ -137,7 +138,7 @@ executar_par() {
         fi
     else
         ok=0; rc_exec=2
-        echo "PARADA: par $distro/$nome não ficou pronto ou não criou a conta de teste"
+        echo "PARADA: par $distro/$nome não ficou pronto ou não criou a conta de teste ou a de produto"
         docker logs --tail 50 "$cont" 2>&1 | tail -n 50
     fi
     echo "NL-BANCO-TLS par=$distro/$nome $linhas_tls"

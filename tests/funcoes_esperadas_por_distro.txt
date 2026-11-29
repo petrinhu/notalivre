@@ -40,8 +40,32 @@
 #   não os slots novos. Os outros 58 entram no Flatpak pela mesma regra.
 # NL-3.M, revisões (28/11/2026): 1928 -> 1934 e flatpak 1646 -> 1652 (+6 nos dois), medido no run 46166336001 (commit 06de792), pela mesma regra: mid.tabelas.tabelaAdulteradaEMalformadaRecusadaPeloHash, 1 entrada, 1 x (1 + 2) = 3; e2e.cliEmitir.cliRecusaXsdNaoMostraOValorDaDps,
 #   1 entrada nas duas listas (nativo e Flatpak), 1 x (1 + 2) = 3. O 1646 de antes foi medido no run 46160644843.
-fedora45 1934
-ubuntu26.04 1934
-manjaro 1934
-mint22.3 1934
-flatpak 1652
+# NL-3.1c (passo 4, com 2b, 2c e 3b, que ainda não tinham entrada aqui; ESTIMADO pela regra deste cabeçalho, o próximo run
+#   mede): nativo 1934 -> 2123 (+189) e flatpak 1652 -> 1841 (+189). Conta, contra a base onda-3 (46e38eb): cada entrada de
+#   CTest com um slot soma linhas de dados (ou 1) + 2; cada executável inteiro soma as funções e linhas + 2.
+#   tst_pasta_copias, 6 entradas x (1 + 2) = 18; tst_arquivo_copia, 15 entradas x (1 + 2) = 45;
+#   tst_prova_restauracao, 13 entradas: 8 funções sem linha x 3 = 24, e 5 com linhas (3, 2, 3, 14, 2) x (linhas + 2) = 34; soma 58;
+#   tst_copia_formato, executável inteiro: 13 funções + 11 linhas + 2 = 26; tst_copia_catalogo, executável inteiro: 11 funções + 29 linhas + 2 = 42.
+#   Soma: 18 + 45 + 58 + 26 + 42 = 189. Nenhuma das 36 entradas tem guarda NL_FLATPAK_BUILD, então todas entram no Flatpak.
+# NL-3.1c, medido no run 46194998859 (SHA b7a68a2, R3; log /var/tmp/builds/claude-1000/ci46194998859.log). Nativo: o
+#   pulos_testes mediu funcoes=2160 em fedora45 (linha 2516), ubuntu26.04 (3930) e manjaro (10966), sem as 3 funções de
+#   mid.persistencia.prova.mensagensSemCaminhoNomeOuValor, que caiu (SIGABRT, junitxml sem </testsuite>); mint22.3 mediu 2163
+#   (linha 8155), que já inclui as 3 porque lá o slot passou. Ajuste do slot caído: 1 linha de dados e init/cleanup = 3, que
+#   mint confirma. Linha nova (DA-3.1c.50) em falhaEmCadaPassoDescartaOTemporario: +1. Final: 2160 + 3 + 1 = 2164, e 2163 + 1
+#   = 2164 em mint. A estimativa de 1882 do Flatpak foi superada pelo medido abaixo.
+# NL-3.1c, conta por pedaço (funções por igualdade; as quatro distros e o Flatpak somam o mesmo, exceto o que o Flatpak não roda).
+#   5a: +26 pela conta (semTextoDoServidor 10 linhas + 2; ehDdl 6 + 2; primeirasEmbutidas 1 + 2; fonteDeTempo 1 + 2).
+#       Medido no run 46204351070: 2164 -> 2190 (conta = medido).
+#   5a-c: +13 pela conta (semTextoEmTodoCodigo 1 + 2; marcaDoLeitor 6 + 2; ehDdl +2 linhas).
+#       Medido no run 46209023232 (SHA 46c672b, que também traz o 5b1): 2205, ou seja +15 sobre 2190. Os +2 a mais do
+#       medido não foram separados por commit; vale o medido.
+#   5b1 e 5b2: +10 medidos no run 46212548340 (SHA 5a67a58, G do 5b2): 2205 -> 2215. Não atribuí o +10 por pedaço pelos
+#       commits; vale o medido.
+#   5b3 e 5b3-c: sem efeito nas funções. Os slots novos estão em tests/integracao (job banco), fora do junitxml da unidade.
+#       Medido no run 46252445438 (SHA 7e56a3b, verde nos 20 jobs): 2215, igual a 5a67a58.
+# Flatpak: a estimativa de 1933 foi confirmada pelo medido do run 46252445438 (funcoes=1933 esperadas=1933).
+fedora45 2215
+ubuntu26.04 2215
+manjaro 2215
+mint22.3 2215
+flatpak 1933

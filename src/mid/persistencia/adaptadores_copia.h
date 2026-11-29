@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
+// Funções puras e fonte de tempo dos adaptadores da cópia (NL-3.1c, passo 5, DA-3.1c.54 e .55). Privado do Mid: só os
+// adaptadores de src/mid/persistencia usam. Nenhum erro do servidor sai daqui com texto dele (nota 1 do CISO).
+
+#ifndef NL_MID_PERSISTENCIA_ADAPTADORES_COPIA_H
+#define NL_MID_PERSISTENCIA_ADAPTADORES_COPIA_H
+
+#include "nl/base/erro.h"
+#include "nl/foundation/sql/consulta.h"
+#include "nl/foundation/sql/migrador.h"
+#include "nl/mid/persistencia/copia_seguranca.h"
+#include "nl/mid/persistencia/operacoes_copia_banco.h"
+
+#include <chrono>
+#include <cstdint>
+#include <expected>
+#include <span>
+#include <memory>
+#include <optional>
+
+namespace nl::mid::persistencia {
+
+/// Todo erro do servidor passa por aqui antes de sair do Mid: mantém o código e troca o texto por uma mensagem fixa em
+/// pt-br, por grupo de código. Código copia.* passa como está. Sem caminho, nome ou valor (NF-18).
+[[nodiscard]] nl::base::Erro semTextoDoServidor(const nl::base::Erro& erro);
+
+/// Verdadeiro só para o CREATE e o DROP literais do temporário (banco_temporario.h); qualquer outro DDL é recusado.
+[[nodiscard]] bool ehDdlDoTemporario(const nl::foundation::sql::Ddl& ddl);
+
+/// As n primeiras migrações embutidas, para migrarAsPrimeiras. n além da lista recusa com copia.schema_mais_novo (um
+/// first() além do tamanho de um std::span é comportamento indefinido, por isso a checagem é antes).
+[[nodiscard]] std::expected<std::span<const nl::foundation::sql::MigracaoEmbutida>, nl::base::Erro>
+primeirasEmbutidas(std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas, std::size_t quantidade);
+
+/// Relógio e aleatório do sistema para a cópia. aleatorio16 devolve exatamente 16 bytes.
+class FonteDeTempoDoSistema final : public FonteDeTempo {
+public:
+    std::chrono::system_clock::time_point agora() override;
+    std::uint64_t aleatorio64() override;
+    QByteArray aleatorio16() override;
+};
+
+/// Valores da chave primária tirados da última linha da página, na ordem de chavePrimaria (DA-3.1c.60). Linha mais curta
+/// que uma posição, ou nome de chave fora das colunas, recusa com sql.leitura.
+[[nodiscard]] std::expected<nl::foundation::sql::Linha, nl::base::Erro> valoresDaChave(
+    const nl::foundation::sql::EntradaCatalogo& entrada, const nl::foundation::sql::Linha& linha);
+
+/// Família do servidor pelo texto de VERSION(): "MariaDB" quando o texto traz MariaDB, "MySQL" no resto (DA-3.1c.60).
+[[nodiscard]] QByteArray familiaPelaVersao(const QByteArray& versao);
+
+/// Nome da trava de servidor da restauração (DA-3.1c.25), com o GET_LOCK e o RELEASE_LOCK da Foundation.
+inline constexpr QByteArrayView kNomeDaTravaDoRestauro = "nl_restauro";
+
+/// Consulta do banco reservado sobre a conexão do app. Só o nome kNomeDoTemporario chega à função de abrir conexão.
+class ConsultaSqlDoTemporario final : public ConsultaDoTemporario {
+public:
+    ConsultaSqlDoTemporario(nl::foundation::sql::Executor& executor, AbrirConexaoPeloNome abrir);
+    [[nodiscard]] Resultado<std::optional<TemporarioLido>> lerTemporario() override;
+    [[nodiscard]] Resultado<std::unique_ptr<SessaoDeLeitura>> abrirSessaoDeLeitura() override;
+
+private:
+    nl::foundation::sql::Executor& executor_;
+    AbrirConexaoPeloNome abrir_;
+};
+
+/// Sessão de leitura presa ao reservado: dona da conexão que a abriu.
+class SessaoSqlDeLeitura final : public SessaoDeLeitura {
+public:
+    explicit SessaoSqlDeLeitura(nl::foundation::sql::Executor&& executor);
+    [[nodiscard]] Resultado<QByteArray> bancoDaSessao() override;
+    [[nodiscard]] Resultado<nl::foundation::sql::Linhas> lerPagina(
+        const EntradaDeCopia& entrada, const std::optional<nl::foundation::sql::Linha>& aposChave) override;
+
+private:
+    nl::foundation::sql::Executor executor_;
+};
+
+/// DDL do temporário: só os dois literais de banco_temporario.h. Único caminho de DROP do app (DA-3.1c.18).
+class DdlSqlDoTemporario final : public DdlDoTemporario {
+public:
+    DdlSqlDoTemporario(nl::foundation::sql::Executor& executor, AbrirConexaoPeloNome abrir,
+                       std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas);
+    [[nodiscard]] Resultado<void> executarDdl(const nl::foundation::sql::Ddl& ddl) override;
+    [[nodiscard]] Resultado<std::unique_ptr<SessaoDeEscrita>> abrirSessaoDeEscrita() override;
+
+private:
+    nl::foundation::sql::Executor& executor_;
+    AbrirConexaoPeloNome abrir_;
+    std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas_;
+};
+
+/// Sessão de escrita presa ao reservado. A abertura confere o DATABASE() e recusa fora do reservado, antes de devolver a
+/// sessão (DA-3.1c.63, B1). O criarMarca roda o DDL da tabela-marca direto nesta sessão, fora do portão do executarDdl: é
+/// literal fixo e não é DROP (DA-3.1c.63, B2).
+class SessaoSqlDeEscrita final : public SessaoDeEscrita {
+public:
+    SessaoSqlDeEscrita(nl::foundation::sql::Executor&& executor,
+                       std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas);
+    [[nodiscard]] Resultado<QByteArray> bancoDaSessao() override;
+    [[nodiscard]] Resultado<void> criarMarca(const QByteArray& valor) override;
+    [[nodiscard]] Resultado<void> migrarAsPrimeiras(std::size_t quantidade) override;
+    [[nodiscard]] Resultado<void> inserirPagina(const EntradaDeCopia& entrada,
+                                                const nl::foundation::sql::Linhas& pagina) override;
+    [[nodiscard]] Resultado<qint64> atualizarMigracao(const nl::foundation::sql::Linha& linhaDaCopia) override;
+
+private:
+    nl::foundation::sql::Executor executor_;
+    std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas_;
+};
+
+/// Arquivos da cópia sobre a pasta privada (DA-3.1c.54). Dono da pasta: a pasta fica aberta enquanto o adaptador viver.
+class ArquivosEmDisco final : public ArquivosDaCopia {
+public:
+    explicit ArquivosEmDisco(PastaCopias pasta);
+    Resultado<std::unique_ptr<SaidaCopia>> abrirArquivoNovo(const NomeDaCopia& nome) override;
+    Resultado<std::unique_ptr<LeituraCopia>> abrirArquivoParaLeitura(const NomeDaCopia& nome) override;
+
+private:
+    PastaCopias pasta_;
+};
+
+} // namespace nl::mid::persistencia
+
+#endif // NL_MID_PERSISTENCIA_ADAPTADORES_COPIA_H

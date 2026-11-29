@@ -8,10 +8,9 @@
 
 #include "nl/foundation/sql/migracao.h"
 #include "nl/foundation/sql/parametro.h"
-#include "nl/foundation/sql/trava_migracao.h"
+#include "nl/foundation/sql/trava_da_base.h"
 
 #include <QByteArray>
-#include <QByteArrayView>
 #include <QString>
 
 #include <array>
@@ -22,10 +21,6 @@
 
 namespace nl::foundation::sql {
 namespace {
-
-// Nome da trava por base: o prefixo e 56 dígitos do SHA-256 do nome da base cabem nos 64 caracteres do GET_LOCK, e duas
-// bases no mesmo servidor não disputam a mesma trava.
-constexpr QByteArrayView kPrefixoDaTrava = "nl_mig_";
 
 nl::base::Erro erroMigracao(const char* codigo, std::string mensagem)
 {
@@ -39,42 +34,6 @@ std::optional<qint64> inteiroDe(const Valor& valor)
     }
     return std::nullopt;
 }
-
-// Solta a trava em todo caminho de volta de migrar, com sucesso ou com erro.
-class TravaDaBase {
-public:
-    explicit TravaDaBase(Executor& executor) : executor_(executor) {}
-    TravaDaBase(const TravaDaBase&) = delete;
-    TravaDaBase& operator=(const TravaDaBase&) = delete;
-    ~TravaDaBase()
-    {
-        if (!tomada_) {
-            return;
-        }
-        const std::array parametros{Parametro::texto(kPrefixoDaTrava)};
-        static_cast<void>(executor_.consultar(
-            Consulta::de("SELECT RELEASE_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 56)))"), parametros));
-    }
-
-    std::expected<void, nl::base::Erro> tomar()
-    {
-        const std::array parametros{Parametro::texto(kPrefixoDaTrava), Parametro::inteiro(kEsperaDaTravaSegundos)};
-        const auto linhas = executor_.consultar(
-            Consulta::de("SELECT GET_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 56)), ?)"), parametros);
-        if (!linhas) {
-            return std::unexpected(linhas.error());
-        }
-        if (const auto dada = detalhe::respostaDaTrava(*linhas); !dada) {
-            return std::unexpected(dada.error());
-        }
-        tomada_ = true;
-        return {};
-    }
-
-private:
-    Executor& executor_;
-    bool tomada_ = false;
-};
 
 // Versões já registradas; uma marca com sucesso diferente de 1 é migração interrompida.
 std::expected<std::vector<MigracaoAplicada>, nl::base::Erro> aplicadasDe(Executor& executor)
@@ -154,7 +113,7 @@ std::expected<ResultadoMigracao, nl::base::Erro> migrar(Executor& executor, std:
         return std::unexpected(catalogo.error());
     }
 
-    TravaDaBase trava(executor);
+    detalhe::TravaDaBase trava(executor);
     if (const auto tomada = trava.tomar(); !tomada) {
         return std::unexpected(tomada.error());
     }

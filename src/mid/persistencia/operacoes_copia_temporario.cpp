@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
+// Adaptadores da cópia (NL-3.1c, passos 5, 5b3): mensagem do servidor, DDL aceito, migrações da sessão de escrita e os
+// adaptadores do banco reservado (DA-3.1c.61). Todo erro do servidor passa por semTextoDoServidor (nota 1 do CISO).
+
+#include "adaptadores_copia.h"
+
+#include "banco_temporario.h"
+
+#include <nl/base/erro.h>
+#include <nl/foundation/sql/copia_banco.h>
+#include <nl/foundation/sql/migrador.h>
+
+#include <array>
+#include <cstddef>
+#include <expected>
+#include <limits>
+#include <memory>
+#include <span>
+#include <utility>
+
+#include <QByteArray>
+#include <QByteArrayView>
+
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace nl::mid::persistencia {
+namespace {
+
+// Mensagem fixa por grupo de código do servidor. Nenhum texto do servidor entra aqui.
+std::string_view mensagemDoGrupo(std::string_view codigo)
+{
+    if (codigo.starts_with("sql.conexao_") || codigo == "sql.host_fora_do_loopback" || codigo == "sql.porta_invalida") {
+        return "não foi possível abrir a conexão com o banco";
+    }
+    if (codigo == "sql.tls_recusado" || codigo == "sql.impressao_invalida") {
+        return "a conexão segura com o banco foi recusada";
+    }
+    if (codigo == "sql.transacao" || codigo == "sql.transacao_aninhada" || codigo == "sql.ddl_em_transacao") {
+        return "a transação do banco falhou";
+    }
+    if (codigo.starts_with("sql.")) {
+        return "o banco recusou a operação";
+    }
+    if (codigo.starts_with("migracao.trava_")) {
+        return "a trava da migração não foi dada";
+    }
+    if (codigo.starts_with("migracao.")) {
+        return "a migração do banco não pôde seguir";
+    }
+    return "falha interna da cópia";
+}
+
+} // namespace
+
+nl::base::Erro semTextoDoServidor(const nl::base::Erro& erro)
+{
+    const std::string& codigo = erro.codigo();
+    if (codigo.starts_with("copia.")) {
+        return erro;
+    }
+    return nl::base::Erro{codigo, std::nullopt, std::string(mensagemDoGrupo(codigo))};
+}
+
+bool ehDdlDoTemporario(const nl::foundation::sql::Ddl& ddl)
+{
+    const QByteArrayView texto = ddl.texto();
+    return texto == ddlCriarTemporario().texto() || texto == ddlApagarTemporario().texto();
+}
+
+std::expected<std::span<const nl::foundation::sql::MigracaoEmbutida>, nl::base::Erro>
+primeirasEmbutidas(std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas, std::size_t quantidade)
+{
+    if (quantidade > embutidas.size()) {
+        return std::unexpected(nl::base::Erro{"copia.schema_mais_novo", std::nullopt,
+                                              "schema do banco mais novo que o catálogo deste app"});
+    }
+    return embutidas.first(quantidade);
+}
+
+
+
+namespace {
+
+nl::base::Erro erroFormatoDaLinha()
+{
+    return nl::base::Erro{"copia.formato_invalido", std::nullopt, "linha da nl_migracao fora da forma do catálogo"};
+}
+
+nl::base::Erro erroSessaoForaDoTemporario()
+{
+    return nl::base::Erro{"copia.sessao_fora_do_temporario", std::nullopt, "a conexão não está no banco reservado da restauração"};
+}
+
+nl::base::Erro erroDdlForaDoTemporario()
+{
+    return nl::base::Erro{"copia.ddl_fora_do_temporario", std::nullopt,
+                          "DDL fora dos dois literais do banco reservado, recusado"};
+}
+
+// Banco da sessão como texto: nulo vira texto vazio, que a orquestração recusa (copia.sessao_fora_do_temporario).
+Resultado<QByteArray> bancoDaSessaoComoTexto(nl::foundation::sql::Executor& executor)
+{
+    auto nome = nl::foundation::sql::bancoDaSessao(executor);
+    if (!nome) {
+        return std::unexpected(semTextoDoServidor(nome.error()));
+    }
+    if (!nome->has_value()) {
+        return QByteArray();
+    }
+    return **nome;
+}
+
+// Conferência ao abrir (DA-3.1c.63, B1 e B4): nulo ou nome que não é o reservado recusa antes de devolver a sessão.
+Resultado<void> conferirBancoDaSessao(nl::foundation::sql::Executor& executor)
+{
+    auto nome = bancoDaSessaoComoTexto(executor);
+    if (!nome) {
+        return std::unexpected(nome.error());
+    }
+    if (!ehNomeReservado(*nome)) {
+        return std::unexpected(erroSessaoForaDoTemporario());
+    }
+    return {};
+}
+
+} // namespace
+
+ConsultaSqlDoTemporario::ConsultaSqlDoTemporario(nl::foundation::sql::Executor& executor, AbrirConexaoPeloNome abrir)
+    : executor_(executor), abrir_(std::move(abrir))
+{
+}
+
+Resultado<std::optional<TemporarioLido>> ConsultaSqlDoTemporario::lerTemporario()
+{
+    auto schemata = nl::foundation::sql::lerSchemata(executor_, kNomeDoTemporario);
+    if (!schemata) {
+        return std::unexpected(semTextoDoServidor(schemata.error()));
+    }
+    if (!schemata->has_value()) {
+        return std::optional<TemporarioLido>{};
+    }
+    auto banco = nl::foundation::sql::descreverBanco(executor_, kNomeDoTemporario);
+    if (!banco) {
+        return std::unexpected(semTextoDoServidor(banco.error()));
+    }
+    TemporarioLido lido;
+    lido.charset = (*schemata)->charset;
+    lido.collation = (*schemata)->collation;
+    lido.tabelas = std::move(banco->tabelas);
+    return std::optional<TemporarioLido>{std::move(lido)};
+}
+
+Resultado<std::unique_ptr<SessaoDeLeitura>> ConsultaSqlDoTemporario::abrirSessaoDeLeitura()
+{
+    auto conexao = abrir_(kNomeDoTemporario);
+    if (!conexao) {
+        return std::unexpected(semTextoDoServidor(conexao.error()));
+    }
+    if (auto conferida = conferirBancoDaSessao(*conexao); !conferida) {
+        return std::unexpected(conferida.error());
+    }
+    return std::unique_ptr<SessaoDeLeitura>(std::make_unique<SessaoSqlDeLeitura>(std::move(*conexao)));
+}
+
+SessaoSqlDeLeitura::SessaoSqlDeLeitura(nl::foundation::sql::Executor&& executor) : executor_(std::move(executor)) {}
+
+Resultado<QByteArray> SessaoSqlDeLeitura::bancoDaSessao()
+{
+    return bancoDaSessaoComoTexto(executor_);
+}
+
+Resultado<nl::foundation::sql::Linhas> SessaoSqlDeLeitura::lerPagina(
+    const EntradaDeCopia& entrada, const std::optional<nl::foundation::sql::Linha>& aposChave)
+{
+    std::optional<nl::foundation::sql::Linha> chave;
+    if (aposChave) {
+        auto valores = valoresDaChave(entrada.catalogo, *aposChave);
+        if (!valores) {
+            return std::unexpected(semTextoDoServidor(valores.error()));
+        }
+        chave = std::move(*valores);
+    }
+    auto pagina = nl::foundation::sql::lerPagina(executor_, entrada.catalogo, chave);
+    if (!pagina) {
+        return std::unexpected(semTextoDoServidor(pagina.error()));
+    }
+    return *pagina;
+}
+
+DdlSqlDoTemporario::DdlSqlDoTemporario(nl::foundation::sql::Executor& executor, AbrirConexaoPeloNome abrir,
+                                       std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas)
+    : executor_(executor), abrir_(std::move(abrir)), embutidas_(embutidas)
+{
+}
+
+Resultado<void> DdlSqlDoTemporario::executarDdl(const nl::foundation::sql::Ddl& ddl)
+{
+    if (!ehDdlDoTemporario(ddl)) {
+        return std::unexpected(erroDdlForaDoTemporario());
+    }
+    auto feito = executor_.executarDdl(ddl);
+    if (!feito) {
+        return std::unexpected(semTextoDoServidor(feito.error()));
+    }
+    return {};
+}
+
+Resultado<std::unique_ptr<SessaoDeEscrita>> DdlSqlDoTemporario::abrirSessaoDeEscrita()
+{
+    auto conexao = abrir_(kNomeDoTemporario);
+    if (!conexao) {
+        return std::unexpected(semTextoDoServidor(conexao.error()));
+    }
+    if (auto conferida = conferirBancoDaSessao(*conexao); !conferida) {
+        return std::unexpected(conferida.error());
+    }
+    return std::unique_ptr<SessaoDeEscrita>(std::make_unique<SessaoSqlDeEscrita>(std::move(*conexao), embutidas_));
+}
+
+SessaoSqlDeEscrita::SessaoSqlDeEscrita(nl::foundation::sql::Executor&& executor,
+                                       std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas)
+    : executor_(std::move(executor)), embutidas_(embutidas)
+{
+}
+
+Resultado<QByteArray> SessaoSqlDeEscrita::bancoDaSessao()
+{
+    return bancoDaSessaoComoTexto(executor_);
+}
+
+Resultado<void> SessaoSqlDeEscrita::criarMarca(const QByteArray& valor)
+{
+    auto tabela = executor_.executarDdl(ddlTabelaDaMarca());
+    if (!tabela) {
+        return std::unexpected(semTextoDoServidor(tabela.error()));
+    }
+    const std::array parametros{nl::foundation::sql::Parametro::bytes(valor)};
+    auto gravada = executor_.executar(consultaGravarMarca(), parametros);
+    if (!gravada) {
+        return std::unexpected(semTextoDoServidor(gravada.error()));
+    }
+    return {};
+}
+
+Resultado<void> SessaoSqlDeEscrita::migrarAsPrimeiras(std::size_t quantidade)
+{
+    auto primeiras = primeirasEmbutidas(embutidas_, quantidade);
+    if (!primeiras) {
+        return std::unexpected(semTextoDoServidor(primeiras.error()));
+    }
+    auto migrada = nl::foundation::sql::migrar(executor_, *primeiras);
+    if (!migrada) {
+        return std::unexpected(semTextoDoServidor(migrada.error()));
+    }
+    return {};
+}
+
+Resultado<void> SessaoSqlDeEscrita::inserirPagina(const EntradaDeCopia& entrada,
+                                                  const nl::foundation::sql::Linhas& pagina)
+{
+    auto inserida = nl::foundation::sql::inserirPagina(executor_, entrada.catalogo, pagina);
+    if (!inserida) {
+        return std::unexpected(semTextoDoServidor(inserida.error()));
+    }
+    return {};
+}
+
+Resultado<qint64> SessaoSqlDeEscrita::atualizarMigracao(const nl::foundation::sql::Linha& linhaDaCopia)
+{
+    // Colunas na ordem de entradaMigracoes(): versao, descricao, checksum, aplicada_em e sucesso (o último só confere a forma).
+    if (linhaDaCopia.size() != 5) {
+        return std::unexpected(erroFormatoDaLinha());
+    }
+    const auto* versao = std::get_if<qint64>(&linhaDaCopia.at(0));
+    const auto* descricao = std::get_if<QByteArray>(&linhaDaCopia.at(1));
+    const auto* checksum = std::get_if<QByteArray>(&linhaDaCopia.at(2));
+    const auto* aplicada = std::get_if<QByteArray>(&linhaDaCopia.at(3));
+    const auto* sucesso = std::get_if<qint64>(&linhaDaCopia.at(4));
+    if (!versao || !descricao || !checksum || !aplicada || !sucesso || *versao < 0
+        || *versao > std::numeric_limits<int>::max()) {
+        return std::unexpected(erroFormatoDaLinha());
+    }
+    const nl::foundation::sql::AtualizacaoMigracao atualizacao{static_cast<int>(*versao), *checksum, *descricao, *aplicada};
+    auto afetadas = nl::foundation::sql::atualizarMigracao(executor_, atualizacao);
+    if (!afetadas) {
+        return std::unexpected(semTextoDoServidor(afetadas.error()));
+    }
+    return *afetadas;
+}
+
+} // namespace nl::mid::persistencia

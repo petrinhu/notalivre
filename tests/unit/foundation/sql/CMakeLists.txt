@@ -52,3 +52,15 @@ add_executable(tst_migracao_trava tst_migracao_trava.cpp)
 target_include_directories(tst_migracao_trava PRIVATE ${CMAKE_SOURCE_DIR}/src/foundation/sql/privado)
 target_link_libraries(tst_migracao_trava PRIVATE Qt6::Test nl_foundation_sql nl_warnings)
 nl_registra_teste_qt(NAME tst_migracao_trava COMMAND tst_migracao_trava)
+
+# Formato da cópia do banco, sem servidor (NL-3.1c, passo 2): escrita, leitura e rodapé de SHA-256 (27 slots com o catálogo).
+add_executable(tst_copia_formato tst_copia_formato.cpp)
+target_link_libraries(tst_copia_formato PRIVATE Qt6::Test nl_foundation_sql nl_warnings)
+nl_registra_teste_qt(NAME tst_copia_formato COMMAND tst_copia_formato)
+set_tests_properties(tst_copia_formato PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+
+# Catálogo, completude, schema, isolamento e comparação de estrutura da cópia, sem servidor (NL-3.1c, passo 2).
+add_executable(tst_copia_catalogo tst_copia_catalogo.cpp)
+target_link_libraries(tst_copia_catalogo PRIVATE Qt6::Test nl_foundation_sql nl_warnings)
+nl_registra_teste_qt(NAME tst_copia_catalogo COMMAND tst_copia_catalogo)
+set_tests_properties(tst_copia_catalogo PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
