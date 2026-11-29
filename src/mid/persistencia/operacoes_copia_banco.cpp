@@ -170,15 +170,23 @@ struct OperacoesReaisDaCopia::Adaptadores {
     ConexaoSqlDoApp conexao;
     LeituraSqlDaOrigem origem;
     ArquivosEmDisco arquivos;
+    ConsultaSqlDoTemporario consulta;
+    DdlSqlDoTemporario ddl;
 
-    Adaptadores(Executor& executor, PastaCopias pasta)
-        : conexao(executor), origem(executor), arquivos(std::move(pasta))
+    Adaptadores(Executor& executor, PastaCopias pasta, AbrirConexaoPeloNome abrir,
+                std::span<const nl::foundation::sql::MigracaoEmbutida> migracoes)
+        : conexao(executor),
+          origem(executor),
+          arquivos(std::move(pasta)),
+          consulta(executor, abrir),
+          ddl(executor, std::move(abrir), migracoes)
     {
     }
 };
 
-OperacoesReaisDaCopia::OperacoesReaisDaCopia(Executor& executor, PastaCopias pasta)
-    : adaptadores_(std::make_unique<Adaptadores>(executor, std::move(pasta)))
+OperacoesReaisDaCopia::OperacoesReaisDaCopia(Executor& executor, PastaCopias pasta, AbrirConexaoPeloNome abrirConexao,
+                                             std::span<const nl::foundation::sql::MigracaoEmbutida> migracoes)
+    : adaptadores_(std::make_unique<Adaptadores>(executor, std::move(pasta), std::move(abrirConexao), migracoes))
 {
 }
 
@@ -187,6 +195,17 @@ OperacoesReaisDaCopia::~OperacoesReaisDaCopia() = default;
 OperacoesDaGeracao OperacoesReaisDaCopia::geracao()
 {
     return OperacoesDaGeracao{adaptadores_->tempo, adaptadores_->conexao, adaptadores_->origem, adaptadores_->arquivos};
+}
+
+OperacoesDaRestauracao OperacoesReaisDaCopia::restauracao()
+{
+    return OperacoesDaRestauracao{adaptadores_->tempo, adaptadores_->conexao, adaptadores_->consulta, adaptadores_->ddl,
+                                  adaptadores_->arquivos};
+}
+
+OperacoesDaConferencia OperacoesReaisDaCopia::conferencia()
+{
+    return OperacoesDaConferencia{adaptadores_->origem, adaptadores_->consulta, adaptadores_->arquivos};
 }
 
 // Os valores da chave saem pelas posições de chavePrimaria nas colunas, na ordem dela. Linha que não chega a uma posição,

@@ -10,11 +10,14 @@
 #include "nl/foundation/sql/consulta.h"
 #include "nl/foundation/sql/migrador.h"
 #include "nl/mid/persistencia/copia_seguranca.h"
+#include "nl/mid/persistencia/operacoes_copia_banco.h"
 
 #include <chrono>
 #include <cstdint>
 #include <expected>
 #include <span>
+#include <memory>
+#include <optional>
 
 namespace nl::mid::persistencia {
 
@@ -45,6 +48,64 @@ public:
 
 /// Família do servidor pelo texto de VERSION(): "MariaDB" quando o texto traz MariaDB, "MySQL" no resto (DA-3.1c.60).
 [[nodiscard]] QByteArray familiaPelaVersao(const QByteArray& versao);
+
+/// Nome da trava de servidor da restauração (DA-3.1c.25), com o GET_LOCK e o RELEASE_LOCK da Foundation.
+inline constexpr QByteArrayView kNomeDaTravaDoRestauro = "nl_restauro";
+
+/// Consulta do banco reservado sobre a conexão do app. Só o nome kNomeDoTemporario chega à função de abrir conexão.
+class ConsultaSqlDoTemporario final : public ConsultaDoTemporario {
+public:
+    ConsultaSqlDoTemporario(nl::foundation::sql::Executor& executor, AbrirConexaoPeloNome abrir);
+    [[nodiscard]] Resultado<std::optional<TemporarioLido>> lerTemporario() override;
+    [[nodiscard]] Resultado<std::unique_ptr<SessaoDeLeitura>> abrirSessaoDeLeitura() override;
+
+private:
+    nl::foundation::sql::Executor& executor_;
+    AbrirConexaoPeloNome abrir_;
+};
+
+/// Sessão de leitura presa ao reservado: dona da conexão que a abriu.
+class SessaoSqlDeLeitura final : public SessaoDeLeitura {
+public:
+    explicit SessaoSqlDeLeitura(nl::foundation::sql::Executor&& executor);
+    [[nodiscard]] Resultado<QByteArray> bancoDaSessao() override;
+    [[nodiscard]] Resultado<nl::foundation::sql::Linhas> lerPagina(
+        const EntradaDeCopia& entrada, const std::optional<nl::foundation::sql::Linha>& aposChave) override;
+
+private:
+    nl::foundation::sql::Executor executor_;
+};
+
+/// DDL do temporário: só os dois literais de banco_temporario.h. Único caminho de DROP do app (DA-3.1c.18).
+class DdlSqlDoTemporario final : public DdlDoTemporario {
+public:
+    DdlSqlDoTemporario(nl::foundation::sql::Executor& executor, AbrirConexaoPeloNome abrir,
+                       std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas);
+    [[nodiscard]] Resultado<void> executarDdl(const nl::foundation::sql::Ddl& ddl) override;
+    [[nodiscard]] Resultado<std::unique_ptr<SessaoDeEscrita>> abrirSessaoDeEscrita() override;
+
+private:
+    nl::foundation::sql::Executor& executor_;
+    AbrirConexaoPeloNome abrir_;
+    std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas_;
+};
+
+/// Sessão de escrita presa ao reservado. Nenhuma escrita entra antes do nome conferido pela orquestração.
+class SessaoSqlDeEscrita final : public SessaoDeEscrita {
+public:
+    SessaoSqlDeEscrita(nl::foundation::sql::Executor&& executor,
+                       std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas);
+    [[nodiscard]] Resultado<QByteArray> bancoDaSessao() override;
+    [[nodiscard]] Resultado<void> criarMarca(const QByteArray& valor) override;
+    [[nodiscard]] Resultado<void> migrarAsPrimeiras(std::size_t quantidade) override;
+    [[nodiscard]] Resultado<void> inserirPagina(const EntradaDeCopia& entrada,
+                                                const nl::foundation::sql::Linhas& pagina) override;
+    [[nodiscard]] Resultado<qint64> atualizarMigracao(const nl::foundation::sql::Linha& linhaDaCopia) override;
+
+private:
+    nl::foundation::sql::Executor executor_;
+    std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas_;
+};
 
 /// Arquivos da cópia sobre a pasta privada (DA-3.1c.54). Dono da pasta: a pasta fica aberta enquanto o adaptador viver.
 class ArquivosEmDisco final : public ArquivosDaCopia {
