@@ -40,6 +40,14 @@ struct AtualizacaoMigracao {
     QByteArray aplicadaEm;
 };
 
+namespace detalhe {
+
+/// Valor de uma linha como vínculo de uma coluna da cópia, pelo TipoColunaCopia (DA-3.1c.59). Nulo vira nulo; valor de
+/// outro tipo recusa com "copia.formato_invalido". Quem recusa nulo em chave é a leitura da página.
+[[nodiscard]] std::expected<Parametro, nl::base::Erro> parametroDoValor(const Valor& valor, TipoColunaCopia tipo);
+
+} // namespace detalhe
+
 // Sessão. Nulo do servidor em DATABASE() vira nullopt, nunca texto vazio.
 [[nodiscard]] std::expected<std::optional<QByteArray>, nl::base::Erro> bancoDaSessao(Executor& executor);
 [[nodiscard]] std::expected<QByteArray, nl::base::Erro> versaoDoServidor(Executor& executor);
