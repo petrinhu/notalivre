@@ -212,7 +212,11 @@ OperacoesDaConferencia OperacoesReaisDaCopia::conferencia()
 // ou nome de chave fora das colunas, é resposta fora da forma: sql.leitura, com a mensagem fixa da Foundation.
 std::expected<Linha, Erro> valoresDaChave(const nl::foundation::sql::EntradaCatalogo& entrada, const Linha& linha)
 {
+    // Lista do tamanho da chave desde o início, com atribuição por índice e sem append: o GCC 15 acusa
+    // -Werror=maybe-uninitialized do std::variant movido por QList::append (aviso do job flatpak). Mesma forma de copia_leitura.cpp.
     Linha valores;
+    valores.resize(static_cast<qsizetype>(entrada.chavePrimaria.size()));
+    qsizetype k = 0;
     for (const QByteArrayView nome : entrada.chavePrimaria) {
         std::optional<std::size_t> posicao;
         for (std::size_t i = 0; i < entrada.colunas.size(); ++i) {
@@ -224,7 +228,7 @@ std::expected<Linha, Erro> valoresDaChave(const nl::foundation::sql::EntradaCata
         if (!posicao || static_cast<qsizetype>(*posicao) >= linha.size()) {
             return std::unexpected(Erro{"sql.leitura", std::nullopt, "a resposta do banco veio fora da forma esperada"});
         }
-        valores.append(linha.at(static_cast<qsizetype>(*posicao)));
+        valores[k++] = linha.at(static_cast<qsizetype>(*posicao));
     }
     return valores;
 }
