@@ -9,7 +9,6 @@
 #include "nl/foundation/sql/trava_migracao.h"
 
 #include <array>
-#include <optional>
 
 namespace nl::foundation::sql::detalhe {
 namespace {

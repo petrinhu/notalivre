@@ -11,7 +11,6 @@
 #include "nl/foundation/sql/trava_da_base.h"
 
 #include <QByteArray>
-#include <QByteArrayView>
 #include <QString>
 
 #include <array>
@@ -22,7 +21,6 @@
 
 namespace nl::foundation::sql {
 namespace {
-
 
 nl::base::Erro erroMigracao(const char* codigo, std::string mensagem)
 {

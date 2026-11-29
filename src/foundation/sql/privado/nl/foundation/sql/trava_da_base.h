@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Trava da base (NL-3.1c, passo 5, plano 2.2): extraída do migrador sem mudar comportamento. A cópia e a migração usam a
-// mesma trava, pelo mesmo nome, para nunca rodarem juntas na mesma base. Privado da Foundation sql.
+// Trava da base (NL-3.1c, passo 5, plano 2.2): extraída do migrador sem mudar comportamento. O migrador usa esta trava;
+// a cópia a usará no passo 5b, pelo mesmo nome, para nunca rodar junto com a migração na mesma base. Privado da Foundation sql.
 
 #ifndef NL_FOUNDATION_SQL_PRIVADO_TRAVA_DA_BASE_H
 #define NL_FOUNDATION_SQL_PRIVADO_TRAVA_DA_BASE_H
