@@ -54,8 +54,10 @@
 #   mint confirma. Linha nova (DA-3.1c.50) em falhaEmCadaPassoDescartaOTemporario: +1. Final: 2160 + 3 + 1 = 2164, e 2163 + 1
 #   = 2164 em mint. Flatpak: o job falhou antes do ctest (sabotagem do piso), então não há funções medidas; estimado por
 #   1652 + (2164 - 1934) = 1882, porque todos os 36 executáveis novos são sem guarda NL_FLATPAK_BUILD. Medir no próximo run.
-fedora45 2164
-ubuntu26.04 2164
-manjaro 2164
-mint22.3 2164
-flatpak 1882
+# NL-3.1c, medido no run 46209023232 (SHA 46c672b): pulos_testes funcoes=2205 nas quatro distros (fedora45, ubuntu26.04,
+# manjaro, mint22.3), ctest=615. Flatpak: ESTIMADO, o job parou na sabotagem do piso antes do ctest: 1882 + (2205 - 2164) = 1923.
+fedora45 2205
+ubuntu26.04 2205
+manjaro 2205
+mint22.3 2205
+flatpak 1923
