@@ -51,6 +51,8 @@ Para a thread principal: em todo despacho desta fatia, ponha no prompt o caminho
 
 **Décima sexta emenda de 28/11/2026 (CTO), sobre a passagem do 5b (`/var/tmp/builds/claude-1000/nl3-1c-passo5b-passagem.md`).** A instância nova parou antes do R, sem código. O 5b parte em 5b1, 5b2 e 5b3, cada um com R e G próprios, e o `copia_banco.h` ganha a API pública das travas (DA-3.1c.58). Como nenhum outro agente roda, o 5a-c volta à worktree da fatia, com R' e G' em commits (DA-3.1c.57 ajustada).
 
+**Décima sétima emenda de 28/11/2026 (CTO), sobre o `a9c59b4`.** Fixa os detalhes da Foundation que a ordem do 5b1 usa (DA-3.1c.59).
+
 ---
 
 ## 0. O que foi lido, medido e pesquisado
@@ -708,6 +710,12 @@ Cada revisor entra logo que o executor dele entrega, dentro do teto de 4 agentes
   - **Encadeamento.** 5a-c, 5b1, 5b2 e 5b3, um de cada vez: cada pedaço começa sobre o G commitado do anterior, e o main commita e empurra o R e o G de cada um. Se um pedaço não couber numa instância, ela entrega o R completo e para, e o G vai a outra instância com o R como entrada.
   - **Compilação.** Cada pedaço compila cada `.cpp` novo ou mudado com `-c -O2 -Werror` e com `-O3` pelo harness da passagem, refeito para cada estado, dentro do `pesado`. O `docker run` direto, no lugar do `build_local.sh`, foi desvio declarado da primeira instância e fica aceito: mesma imagem, mesmo Qt e nenhum script no repositório.
   - **Contagens.** O piso do job `banco` passa de 59 para 63, com os 4 slots da Foundation. Os testes de integração só entram no preset `banco`, então as contagens dos jobs nativos e do flatpak não mudam com o 5b.
+- **DA-3.1c.59** Detalhes da Foundation no 5b1.
+  - **Nomes das funções de `copia_banco.h`:** `bancoDaSessao`, `versaoDoServidor`, `lerIsolamento`, `descreverBanco`, `lerSchemata`, `lerMigracoes`, `contarLinhas`, `lerPagina`, `inserirPagina`, `atualizarMigracao`, e as quatro de trava da DA-3.1c.58. A Foundation devolve o texto de `VERSION()`; a família sai dele no Mid, no 5b2.
+  - **Resposta fora da forma esperada** (sem linha, coluna a mais ou de outro tipo) é `sql.leitura`, com mensagem fixa: a causa é a leitura, e não se cria código novo.
+  - **Leitura do `information_schema`.** O leitor do executor liga todo inteiro como `LONGLONG` com sinal e não converte `DATETIME` (`src/foundation/sql/leitura.cpp:76-84`; seção 10, item d). Por isso as colunas numéricas do `information_schema` vão por `CAST(... AS SIGNED)`, para o tipo ser o mesmo nos dois servidores, e nenhuma coluna de data dele é lida.
+  - **O slot da descrição** confere exatamente o que é igual nas duas famílias (nomes e ordem das colunas, nulidade, charset e collation do texto, índices com as colunas, a chave primária e o auto-incremento). O que muda de uma família para a outra, a largura de exibição do inteiro em `COLUMN_TYPE` e a forma do `COLUMN_DEFAULT` (INFERÊNCIA), ele confere pela forma de cada família, e o relatório diz o que os 16 pares mostraram.
+  - **O slot das travas** usa um nome de trava só dele, e não o `nl_restauro`, e um banco só dele, então não precisa de `RESOURCE_LOCK`.
 
 ---
 
