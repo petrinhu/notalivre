@@ -510,16 +510,33 @@ mid::CatalogoDeCopia comInsercaoTrocada(const mid::CatalogoDeCopia& original, QB
     return catalogo;
 }
 
-// Fábrica que mente (DA-3.1c.63, B1 e B4). Outro banco: abre o banco de teste no lugar do pedido. Sem banco: abre o banco de
-// teste, o apaga pela própria conexão e devolve a conexão com DATABASE() nulo.
+// Fábrica que mente (DA-3.1c.63, B1 e B4). Outro banco: abre o banco de teste no lugar do pedido. Sem banco: recria o banco de
+// teste a cada abertura (a abertura anterior o apagou, e conectar num banco inexistente recusa no servidor antes do produto
+// conferir), abre nele, o apaga pela própria conexão e devolve a conexão com DATABASE() nulo.
 enum class Mentira : unsigned char { OutroBanco, SemBanco };
 
 mid::AbrirConexaoPeloNome fabricaQueMente(const Arranjo& a, Mentira mentira)
 {
     return [a, mentira](QByteArrayView) -> std::expected<sql::Executor, nl::base::Erro> {
+        if (mentira == Mentira::OutroBanco) {
+            return sql::Executor::conectar(dadosDe(a, kBancoDeTeste));
+        }
+        auto preparo = sql::Executor::conectar(dadosDe(a, a.dados->base.toUtf8()));
+        if (!preparo) {
+            return std::unexpected(preparo.error());
+        }
+        auto recriado = preparo->executarDdl(sql::Ddl::de("DROP DATABASE IF EXISTS notalivre_teste_copia"));
+        if (!recriado) {
+            return std::unexpected(recriado.error());
+        }
+        recriado = preparo->executarDdl(sql::Ddl::de(
+            "CREATE DATABASE notalivre_teste_copia CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"));
+        if (!recriado) {
+            return std::unexpected(recriado.error());
+        }
         auto conexao = sql::Executor::conectar(dadosDe(a, kBancoDeTeste));
-        if (!conexao || mentira == Mentira::OutroBanco) {
-            return conexao;
+        if (!conexao) {
+            return std::unexpected(conexao.error());
         }
         auto apagado = conexao->executarDdl(sql::Ddl::de("DROP DATABASE notalivre_teste_copia"));
         if (!apagado) {
