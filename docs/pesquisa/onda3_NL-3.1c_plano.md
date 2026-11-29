@@ -57,6 +57,8 @@ Para a thread principal: em todo despacho desta fatia, ponha no prompt o caminho
 
 **Décima nona emenda de 28/11/2026 (CTO), sobre o CI do 5b1 (46209023232) e o G do 5b2 (`21cfab1`, local).** Registra o que o CI mediu e os desvios aceitos do 5b2, e fixa o recorte e a parada do 5b3 (DA-3.1c.61).
 
+**Vigésima emenda de 28/11/2026 (CTO), sobre a entrega do 5b3 (R e G, sem push).** Decide os cinco desvios do executor e quando entram as revisões (DA-3.1c.62).
+
 ---
 
 ## 0. O que foi lido, medido e pesquisado
@@ -348,11 +350,11 @@ Nada. A fatia não chama o `Log`. Devolve resultado estruturado e erro com códi
 | `tabelaForaDoCatalogoNaoGeraArquivo` | tabela a mais no real: recusa, pasta sem arquivo novo | esboço |
 | `estruturaDivergenteRecusada` | índice a mais no real, feito fora das migrações: `copia.estrutura_divergente`, temporário descartado | esboço |
 | `restauracaoDivergenteReprova` | catálogo de teste com INSERT defeituoso (duas colunas do mesmo tipo trocadas): `copia.restauracao_divergente`, temporário descartado | esboço |
-| `restoAlheioNaoEApagado` | linhas: `notalivre_restauro` criado antes com uma tabela alheia e sem a marca; só com tabelas do catálogo e sem a marca; com a marca e uma tabela fora do catálogo. Nas três, recusa, e o banco e as tabelas seguem lá | esboço |
+| `restoAlheioNaoEApagado` | variantes, em blocos em sequência dentro do slot (DA-3.1c.62): `notalivre_restauro` criado antes com uma tabela alheia e sem a marca; só com tabelas do catálogo e sem a marca; com a marca e uma tabela fora do catálogo. Nas três, recusa, e o banco e as tabelas seguem lá | esboço |
 | `restoDeTentativaAnteriorEApagado` | resto com a marca e as tabelas do catálogo (prova anterior que não descartou): apagado, e a prova passa | esboço |
 | `restoVazioReaproveitado` | resto vazio com as opções da criação: reaproveitado sem DROP e sem CREATE, e a prova passa | esboço |
 | `restoVazioComOutraCollationRecusado` | resto vazio criado com outra collation (o slot que o Narciso pediu ao confirmar a DA-3.1c.18): recusa, banco intacto, sem DDL | esboço |
-| `bancoRealRecusadoAntesDeQualquerDdl` | linhas "nome reservado" (conexão real num banco chamado `notalivre_restauro`: `copia.nome_reservado`) e "conexao sem banco" (a própria conexão apaga o banco dela antes da prova, e o `SELECT DATABASE()` volta nulo: `copia.conexao_sem_banco`, nota 2 do CISO). Nas duas, recusa antes de qualquer trava e de qualquer DDL, banco intacto (DA-3.1c.54). O nulo depois do DROP do próprio banco é FATO nas duas famílias, medido nos 16 pares pelo CI do 5b1 (DA-3.1c.61) | esboço |
+| `bancoRealRecusadoAntesDeQualquerDdl` | variantes, em blocos em sequência dentro do slot (DA-3.1c.62), "nome reservado" (conexão real num banco chamado `notalivre_restauro`: `copia.nome_reservado`) e "conexao sem banco" (a própria conexão apaga o banco dela antes da prova, e o `SELECT DATABASE()` volta nulo: `copia.conexao_sem_banco`, nota 2 do CISO). Nas duas, recusa antes de qualquer trava e de qualquer DDL, banco intacto (DA-3.1c.54). O nulo depois do DROP do próprio banco é FATO nas duas famílias, medido nos 16 pares pelo CI do 5b1 (DA-3.1c.61) | esboço |
 | `copiaEsperaATravaDaBase` | outra sessão com a trava do migrador: recusa sem arquivo | esboço |
 | `provaEsperaATravaDoTemporario` | outra sessão com `nl_restauro`: recusa sem DDL | esboço |
 | `copiaDeSchemaMaisNovoRecusadaSemEscrita` | cópia com versão acima do catálogo: recusa sem criar o temporário | esboço |
@@ -737,6 +739,13 @@ Cada revisor entra logo que o executor dele entrega, dentro do teto de 4 agentes
     - Ficam em `operacoes_copia_temporario.cpp` e são declarados em `adaptadores_copia.h`, para a composição em `operacoes_copia_banco.cpp` os montar.
     - O construtor de `OperacoesReaisDaCopia` ganha a função de abrir conexão pelo nome e as migrações embutidas. O arranjo do 5b2 em `tst_copia_banco.cpp` passa a usá-lo, sem mudar os 3 slots da geração.
   - **Parada.** Se o contexto apertar, o executor entrega o R completo e para, e o G vai a outra instância com o R como entrada. Se nem o R couber, entrega os slots já prontos, cada um completo e compilando, mais a lista dos que faltam. Outra instância termina o R antes de qualquer G. Como todo slot é escrito contra os esboços, nenhum nasce verde, e não há R a recompor.
+- **DA-3.1c.62** Os desvios do 5b3 e as revisões.
+  - **(1) A terceira migração do `copiaGrandeMedida`** (a tabela `nl_teste_copia_grande`, em VARBINARY(8192)), no lugar de alargar as colunas que os outros slots dividem: aceita. A medida não muda o catálogo dos outros slots.
+  - **(2) O `copia.ddl_fora_do_temporario` provado dentro do `bancoRealIntactoDepoisDaProva`**, pelo `executarDdl` com um DDL que não é do temporário: aceito sem slot novo. A recusa tem asserção de código exato, que sai vermelha no R, contra o esboço, e o slot já é o que confere o banco real intacto.
+  - **(3) A linha malformada da `nl_migracao` como `copia.formato_invalido`:** aceita, sem código novo e sem slot, e registrada. A linha vem da cópia, e não de uma resposta do banco, então vale a regra da DA-3.1c.60: o dado que vem do arquivo é `copia.formato_invalido`, e o `sql.leitura` fica para o que o banco devolve. O leitor já confere a forma de cada linha contra as colunas da seção, e a identidade do arquivo vem antes, então a guarda é de defesa: só um defeito do próprio escritor a alcançaria.
+  - **(4) As variantes de `restoAlheioNaoEApagado` e `bancoRealRecusadoAntesDeQualquerDdl` dentro do slot, no lugar de linhas de dados do QTest**, com um guarda estático em `abrir()` que imprime uma só NL-TLS por processo: aceito. FATO, pela leitura do R (`tests/integracao/banco/tst_copia_banco.cpp:883-930`): as variantes são blocos em sequência, cada um com asserções em linhas próprias, então o `Loc:` de uma falha diz qual variante caiu. A primeira falha encerra o slot e esconde as variantes seguintes até o conserto; a contagem do job `banco`, que conta slots, não muda, e não vale outra rodada só por isso.
+  - **(5) "Sem DROP e sem CREATE" no reservado vazio não se observa pelo servidor:** aceito. O slot `restoVazioReaproveitado` prova o resultado, com o banco reaproveitado e a prova passando, e a decisão de não apagar nem criar fica provada na unidade, pelo diário da falsa (`tst_prova_restauracao`, slot `restoVazioReaproveitado`), como manda a DA-3.1c.12.
+  - **Revisões.** O CI não basta: o 5b3 tem o único caminho de DROP do app, a fábrica da sessão do temporário e o texto do servidor, e a ordem pede o APROVA da segurança e do QA. As revisões não seguram o push, porque o push vai à `fatia/NL-3.1c` e não ao merge. Elas começam já, sobre as pastas entregues, em paralelo com o CI do R e do G; o que pedirem entra num commit seguinte, e o merge do passo 8 só sai com os dois APROVA no SHA final.
 
 ---
 
