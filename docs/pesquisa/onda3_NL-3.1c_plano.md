@@ -65,6 +65,8 @@ Para a thread principal: em todo despacho desta fatia, ponha no prompt o caminho
 
 **Vigésima terceira emenda de 29/11/2026 (CTO), sobre a entrega do 6b (`7e56a3b`, com o CI rodando).** Decide os desvios do executor do 6b e o que fazer se o CI mostrar sobrevivente (DA-3.1c.65).
 
+**Vigésima quarta emenda de 29/11/2026 (CTO), sobre o run 46252445438 (passo 5 e 6b fechados) e o 6a (`ebbe768`).** Registra o fechamento, decide a lacuna da linha NL-COPIA-MEDIDA e escreve as ordens do 7a e do 7b (DA-3.1c.66).
+
 ---
 
 ## 0. O que foi lido, medido e pesquisado
@@ -810,6 +812,24 @@ Cada revisor entra logo que o executor dele entrega, dentro do teto de 4 agentes
     - sobrevivente por defeito do mutante (âncora num caminho que não roda, ou troca errada) ou PARADA de build ou de ambiente: conserta-se o script já, porque é edição do 6b e custa um run de 30 a 40 min. Se o conserto não sair antes das 09:15, fica para depois da pausa;
     - sobrevivente com o caminho rodando e o slot passando: é teste que não pega o defeito (L-27). Registra-se e fica para depois da pausa, porque o conserto é teste mais estrito, com o mutante como prova de vermelho e revisão;
     - em qualquer caso, o 6b só fecha com 17 de 17 mortas, e nada vai a merge antes disso.
+- **DA-3.1c.66** O fechamento do passo 5 e do 6b, o 6a e as ordens do 7a e do 7b.
+  - **Fechados, pelo relato do main.** O run 46252445438 (SHA `7e56a3b`) ficou verde nos 20 jobs: 64 slots do banco nos 16 pares; os 17 mutantes mortos, sem sobrevivente (o M13 casou a linha; o M4 morreu pelo `O_TMPFILE`); as contagens batendo.
+  - **6a (`ebbe768`).** Os números ficaram iguais, e as estimativas viraram medidas no mesmo run. Os jobs `banco` levaram de 12 min 46 s a 17 min 51 s, contra o teto de 120 min; a folga passa de 100 min. A conta do 5a-c não fechou com o medido por +2 funções, e vale o medido, como a ordem do 6a manda.
+  - **Ressalvas da segurança no 6b**, registradas em `/var/tmp/builds/claude-1000/nl3-1c-passo6b-revisao.md`, sem mudar o código:
+    - o M3 depende do umask 0022 do runner: com umask 077, o 0644 vira 0600 e o mutante sobrevive;
+    - o M4 não muta o ramo do `renameat2` (seção 10, item o);
+    - o M6 é a aproximação de um byte (DA-3.1c.65);
+    - o M12 tira só a comparação da abertura, e o fechamento continua comparando; a morte vem pela ordem do diário;
+    - o M13 morre pelo código errado, e não pelo caminho desenhado.
+
+    Elas entram no aceite do 7b.
+  - **A linha NL-COPIA-MEDIDA fora do log: INBOX, e não conserto agora.** A medida não é portão: o slot confere só a igualdade (seção 5.3, L-43). O conserto mexe no harness, em `tools/conteiner` ou `tools/ci`, fora da lista de todos os passos. Faltam menos de duas horas para a pausa, e quem precisa da medida é a NL-3.1d. Vira o item p da seção 10.
+  - **Ordens do passo 7.**
+    - O 7a (software-architect) escreve a ADR-0009.
+    - O 7b (technical-writer) escreve as linhas C3.9 a C3.12 do modelo de ameaças, o aceite em `AUDITORIAS.md`, o `TODO.md` (a NL-3.1c em Pendente verificação, mais a INBOX com os itens a a p e as heranças) e os dois ponteiros no plano geral.
+    - Os arquivos são disjuntos, então os dois correm em paralelo (Onda F).
+    - Pela regra desta máquina, prosa para leitor humano sai com opus e effort max.
+    - Custo: perto de uma hora de escrita, um run de CI de perto de 20 min (documento não casa com o seletor dos mutantes da cópia) e as revisões em paralelo com o CI. Cabe antes das 10:00 se as revisões não pedirem segunda rodada.
 
 ---
 
@@ -860,7 +880,7 @@ Por que a 1: é o mesmo caso das quatro sabotagens já autorizadas, slot que nas
 - O que o leitor do executor devolve para DATETIME: INFERÊNCIA pela leitura do código.
 - CREATE e DROP DATABASE pelo `mysql_stmt_prepare` do conector: a NL-I.182 mediu `PREPARE` de SQL. O primeiro run dos 16 pares mede.
 - `O_TMPFILE` nos runners e no `flatpak-builder`: os testes de unidade medem.
-- O tempo da cópia e da prova: o `copiaGrandeMedida` imprime, sem limite fixado.
+- O tempo da cópia e da prova: o `copiaGrandeMedida` imprime, sem limite fixado, mas o harness não leva a linha ao log do CI (seção 10, item p).
 - O servidor configurado em READ COMMITTED: a geração agora recusa (1.5), então esse usuário não migra até o nível mudar. Quantos servidores reais estão assim: NÃO MEDIDO. O assistente da NL-3.6 lê o nível e avisa (seção 10, item c).
 - DROP DATABASE interrompido no MySQL 8.0 e 8.4.
 - O efeito de `--delete-data` além da frase da documentação.
@@ -894,7 +914,8 @@ Itens que o líder leu nas perguntas de 04/11 ou que esta fatia cria. Cada um pr
 - (l) **Log binário do servidor (M-6):** cada prova regrava o banco inteiro no log binário, quando ele está ligado (pelo parecer do CISO, ligado por padrão no MySQL 8.4, em formato ROW, por 30 dias, e desligado no MariaDB). Para a NL-3.6: o script e a orientação do servidor, porque a conta do produto não desliga o log da sessão. Para o CLO: dado cifrado e metadado em claro no log do servidor por até 30 dias.
 - (m) **Marco da Fase 0:** o registro da primeira instalação com dado real em `docs/auditoria/deploys/` reabre o aceite da P1 (condição C3), junto com o congelamento do formato (1.3).
 - (n) **Texto do servidor no `Erro` da Foundation:** `src/foundation/sql/erros.cpp:25-47`, `preparado.cpp:20-23`, `leitura.cpp:62` e `transacao.cpp:21` levam o `mysql_error` à mensagem do `Erro`, para todo o app. A cópia o limpa na borda dela (DA-3.1c.54). Destino proposto: fatia própria ou a NL-3.6, com o Narciso, para decidir se a Foundation para de levar o texto ou se cada borda o limpa.
-- (o) **CI no caminho do `O_TMPFILE`:** se o contêiner do CI não tiver `O_TMPFILE`, o caminho principal da gravação da cópia não roda no CI, e o M4 vai para o caminho alternativo (DA-3.1c.65). Destino proposto: rodar o `tst_arquivo_copia` num sistema de arquivos que tenha `O_TMPFILE`, na NL-3.1d ou na fatia do CI. Só vale se o CI do 6b mostrar o caminho alternativo.
+- (o) **O ramo do `renameat2` sem mutante:** o M4 morreu pelo caminho do `O_TMPFILE` no run 46252445438, então o caminho principal roda no CI. O caminho alternativo, o `renameat2` com `RENAME_NOREPLACE` (`src/mid/persistencia/arquivo_copia.cpp:285-286`), tem o teste `fallbackNuncaSobrescreve`, mas não tem mutante (ressalva da segurança do 6b). Um 18º mutante seria decisão do líder (NF-12). Destino proposto: a próxima fatia que mexer na gravação da cópia.
+- (p) **A linha NL-COPIA-MEDIDA não chega ao log do CI:** o `copiaGrandeMedida` roda nos 16 pares, mas o harness só leva ao log o resumo e as linhas de falha, e o `qInfo` do teste fica de fora (relato do main, run 46252445438). O tempo, o tamanho e o pico de memória da cópia grande seguem NÃO MEDIDOS. Destino proposto: a NL-3.1d, que precisa da medida para decidir se otimiza as passadas (DA-3.1c.39, ponto 8). O conserto é o harness levar ao log as linhas NL-COPIA-MEDIDA de cada par, como já leva as NL-TLS e NL-CONECTOR, em `tools/conteiner` ou `tools/ci`.
 
 **Herança da NL-3.1d (lista para a INBOX do passo 7).** O plano da NL-3.1d começa por estes itens, todos do parecer do Narciso de 28/11/2026:
 
