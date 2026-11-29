@@ -1,6 +1,6 @@
 # ADR 0009: cópia do banco e prova de restauração num banco temporário (porta P4)
 
-**Status:** PROPOSTO por Caetano (CTO); aceite do Narciso (CISO) na revisão.
+**Status:** ACEITO por Narciso (CISO), pelo parecer de 29/11/2026, 16:45, com APROVA no `df29e3c`, no passo 8 da NL-3.1c (pelo relato do main). Proposto por Caetano (CTO).
 **Data:** 29/11/2026.
 **Origem:** NL-3.1c, pelo plano da fatia, [`docs/pesquisa/onda3_NL-3.1c_plano.md`](../pesquisa/onda3_NL-3.1c_plano.md) (passo 7, linha 410), sobre o código da branch `fatia/NL-3.1c` em `632e7ea`.
 **Relacionadas:** [ADR-0003](0003-envelope-e-hierarquia-de-chaves.md) (envelope de campo e arquivo S: a cópia leva o campo cifrado como bytes opacos e nunca o arquivo S), [ADR-0005](0005-logs-sem-pii.md) (nada da cópia vai ao log), [ADR-0008](0008-tls-do-conector-no-adaptador-de-persistencia.md) (TLS da conexão: no código, a segunda conexão da restauração vem de uma função montada por quem tem a senha, `operacoes_copia_banco.h:26-29`, e o plano decide que ela usa a mesma política de conexão, DA-3.1c.2, `plano:449` e `:140`), NL-3.1d (migração e troca sobre o banco de trabalho) e NL-3.6 (script de instalação e privilégios).
