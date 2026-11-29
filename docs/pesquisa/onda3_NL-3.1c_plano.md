@@ -61,6 +61,8 @@ Para a thread principal: em todo despacho desta fatia, ponha no prompt o caminho
 
 **Vigésima primeira emenda de 28/11/2026 (CTO), sobre as revisões do 5b3 (`/var/tmp/builds/claude-1000/nl3-1c-passo5b3-revisoes.md`).** Abre o conserto 5b3-c, com os ajustes do QA, a sessão do temporário que confere o próprio banco ao abrir (B1 e B4) e um slot novo, e lista o que falta para fechar o passo 5 (DA-3.1c.63).
 
+**Vigésima segunda emenda de 29/11/2026 (CTO), sobre o R e o G do 5b3 e o R do 5b3-c.** Escreve as ordens do 6a e do 6b, com o custo de CI de cada uma (DA-3.1c.64).
+
 ---
 
 ## 0. O que foi lido, medido e pesquisado
@@ -772,6 +774,20 @@ Cada revisor entra logo que o executor dele entrega, dentro do teto de 4 agentes
   - **Para abrir o passo 6:**
     - o 6a (qa-engineer) concilia os pisos que o main já foi gravando, com a conta no comentário, e mede o tempo do harness por par no primeiro run verde com 64, voltando ao CTO se a folga do teto de 120 minutos ficar abaixo de 15 (seção 5.4);
     - o 6b (devops-sre) escreve `tools/mutacao/mutante_copia.sh`, com os 17 mutantes da seção 4.4, e o seletor dele no job nativo do `ci.yml`, no molde dos mutantes do mTLS e do log do 4xx (base do PR ou do push, e roda na dúvida). As âncoras são as da seção 4.4, com o M10 no descarte da falha de `Restauracao::executar` e o M15 no `if (!ehNomeReservado(*banco))` da sessão de escrita da orquestração; a conferência nova do 5b3-c, no adaptador, não é âncora de nenhum. As linhas `slots:` já não são do 6b. O pronto é `encontradas = aplicadas = mortas`, com zero sobrevivente.
+- **DA-3.1c.64** O passo 6: as ordens do 6a e do 6b e o custo de CI.
+  - **Medido no run 46248193910, o G do 5b3 com o R do 5b3-c (FATO, pelo `gh`):**
+    - o run levou 19 min 26 s de relógio;
+    - o nativo ubuntu26.04 levou 14 min 22 s, o mais longo dos nativos, e o asan fedora45, 13 min 35 s;
+    - o flatpak levou 5 min 13 s;
+    - os quatro jobs `banco` levaram de 12 min 17 s (mint22.3) a 17 min 00 s (fedora45), contra o teto de 120 min; a folga passa de 100 min, bem acima dos 15 da seção 5.4.
+  - **6a, pisos.** O main já gravou os números medidos a cada pedaço (`dc85363`, `a8be988`). O 6a confere cada um contra o run verde do G do 5b3-c e troca pelo medido o que ainda é estimativa, como as funções do Flatpak. Também escreve a conta por pedaço no comentário de cada arquivo e registra no relatório o tempo dos jobs `banco` e as linhas NL-COPIA-MEDIDA dos 16 pares, que o main guarda. Custo: um run completo, perto de 20 min. Sem compilação local.
+  - **6b, `tools/mutacao/mutante_copia.sh`**, com os 17 mutantes de 4.4, no molde de `tools/mutacao/mutante_log_4xx.sh` e `mutante_catalogo.sh`, que fazem a ordem a a h por par, a contagem e as saídas 0, 1 e 2.
+    - Os 16 slots que matam os 17 mutantes existem com esses nomes (FATO, `grep` nos cinco arquivos de teste); o M9 e o M17 dividem o `restoAlheioRecusadoSemApagar`, cada um com a sua linha.
+    - Âncoras fixadas: o M7 na guarda única de `lerBytes` (DA-3.1c.34), o M10 no `descartarNosso` do caminho de falha de `Restauracao::executar` (DA-3.1c.50) e o M15 no `if (!ehNomeReservado(*banco))` da sessão de escrita da orquestração (DA-3.1c.51 e .63).
+    - Os executáveis inteiros, `tst_copia_formato` e `tst_copia_catalogo`, rodam com o nome do slot como argumento, para a morte ser a do slot.
+    - O seletor no job nativo ubuntu26.04 segue o molde do catálogo (`ci.yml:601-635`): base do PR ou do push, e roda na dúvida. Os caminhos são os arquivos que os mutantes tocam, os cinco testes que os matam e o próprio script.
+    - Custo: FATO, o passo do mutante do catálogo levou 1 min 33 s com 4 pares no run 46166336001. INFERÊNCIA: com 17 pares e alvos maiores, o passo leva de 12 a 25 min. O nativo ubuntu26.04 fica com 26 a 40 min, e o run, com 30 a 40 min de relógio.
+  - **Em paralelo.** O 6a e o 6b têm arquivos disjuntos (seção 6, Onda E). No mesmo push, custam um run só, de 30 a 40 min.
 
 ---
 
