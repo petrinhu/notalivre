@@ -52,12 +52,18 @@
 #   mid.persistencia.prova.mensagensSemCaminhoNomeOuValor, que caiu (SIGABRT, junitxml sem </testsuite>); mint22.3 mediu 2163
 #   (linha 8155), que já inclui as 3 porque lá o slot passou. Ajuste do slot caído: 1 linha de dados e init/cleanup = 3, que
 #   mint confirma. Linha nova (DA-3.1c.50) em falhaEmCadaPassoDescartaOTemporario: +1. Final: 2160 + 3 + 1 = 2164, e 2163 + 1
-#   = 2164 em mint. Flatpak: o job falhou antes do ctest (sabotagem do piso), então não há funções medidas; estimado por
-#   1652 + (2164 - 1934) = 1882, porque todos os 36 executáveis novos são sem guarda NL_FLATPAK_BUILD. Medir no próximo run.
-# NL-3.1c, medido no run 46209023232 (SHA 46c672b): pulos_testes funcoes=2205 nas quatro distros (fedora45, ubuntu26.04,
-# manjaro, mint22.3), ctest=615. Flatpak: ESTIMADO, o job parou na sabotagem do piso antes do ctest: 1882 + (2205 - 2164) = 1923.
-# NL-3.1c, medido no run 46212548340 (SHA 5a67a58, G do 5b2): pulos_testes funcoes=2215 nas quatro distros, ctest=617.
-# Flatpak: ESTIMADO, +10 como nas distros (1923 + 10 = 1933); o build parou num aviso já consertado, antes do ctest.
+#   = 2164 em mint. A estimativa de 1882 do Flatpak foi superada pelo medido abaixo.
+# NL-3.1c, conta por pedaço (funções por igualdade; as quatro distros e o Flatpak somam o mesmo, exceto o que o Flatpak não roda).
+#   5a: +26 pela conta (semTextoDoServidor 10 linhas + 2; ehDdl 6 + 2; primeirasEmbutidas 1 + 2; fonteDeTempo 1 + 2).
+#       Medido no run 46204351070: 2164 -> 2190 (conta = medido).
+#   5a-c: +13 pela conta (semTextoEmTodoCodigo 1 + 2; marcaDoLeitor 6 + 2; ehDdl +2 linhas).
+#       Medido no run 46209023232 (SHA 46c672b, que também traz o 5b1): 2205, ou seja +15 sobre 2190. Os +2 a mais do
+#       medido não foram separados por commit; vale o medido.
+#   5b1 e 5b2: +10 medidos no run 46212548340 (SHA 5a67a58, G do 5b2): 2205 -> 2215. Não atribuí o +10 por pedaço pelos
+#       commits; vale o medido.
+#   5b3 e 5b3-c: sem efeito nas funções. Os slots novos estão em tests/integracao (job banco), fora do junitxml da unidade.
+#       Medido no run 46252445438 (SHA 7e56a3b, verde nos 20 jobs): 2215, igual a 5a67a58.
+# Flatpak: a estimativa de 1933 foi confirmada pelo medido do run 46252445438 (funcoes=1933 esperadas=1933).
 fedora45 2215
 ubuntu26.04 2215
 manjaro 2215
