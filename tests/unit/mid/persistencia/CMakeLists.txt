@@ -87,8 +87,10 @@ target_link_libraries(tst_adaptadores_copia PRIVATE Qt6::Core Qt6::Test nl_mid_p
 
 foreach(nome IN ITEMS
     semTextoDoServidorTrocaOTexto
+    semTextoDoServidorEmTodoCodigoDoBanco
     ehDdlDoTemporarioAceitaSoOsLiterais
     primeirasEmbutidasRecusaAlemDoSchema
+    marcaDoLeitorSoAceitaDezesseisBytes
     fonteDeTempoDevolve16Bytes)
     nl_registra_teste_qt(NAME mid.persistencia.adaptadores.${nome} COMMAND tst_adaptadores_copia ${nome})
     set_tests_properties(mid.persistencia.adaptadores.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")

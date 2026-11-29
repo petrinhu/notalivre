@@ -6,6 +6,7 @@
 // O nome da cópia só precisa ser único, então aleatorio64 segue no gerador global do Qt.
 
 #include "adaptadores_copia.h"
+#include "fonte_de_tempo.h"
 
 #include <QByteArray>
 #include <QRandomGenerator>
@@ -13,14 +14,15 @@
 #include <sys/random.h>
 
 #include <chrono>
-#include <cstddef>
 
 namespace nl::mid::persistencia {
-namespace {
 
-constexpr std::size_t kBytesDaMarcaDoSistema = 16;
-
-} // namespace
+// Esboço R (NL-3.1c, passo 5a-c, DA-3.1c.57): ainda não lê nenhum byte; a regra de 16 bytes entra no G'.
+QByteArray marcaDoLeitor(LeitorDeBytes leitor)
+{
+    static_cast<void>(leitor);
+    return QByteArray();
+}
 
 std::chrono::system_clock::time_point FonteDeTempoDoSistema::agora()
 {
@@ -32,16 +34,9 @@ std::uint64_t FonteDeTempoDoSistema::aleatorio64()
     return QRandomGenerator::global()->generate64();
 }
 
-// Sem bytes suficientes (interrupção ou erro do kernel), devolve vazio: a orquestração recusa com copia.marca_invalida
-// (DA-3.1c.48), e não há marca com tamanho diferente do contrato.
 QByteArray FonteDeTempoDoSistema::aleatorio16()
 {
-    QByteArray bytes(static_cast<qsizetype>(kBytesDaMarcaDoSistema), Qt::Uninitialized);
-    const ssize_t lidos = ::getrandom(bytes.data(), kBytesDaMarcaDoSistema, 0);
-    if (lidos != static_cast<ssize_t>(kBytesDaMarcaDoSistema)) {
-        return QByteArray();
-    }
-    return bytes;
+    return marcaDoLeitor(&::getrandom);
 }
 
 } // namespace nl::mid::persistencia
