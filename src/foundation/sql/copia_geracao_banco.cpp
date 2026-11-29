@@ -168,21 +168,22 @@ std::expected<TipoColunaCopia, Erro> tipoDaChave(const EntradaCatalogo& entrada,
             return coluna.tipo;
         }
     }
-    return std::unexpected(formatoInvalido());
+    return std::unexpected(leituraForaDaForma());
 }
 
-// Vínculos da chave da última linha, na ordem da chavePrimaria. Nulo e quantidade errada recusam: a chave é NOT NULL.
+// Vínculos da chave da última linha, na ordem da chavePrimaria. A chave vem de uma linha que o banco devolveu, então toda
+// recusa aqui é resposta fora da forma (sql.leitura): nome fora das colunas, quantidade errada, nulo e valor fora do tipo.
 std::expected<std::vector<Parametro>, Erro> parametrosDaChave(const EntradaCatalogo& entrada, const Linha& aposChave)
 {
     if (static_cast<std::size_t>(aposChave.size()) != entrada.chavePrimaria.size()) {
-        return std::unexpected(formatoInvalido());
+        return std::unexpected(leituraForaDaForma());
     }
     std::vector<Parametro> parametros;
     parametros.reserve(entrada.chavePrimaria.size());
     for (std::size_t k = 0; k < entrada.chavePrimaria.size(); ++k) {
         const Valor& valor = aposChave.at(static_cast<qsizetype>(k));
         if (std::holds_alternative<Nulo>(valor)) {
-            return std::unexpected(formatoInvalido());
+            return std::unexpected(leituraForaDaForma());
         }
         const auto tipo = tipoDaChave(entrada, entrada.chavePrimaria[k]);
         if (!tipo) {
@@ -190,7 +191,7 @@ std::expected<std::vector<Parametro>, Erro> parametrosDaChave(const EntradaCatal
         }
         auto parametro = detalhe::parametroDoValor(valor, *tipo);
         if (!parametro) {
-            return std::unexpected(parametro.error());
+            return std::unexpected(leituraForaDaForma());
         }
         parametros.push_back(std::move(*parametro));
     }
