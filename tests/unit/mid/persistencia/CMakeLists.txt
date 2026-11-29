@@ -91,7 +91,9 @@ foreach(nome IN ITEMS
     ehDdlDoTemporarioAceitaSoOsLiterais
     primeirasEmbutidasRecusaAlemDoSchema
     marcaDoLeitorSoAceitaDezesseisBytes
-    fonteDeTempoDevolve16Bytes)
+    fonteDeTempoDevolve16Bytes
+    valoresDaChaveTiradosDaLinha
+    familiaPelaVersao)
     nl_registra_teste_qt(NAME mid.persistencia.adaptadores.${nome} COMMAND tst_adaptadores_copia ${nome})
     set_tests_properties(mid.persistencia.adaptadores.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()

@@ -38,6 +38,25 @@ public:
     QByteArray aleatorio16() override;
 };
 
+/// Valores da chave primária tirados da última linha da página, na ordem de chavePrimaria (DA-3.1c.60). Linha mais curta
+/// que uma posição, ou nome de chave fora das colunas, recusa com sql.leitura.
+[[nodiscard]] std::expected<nl::foundation::sql::Linha, nl::base::Erro> valoresDaChave(
+    const nl::foundation::sql::EntradaCatalogo& entrada, const nl::foundation::sql::Linha& linha);
+
+/// Família do servidor pelo texto de VERSION(): "MariaDB" quando o texto traz MariaDB, "MySQL" no resto (DA-3.1c.60).
+[[nodiscard]] QByteArray familiaPelaVersao(const QByteArray& versao);
+
+/// Arquivos da cópia sobre a pasta privada (DA-3.1c.54). Dono da pasta: a pasta fica aberta enquanto o adaptador viver.
+class ArquivosEmDisco final : public ArquivosDaCopia {
+public:
+    explicit ArquivosEmDisco(PastaCopias pasta);
+    Resultado<std::unique_ptr<SaidaCopia>> abrirArquivoNovo(const NomeDaCopia& nome) override;
+    Resultado<std::unique_ptr<LeituraCopia>> abrirArquivoParaLeitura(const NomeDaCopia& nome) override;
+
+private:
+    PastaCopias pasta_;
+};
+
 } // namespace nl::mid::persistencia
 
 #endif // NL_MID_PERSISTENCIA_ADAPTADORES_COPIA_H

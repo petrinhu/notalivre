@@ -80,6 +80,10 @@ private slots:
     void marcaDoLeitorSoAceitaDezesseisBytes();
     void marcaDoLeitorSoAceitaDezesseisBytes_data();
     void fonteDeTempoDevolve16Bytes();
+    void valoresDaChaveTiradosDaLinha();
+    void valoresDaChaveTiradosDaLinha_data();
+    void familiaPelaVersao();
+    void familiaPelaVersao_data();
 };
 
 void TstAdaptadoresCopia::semTextoDoServidorTrocaOTexto_data()
@@ -332,6 +336,90 @@ void TstAdaptadoresCopia::fonteDeTempoDevolve16Bytes()
     const auto lido = fonte.agora();
     const auto diferenca = agora > lido ? agora - lido : lido - agora;
     QVERIFY2(diferenca < std::chrono::seconds(5), "o relógio é o do sistema");
+}
+
+// Chave da última linha da página (DA-3.1c.60): a chave sai pelas posições dela nas colunas, na ordem da chavePrimaria.
+namespace {
+
+constexpr sql::ColunaCatalogo kColunasDaChave[] = {
+    {"a", sql::TipoColunaCopia::Inteiro},
+    {"b", sql::TipoColunaCopia::Texto},
+    {"c", sql::TipoColunaCopia::Inteiro},
+};
+constexpr QByteArrayView kChaveA[] = {"a"};
+constexpr QByteArrayView kChaveCA[] = {"c", "a"};
+constexpr QByteArrayView kChaveC[] = {"c"};
+
+sql::EntradaCatalogo entradaComChave(std::span<const QByteArrayView> chave)
+{
+    return sql::EntradaCatalogo{
+        "tabela_da_chave",
+        kColunasDaChave,
+        chave,
+        sql::Consulta::de("SELECT a, b, c FROM tabela_da_chave ORDER BY a LIMIT 3"),
+        sql::Consulta::de("SELECT a, b, c FROM tabela_da_chave WHERE a > ? ORDER BY a LIMIT 3"),
+        sql::Consulta::de("INSERT INTO tabela_da_chave (a, b, c) VALUES (?, ?, ?)"),
+    };
+}
+
+} // namespace
+
+void TstAdaptadoresCopia::valoresDaChaveTiradosDaLinha_data()
+{
+    QTest::addColumn<int>("caso");
+    QTest::newRow("chave simples na primeira coluna") << 0;
+    QTest::newRow("chave composta fora de ordem") << 1;
+    QTest::newRow("linha curta recusada") << 2;
+}
+
+void TstAdaptadoresCopia::valoresDaChaveTiradosDaLinha()
+{
+    QFETCH(int, caso);
+    const std::span<const QByteArrayView> chave = caso == 0   ? std::span<const QByteArrayView>(kChaveA)
+                                                  : caso == 1 ? std::span<const QByteArrayView>(kChaveCA)
+                                                              : std::span<const QByteArrayView>(kChaveC);
+    const sql::EntradaCatalogo entrada = entradaComChave(chave);
+    sql::Linha linha;
+    linha.append(qint64(7));
+    linha.append(QByteArray("y"));
+    if (caso != 2) {
+        linha.append(qint64(3));
+    }
+    const auto valores = mid::valoresDaChave(entrada, linha);
+
+    if (caso == 2) {
+        QVERIFY2(!valores.has_value(), "linha mais curta que a posição da chave devia recusar");
+        QCOMPARE(QByteArray::fromStdString(valores.error().codigo()), QByteArray("sql.leitura"));
+        return;
+    }
+    QVERIFY2(valores.has_value(), "a chave devia sair da linha");
+    if (caso == 0) {
+        QCOMPARE(valores->size(), qsizetype(1));
+        const auto* primeiro = std::get_if<qint64>(&(*valores)[0]);
+        QVERIFY2(primeiro != nullptr && *primeiro == 7, "a chave simples devia ser a coluna a, valor 7");
+    } else {
+        QCOMPARE(valores->size(), qsizetype(2));
+        const auto* primeiro = std::get_if<qint64>(&(*valores)[0]);
+        const auto* segundo = std::get_if<qint64>(&(*valores)[1]);
+        QVERIFY2(primeiro != nullptr && *primeiro == 3, "a chave composta devia começar pela coluna c, valor 3");
+        QVERIFY2(segundo != nullptr && *segundo == 7, "a chave composta devia seguir com a coluna a, valor 7");
+    }
+}
+
+void TstAdaptadoresCopia::familiaPelaVersao_data()
+{
+    QTest::addColumn<QByteArray>("versao");
+    QTest::addColumn<QByteArray>("esperada");
+    QTest::newRow("mariadb com sufixo") << QByteArray("10.11.6-MariaDB-0ubuntu0.24.04.1") << QByteArray("MariaDB");
+    QTest::newRow("mysql") << QByteArray("8.4.3") << QByteArray("MySQL");
+    QTest::newRow("mariadb no meio do texto") << QByteArray("9.9.9 build MariaDB rc") << QByteArray("MariaDB");
+}
+
+void TstAdaptadoresCopia::familiaPelaVersao()
+{
+    QFETCH(QByteArray, versao);
+    QFETCH(QByteArray, esperada);
+    QCOMPARE(mid::familiaPelaVersao(versao), esperada);
 }
 
 QTEST_APPLESS_MAIN(TstAdaptadoresCopia)
