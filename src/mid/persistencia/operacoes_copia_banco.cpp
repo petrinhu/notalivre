@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Adaptadores reais da cópia sobre o banco (NL-3.1c, passo 5b2, DA-3.1c.58 e .60). R: todos os corpos são esboço que devolve
-// copia.nao_implementado (ou valor vazio, nas funções que não devolvem erro), por asserção nos slots.
+// Adaptadores reais da cópia sobre o banco (NL-3.1c, passo 5b2, DA-3.1c.58 e .60). A geração tem os adaptadores de verdade. A
+// restauração (o banco reservado e a trava nl_restauro) fica em esboço que devolve copia.nao_implementado até o passo 5b3.
+// Os nomes das classes concretas são diferentes dos das interfaces de copia_seguranca.h (desvio declarado no relatório).
 
 #include "nl/mid/persistencia/operacoes_copia_banco.h"
 
@@ -13,8 +14,10 @@
 
 #include <QByteArray>
 
+#include <cstddef>
 #include <expected>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -29,60 +32,131 @@ using nl::foundation::sql::Linhas;
 
 Erro naoImplementado()
 {
-    return Erro{"copia.nao_implementado", std::nullopt, "passo 5b2 em esboço"};
+    return Erro{"copia.nao_implementado", std::nullopt, "passo 5b3 em esboço"};
 }
 
-// Conexão do app com o banco real. Esboço no R: a identidade, o isolamento e as travas devolvem copia.nao_implementado.
+Erro conexaoSemBanco()
+{
+    return Erro{"copia.conexao_sem_banco", std::nullopt, "a conexão do app não está num banco"};
+}
+
+// Conexão do app com o banco real. A identidade, o isolamento e a trava da base são da Foundation; o banco da conexão e a
+// trava nl_restauro são do passo 5b3.
 class ConexaoSqlDoApp final : public ConexaoDoBancoReal {
 public:
     explicit ConexaoSqlDoApp(Executor& executor) : executor_(executor) {}
 
     Resultado<QByteArray> bancoDaConexaoReal() override { return std::unexpected(naoImplementado()); }
-    Resultado<IdentidadeDoServidor> identidadeDoServidor() override { return std::unexpected(naoImplementado()); }
-    Resultado<QByteArray> lerIsolamento() override { return std::unexpected(naoImplementado()); }
+
+    Resultado<IdentidadeDoServidor> identidadeDoServidor() override
+    {
+        auto versao = nl::foundation::sql::versaoDoServidor(executor_);
+        if (!versao) {
+            return std::unexpected(semTextoDoServidor(versao.error()));
+        }
+        return IdentidadeDoServidor{familiaPelaVersao(*versao), *versao};
+    }
+
+    Resultado<QByteArray> lerIsolamento() override
+    {
+        auto valor = nl::foundation::sql::lerIsolamento(executor_);
+        if (!valor) {
+            return std::unexpected(semTextoDoServidor(valor.error()));
+        }
+        return *valor;
+    }
+
     Resultado<void> travar(Trava trava) override
     {
-        static_cast<void>(trava);
-        return std::unexpected(naoImplementado());
+        if (trava != Trava::BaseDoMigrador) {
+            return std::unexpected(naoImplementado());
+        }
+        auto tomada = nl::foundation::sql::tomarTravaDaBase(executor_);
+        if (!tomada) {
+            return std::unexpected(semTextoDoServidor(tomada.error()));
+        }
+        return {};
     }
+
     Resultado<void> destravar(Trava trava) override
     {
-        static_cast<void>(trava);
-        return std::unexpected(naoImplementado());
+        if (trava != Trava::BaseDoMigrador) {
+            return std::unexpected(naoImplementado());
+        }
+        auto soltada = nl::foundation::sql::soltarTravaDaBase(executor_);
+        if (!soltada) {
+            return std::unexpected(semTextoDoServidor(soltada.error()));
+        }
+        return {};
     }
 
 private:
     Executor& executor_;
 };
 
-// Leitura do banco real para a geração. Esboço no R.
+// Leitura do banco real para a geração. Toda chamada passa por semTextoDoServidor, inclusive a da transação.
 class LeituraSqlDaOrigem final : public LeituraDaOrigem {
 public:
     explicit LeituraSqlDaOrigem(Executor& executor) : executor_(executor) {}
 
     Resultado<void> leituraConsistente(const std::function<Resultado<void>()>& corpo) override
     {
-        static_cast<void>(corpo);
-        return std::unexpected(naoImplementado());
+        auto transacional = executor_.transacao([&corpo](Executor&) -> Resultado<void> { return corpo(); });
+        if (!transacional) {
+            return std::unexpected(semTextoDoServidor(transacional.error()));
+        }
+        return {};
     }
+
     Resultado<nl::foundation::sql::BancoDescrito> descreverOrigem() override
     {
-        return std::unexpected(naoImplementado());
+        auto nome = nl::foundation::sql::bancoDaSessao(executor_);
+        if (!nome) {
+            return std::unexpected(semTextoDoServidor(nome.error()));
+        }
+        if (!nome->has_value()) {
+            return std::unexpected(conexaoSemBanco());
+        }
+        auto banco = nl::foundation::sql::descreverBanco(executor_, **nome);
+        if (!banco) {
+            return std::unexpected(semTextoDoServidor(banco.error()));
+        }
+        return *banco;
     }
+
     Resultado<std::vector<nl::foundation::sql::LinhaMigracaoBanco>> lerMigracoesOrigem() override
     {
-        return std::unexpected(naoImplementado());
+        auto linhas = nl::foundation::sql::lerMigracoes(executor_);
+        if (!linhas) {
+            return std::unexpected(semTextoDoServidor(linhas.error()));
+        }
+        return *linhas;
     }
+
     Resultado<qint64> contarLinhas(const EntradaDeCopia& entrada) override
     {
-        static_cast<void>(entrada);
-        return std::unexpected(naoImplementado());
+        auto quantidade = nl::foundation::sql::contarLinhas(executor_, entrada.contagem);
+        if (!quantidade) {
+            return std::unexpected(semTextoDoServidor(quantidade.error()));
+        }
+        return *quantidade;
     }
+
     Resultado<Linhas> lerPaginaOrigem(const EntradaDeCopia& entrada, const std::optional<Linha>& aposChave) override
     {
-        static_cast<void>(entrada);
-        static_cast<void>(aposChave);
-        return std::unexpected(naoImplementado());
+        std::optional<Linha> chave;
+        if (aposChave) {
+            auto valores = valoresDaChave(entrada.catalogo, *aposChave);
+            if (!valores) {
+                return std::unexpected(semTextoDoServidor(valores.error()));
+            }
+            chave = std::move(*valores);
+        }
+        auto pagina = nl::foundation::sql::lerPagina(executor_, entrada.catalogo, chave);
+        if (!pagina) {
+            return std::unexpected(semTextoDoServidor(pagina.error()));
+        }
+        return *pagina;
     }
 
 private:
@@ -115,17 +189,31 @@ OperacoesDaGeracao OperacoesReaisDaCopia::geracao()
     return OperacoesDaGeracao{adaptadores_->tempo, adaptadores_->conexao, adaptadores_->origem, adaptadores_->arquivos};
 }
 
+// Os valores da chave saem pelas posições de chavePrimaria nas colunas, na ordem dela. Linha que não chega a uma posição,
+// ou nome de chave fora das colunas, é resposta fora da forma: sql.leitura, com a mensagem fixa da Foundation.
 std::expected<Linha, Erro> valoresDaChave(const nl::foundation::sql::EntradaCatalogo& entrada, const Linha& linha)
 {
-    static_cast<void>(entrada);
-    static_cast<void>(linha);
-    return std::unexpected(naoImplementado());
+    Linha valores;
+    for (const QByteArrayView nome : entrada.chavePrimaria) {
+        std::optional<std::size_t> posicao;
+        for (std::size_t i = 0; i < entrada.colunas.size(); ++i) {
+            if (entrada.colunas[i].nome == nome) {
+                posicao = i;
+                break;
+            }
+        }
+        if (!posicao || static_cast<qsizetype>(*posicao) >= linha.size()) {
+            return std::unexpected(Erro{"sql.leitura", std::nullopt, "a resposta do banco veio fora da forma esperada"});
+        }
+        valores.append(linha.at(static_cast<qsizetype>(*posicao)));
+    }
+    return valores;
 }
 
+// O texto de VERSION() traz MariaDB ou não. Sem o nome da família no texto, o servidor é MySQL.
 QByteArray familiaPelaVersao(const QByteArray& versao)
 {
-    static_cast<void>(versao);
-    return QByteArray();
+    return versao.contains("MariaDB") ? QByteArray("MariaDB") : QByteArray("MySQL");
 }
 
 } // namespace nl::mid::persistencia

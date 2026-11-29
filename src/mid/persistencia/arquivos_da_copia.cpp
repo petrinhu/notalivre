@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Adaptador de ArquivosDaCopia sobre a pasta privada (NL-3.1c, passo 5b2, DA-3.1c.54). R: os métodos são esboço que devolve
-// copia.nao_implementado; os invólucros de SaidaCopia e LeituraCopia já existem para o G.
+// Adaptador de ArquivosDaCopia sobre a pasta privada (NL-3.1c, passo 5b2, DA-3.1c.54). Todo erro que sai daqui passa por
+// semTextoDoServidor, e o nome da cópia é o único dado que entra nas chamadas.
 
 #include "adaptadores_copia.h"
 
@@ -11,18 +11,10 @@
 
 #include <expected>
 #include <memory>
-#include <optional>
 #include <utility>
 
 namespace nl::mid::persistencia {
 namespace {
-
-using nl::base::Erro;
-
-Erro naoImplementado()
-{
-    return Erro{"copia.nao_implementado", std::nullopt, "passo 5b2 em esboço"};
-}
 
 // Saída de cópia nova: o dispositivo é o do ArquivoCopiaNovo, e publicar dá o nome final.
 class SaidaEmDisco final : public SaidaCopia {
@@ -61,14 +53,20 @@ ArquivosEmDisco::ArquivosEmDisco(PastaCopias pasta) : pasta_(std::move(pasta)) {
 
 Resultado<std::unique_ptr<SaidaCopia>> ArquivosEmDisco::abrirArquivoNovo(const NomeDaCopia& nome)
 {
-    static_cast<void>(nome);
-    return std::unexpected(naoImplementado());
+    auto arquivo = ArquivoCopiaNovo::abrir(pasta_, nome);
+    if (!arquivo) {
+        return std::unexpected(semTextoDoServidor(arquivo.error()));
+    }
+    return std::unique_ptr<SaidaCopia>(std::make_unique<SaidaEmDisco>(std::move(*arquivo)));
 }
 
 Resultado<std::unique_ptr<LeituraCopia>> ArquivosEmDisco::abrirArquivoParaLeitura(const NomeDaCopia& nome)
 {
-    static_cast<void>(nome);
-    return std::unexpected(naoImplementado());
+    auto arquivo = abrirCopiaParaLeitura(pasta_, nome);
+    if (!arquivo) {
+        return std::unexpected(semTextoDoServidor(arquivo.error()));
+    }
+    return std::unique_ptr<LeituraCopia>(std::make_unique<LeituraEmDisco>(std::move(*arquivo)));
 }
 
 } // namespace nl::mid::persistencia
