@@ -90,7 +90,9 @@ private:
     std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas_;
 };
 
-/// Sessão de escrita presa ao reservado. Nenhuma escrita entra antes do nome conferido pela orquestração.
+/// Sessão de escrita presa ao reservado. A abertura confere o DATABASE() e recusa fora do reservado, antes de devolver a
+/// sessão (DA-3.1c.63, B1). O criarMarca roda o DDL da tabela-marca direto nesta sessão, fora do portão do executarDdl: é
+/// literal fixo e não é DROP (DA-3.1c.63, B2).
 class SessaoSqlDeEscrita final : public SessaoDeEscrita {
 public:
     SessaoSqlDeEscrita(nl::foundation::sql::Executor&& executor,

@@ -283,9 +283,9 @@ struct Cenario {
 void montarCenario(const Arranjo& a, const char* slot, Cenario& cenario,
                    std::span<const sql::MigracaoEmbutida> migracoes = kMigracoesDeTeste)
 {
-    QVERIFY2(cenario.pastaTemp.isValid(), "a pasta temporária do slot em /var/tmp não foi criada");
     cenario.copias = cenario.pastaTemp.path() + QStringLiteral("/notalivre/copias");
     auto setup = abrir(a, a.dados->base.toUtf8(), slot);
+    QVERIFY2(cenario.pastaTemp.isValid(), "a pasta temporária do slot em /var/tmp não foi criada");
     QVERIFY2(setup.has_value(), "a conexão de preparo do slot devia abrir");
     QVERIFY2(prepararBanco(*setup), "o banco de teste devia ser criado");
     cenario.real = abrirSemLinha(a, kBancoDeTeste);
@@ -294,21 +294,23 @@ void montarCenario(const Arranjo& a, const char* slot, Cenario& cenario,
     QVERIFY2(migrado.has_value(), situacao(migrado).constData());
 }
 
-// Operações reais sobre a conexão dada, a pasta do slot e as migrações do arranjo. Nulo quando a pasta não abre.
-std::unique_ptr<mid::OperacoesReaisDaCopia> opsSobre(const Arranjo& a, sql::Executor& conexao, const QString& copias,
-                                                     std::span<const sql::MigracaoEmbutida> migracoes)
+// Operações reais sobre a conexão dada, a pasta do slot, a função de abrir conexão e as migrações. Erro da pasta sai com o
+// código dela, para a mensagem da asserção dizer a causa.
+mid::Resultado<std::unique_ptr<mid::OperacoesReaisDaCopia>> opsSobre(sql::Executor& conexao, const QString& copias,
+                                                                      mid::AbrirConexaoPeloNome abrir,
+                                                                      std::span<const sql::MigracaoEmbutida> migracoes)
 {
     auto pasta = mid::abrirPastaCopias(copias);
     if (!pasta) {
-        return nullptr;
+        return std::unexpected(pasta.error());
     }
-    return std::make_unique<mid::OperacoesReaisDaCopia>(conexao, std::move(*pasta), abridorDo(a), migracoes);
+    return std::make_unique<mid::OperacoesReaisDaCopia>(conexao, std::move(*pasta), std::move(abrir), migracoes);
 }
 
-std::unique_ptr<mid::OperacoesReaisDaCopia> opsDe(const Arranjo& a, Cenario& cenario,
-                                                  std::span<const sql::MigracaoEmbutida> migracoes = kMigracoesDeTeste)
+mid::Resultado<std::unique_ptr<mid::OperacoesReaisDaCopia>> opsDe(const Arranjo& a, Cenario& cenario,
+                                                                   std::span<const sql::MigracaoEmbutida> migracoes = kMigracoesDeTeste)
 {
-    return opsSobre(a, *cenario.real, cenario.copias, migracoes);
+    return opsSobre(*cenario.real, cenario.copias, abridorDo(a), migracoes);
 }
 
 // Catálogo de teste: a nl_migracao do produto, as tabelas do arranjo e as migrações de teste, com checksums de catalogoDe.
@@ -508,6 +510,25 @@ mid::CatalogoDeCopia comInsercaoTrocada(const mid::CatalogoDeCopia& original, QB
     return catalogo;
 }
 
+// Fábrica que mente (DA-3.1c.63, B1 e B4). Outro banco: abre o banco de teste no lugar do pedido. Sem banco: abre o banco de
+// teste, o apaga pela própria conexão e devolve a conexão com DATABASE() nulo.
+enum class Mentira : unsigned char { OutroBanco, SemBanco };
+
+mid::AbrirConexaoPeloNome fabricaQueMente(const Arranjo& a, Mentira mentira)
+{
+    return [a, mentira](QByteArrayView) -> std::expected<sql::Executor, nl::base::Erro> {
+        auto conexao = sql::Executor::conectar(dadosDe(a, kBancoDeTeste));
+        if (!conexao || mentira == Mentira::OutroBanco) {
+            return conexao;
+        }
+        auto apagado = conexao->executarDdl(sql::Ddl::de("DROP DATABASE notalivre_teste_copia"));
+        if (!apagado) {
+            return std::unexpected(apagado.error());
+        }
+        return conexao;
+    };
+}
+
 class TesteCopiaBanco : public QObject
 {
     Q_OBJECT
@@ -531,6 +552,7 @@ private slots:
     void provaEsperaATravaDoTemporario();
     void copiaDeSchemaMaisNovoRecusadaSemEscrita();
     void copiaGrandeMedida();
+    void sessaoDoTemporarioConfereOBancoAoAbrir();
 };
 
 void TesteCopiaBanco::initTestCase()
@@ -563,7 +585,7 @@ void TesteCopiaBanco::tabelaForaDoCatalogoNaoGeraArquivo()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "tabelaForaDoCatalogoNaoGeraArquivo", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     sql::Linhas linhas;
     for (qint64 id = 1; id <= 5; ++id) {
@@ -573,10 +595,10 @@ void TesteCopiaBanco::tabelaForaDoCatalogoNaoGeraArquivo()
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
 
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
 
-    const auto primeira = gerar(*ops, catalogo);
+    const auto primeira = gerar(**ops, catalogo);
     QVERIFY2(primeira.has_value(), situacao(primeira).constData());
     QCOMPARE(entradasEm(cenario.copias), 1);
 
@@ -584,7 +606,7 @@ void TesteCopiaBanco::tabelaForaDoCatalogoNaoGeraArquivo()
                                                     "ENGINE=InnoDB"))
                  .has_value(),
              "a tabela de fora devia ser criada no banco real");
-    const auto segunda = gerar(*ops, catalogo);
+    const auto segunda = gerar(**ops, catalogo);
     QVERIFY2(!segunda.has_value(), "tabela fora do catálogo devia recusar a geração");
     QCOMPARE(QByteArray::fromStdString(segunda.error().codigo()), QByteArray("copia.tabela_fora_do_catalogo"));
     QCOMPARE(entradasEm(cenario.copias), 1);
@@ -598,26 +620,26 @@ void TesteCopiaBanco::copiaEsperaATravaDaBase()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "copiaEsperaATravaDaBase", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
 
-    const auto primeira = gerar(*ops, catalogo);
+    const auto primeira = gerar(**ops, catalogo);
     QVERIFY2(primeira.has_value(), situacao(primeira).constData());
     QCOMPARE(entradasEm(cenario.copias), 1);
 
     auto outra = abrirSemLinha(a, kBancoDeTeste);
     QVERIFY2(outra.has_value(), "a outra sessão devia abrir no banco de teste");
     QVERIFY2(sql::tomarTravaDaBase(*outra).has_value(), "a outra sessão devia tomar a trava da base");
-    const auto ocupada = gerar(*ops, catalogo);
+    const auto ocupada = gerar(**ops, catalogo);
     QVERIFY2(!ocupada.has_value(), "com a trava da base tomada, a geração devia recusar");
     QCOMPARE(QByteArray::fromStdString(ocupada.error().codigo()), QByteArray("migracao.trava_ocupada"));
     QCOMPARE(entradasEm(cenario.copias), 1);
 
     QVERIFY2(sql::soltarTravaDaBase(*outra).has_value(), "a outra sessão devia soltar a trava da base");
-    const auto depois = gerar(*ops, catalogo);
+    const auto depois = gerar(**ops, catalogo);
     QVERIFY2(depois.has_value(), situacao(depois).constData());
     QCOMPARE(entradasEm(cenario.copias), 2);
 }
@@ -630,7 +652,7 @@ void TesteCopiaBanco::copiaSemTextoClaroDaFixture()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "copiaSemTextoClaroDaFixture", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     const QByteArray chave(32, '\x11');
     const QByteArray nonce(12, '\x22');
@@ -648,10 +670,10 @@ void TesteCopiaBanco::copiaSemTextoClaroDaFixture()
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, cifradas).has_value(), "as linhas cifradas deviam entrar");
 
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
 
-    const auto cifrada = gerar(*ops, catalogo);
+    const auto cifrada = gerar(**ops, catalogo);
     QVERIFY2(cifrada.has_value(), situacao(cifrada).constData());
     const QString caminhoCifrado = caminhoDaCopia(cenario.copias, *cifrada);
     const QByteArray bytesCifrados = lerArquivo(caminhoCifrado);
@@ -664,7 +686,7 @@ void TesteCopiaBanco::copiaSemTextoClaroDaFixture()
                                 sql::Linhas{linhaDe(1, sql::Valor(cpf + " " + nome), sql::Valor(sql::Nulo{}))})
                  .has_value(),
              "a linha de controle devia entrar");
-    const auto controle = gerar(*ops, catalogo);
+    const auto controle = gerar(**ops, catalogo);
     QVERIFY2(controle.has_value(), situacao(controle).constData());
     const QByteArray bytesDeControle = lerArquivo(caminhoDaCopia(cenario.copias, *controle));
     QVERIFY2(bytesDeControle.contains(cpf), "a varredura devia achar o texto claro no controle, ou não enxerga nada");
@@ -678,7 +700,7 @@ void TesteCopiaBanco::copiaERestauracaoIgualLinhaALinha()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "copiaERestauracaoIgualLinhaALinha", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     sql::Linhas linhas;
     for (qint64 id = 1; id <= 5; ++id) {
@@ -687,17 +709,17 @@ void TesteCopiaBanco::copiaERestauracaoIgualLinhaALinha()
     }
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
 
-    mid::OperacoesDaRestauracao restauracao = ops->restauracao();
+    mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
     mid::Resultado<void> conferida;
     std::optional<QByteArray> doReservado;
     const auto restaurada = mid::comBancoDeTrabalho(
         restauracao, catalogo, *copia, [&](mid::BancoDeTrabalho& banco) -> mid::Resultado<void> {
-            mid::OperacoesDaConferencia conferencia = ops->conferencia();
+            mid::OperacoesDaConferencia conferencia = (**ops).conferencia();
             conferida = mid::conferir(banco, conferencia, catalogo, *copia);
             if (!conferida) {
                 return conferida;
@@ -731,7 +753,7 @@ void TesteCopiaBanco::restauradoDecifraComAChaveDeSempre()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "restauradoDecifraComAChaveDeSempre", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     const QByteArray chave(32, '\x11');
     const QByteArray nonce(12, '\x22');
@@ -745,22 +767,22 @@ void TesteCopiaBanco::restauradoDecifraComAChaveDeSempre()
              "a linha cifrada devia entrar");
 
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
 
-    mid::OperacoesDaRestauracao restauracao = ops->restauracao();
+    mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
     std::optional<QByteArray> claroRestaurado;
     const auto restaurada = mid::comBancoDeTrabalho(
         restauracao, catalogo, *copia, [&](mid::BancoDeTrabalho&) -> mid::Resultado<void> {
             auto oraculo = abrirSemLinha(a, QByteArrayView("notalivre_restauro"));
             if (!oraculo) {
-                return std::unexpected(nl::base::Erro{"copia.nao_implementado", std::nullopt, "oráculo sem conexão"});
+                return std::unexpected(nl::base::Erro{"teste.oraculo_sem_conexao", std::nullopt, "o oráculo não abriu conexão no reservado"});
             }
             auto linhas = todasAsLinhas(*oraculo, kEntradaTipos);
             if (!linhas || linhas->isEmpty()) {
-                return std::unexpected(nl::base::Erro{"copia.nao_implementado", std::nullopt, "sem linhas no reservado"});
+                return std::unexpected(nl::base::Erro{"teste.oraculo_sem_linhas", std::nullopt, "o oráculo não leu linhas do reservado"});
             }
             const QByteArray bytes = std::get<QByteArray>(linhas->first().at(3));
             QByteArray claro(bytes.size(), '\0');
@@ -786,7 +808,7 @@ void TesteCopiaBanco::bancoRealIntactoDepoisDaProva()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "bancoRealIntactoDepoisDaProva", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     sql::Linhas linhas;
     for (qint64 id = 1; id <= 5; ++id) {
@@ -795,21 +817,21 @@ void TesteCopiaBanco::bancoRealIntactoDepoisDaProva()
     }
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
 
     const auto antes = resumoDo(*cenario.real, kBancoDeTeste);
     QVERIFY2(antes.has_value(), "o resumo do real antes da prova devia sair");
-    const auto prova = provar(*ops, catalogo, *copia);
+    const auto prova = provar(**ops, catalogo, *copia);
     QCOMPARE(situacao(prova), QByteArray("ok"));
     const auto depois = resumoDo(*cenario.real, kBancoDeTeste);
     QVERIFY2(depois.has_value(), "o resumo do real depois da prova devia sair");
     QCOMPARE(*depois, *antes);
     QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o reservado devia sumir depois da prova");
 
-    mid::OperacoesDaRestauracao restauracao = ops->restauracao();
+    mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
     const auto dropAlheio = restauracao.ddl.executarDdl(sql::Ddl::de("DROP DATABASE notalivre_teste_copia_inexistente"));
     QCOMPARE(situacao(dropAlheio), QByteArray("copia.ddl_fora_do_temporario"));
     const auto depoisDoDrop = resumoDo(*cenario.real, kBancoDeTeste);
@@ -824,7 +846,7 @@ void TesteCopiaBanco::estruturaDivergenteRecusada()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "estruturaDivergenteRecusada", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     sql::Linhas linhas;
     for (qint64 id = 1; id <= 2; ++id) {
@@ -833,21 +855,21 @@ void TesteCopiaBanco::estruturaDivergenteRecusada()
     }
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
 
-    const auto limpa = gerar(*ops, catalogo);
+    const auto limpa = gerar(**ops, catalogo);
     QVERIFY2(limpa.has_value(), situacao(limpa).constData());
-    const auto controle = provar(*ops, catalogo, *limpa);
+    const auto controle = provar(**ops, catalogo, *limpa);
     QVERIFY2(controle.has_value(), situacao(controle).constData());
 
     QVERIFY2(cenario.real->executarDdl(sql::Ddl::de("CREATE INDEX nl_teste_copia_tipos_extra ON nl_teste_copia_tipos "
                                                     "(valor_int)"))
                  .has_value(),
              "o índice a mais devia entrar no banco real");
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
-    QCOMPARE(situacao(provar(*ops, catalogo, *copia)), QByteArray("copia.estrutura_divergente"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("copia.estrutura_divergente"));
     QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o temporário devia sumir depois da recusa");
 }
 
@@ -859,7 +881,7 @@ void TesteCopiaBanco::restauracaoDivergenteReprova()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "restauracaoDivergenteReprova", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     sql::Linhas linhas;
     for (qint64 id = 1; id <= 3; ++id) {
@@ -868,14 +890,14 @@ void TesteCopiaBanco::restauracaoDivergenteReprova()
     }
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
-    QCOMPARE(situacao(provar(*ops, catalogo, *copia)), QByteArray("ok"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("ok"));
 
     const mid::CatalogoDeCopia defeituoso = comInsercaoTrocada(catalogo, "nl_teste_copia_tipos", kEntradaTiposTrocada);
-    QCOMPARE(situacao(provar(*ops, defeituoso, *copia)), QByteArray("copia.restauracao_divergente"));
+    QCOMPARE(situacao(provar(**ops, defeituoso, *copia)), QByteArray("copia.restauracao_divergente"));
     QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o temporário devia sumir depois da recusa");
 }
 
@@ -886,14 +908,14 @@ void TesteCopiaBanco::restoAlheioNaoEApagado()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "restoAlheioNaoEApagado", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
-    QCOMPARE(situacao(provar(*ops, catalogo, *copia)), QByteArray("ok"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("ok"));
     QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o controle devia deixar o reservado sem banco");
 
     static const sql::Ddl criar = sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
@@ -904,7 +926,7 @@ void TesteCopiaBanco::restoAlheioNaoEApagado()
     QVERIFY2(conn->executarDdl(sql::Ddl::de("CREATE TABLE alheia_sem_marca (x INT NOT NULL PRIMARY KEY) ENGINE=InnoDB"))
                  .has_value(),
              "a tabela alheia devia entrar");
-    QCOMPARE(situacao(provar(*ops, catalogo, *copia)), QByteArray("copia.banco_temporario_ocupado"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("copia.banco_temporario_ocupado"));
     QCOMPARE(nomesDasTabelas(*cenario.real, "notalivre_restauro"), QByteArray("alheia_sem_marca,"));
     conn.reset();
     QVERIFY2(apagarReservado(*cenario.real), "o reservado devia sair entre as linhas");
@@ -915,7 +937,7 @@ void TesteCopiaBanco::restoAlheioNaoEApagado()
     QVERIFY2(conn->executarDdl(sql::Ddl::de("CREATE TABLE nl_teste_copia_tipos (" NL_TESTE_COLUNAS ") " NL_TESTE_SUFIXO))
                  .has_value(),
              "a tabela do catálogo devia entrar");
-    QCOMPARE(situacao(provar(*ops, catalogo, *copia)), QByteArray("copia.banco_temporario_ocupado"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("copia.banco_temporario_ocupado"));
     QCOMPARE(nomesDasTabelas(*cenario.real, "notalivre_restauro"), QByteArray("nl_teste_copia_tipos,"));
     conn.reset();
     QVERIFY2(apagarReservado(*cenario.real), "o reservado devia sair entre as linhas");
@@ -930,7 +952,7 @@ void TesteCopiaBanco::restoAlheioNaoEApagado()
     QVERIFY2(conn->executarDdl(sql::Ddl::de("CREATE TABLE nl_teste_copia_fora (x INT NOT NULL PRIMARY KEY) ENGINE=InnoDB"))
                  .has_value(),
              "a tabela de fora devia entrar");
-    QCOMPARE(situacao(provar(*ops, catalogo, *copia)), QByteArray("copia.banco_temporario_ocupado"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("copia.banco_temporario_ocupado"));
     QCOMPARE(nomesDasTabelas(*cenario.real, "notalivre_restauro"),
              QByteArray("nl_restauro_marca,nl_teste_copia_fora,"));
     conn.reset();
@@ -944,7 +966,7 @@ void TesteCopiaBanco::restoDeTentativaAnteriorEApagado()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "restoDeTentativaAnteriorEApagado", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     sql::Linhas linhas;
     for (qint64 id = 1; id <= 2; ++id) {
@@ -953,9 +975,9 @@ void TesteCopiaBanco::restoDeTentativaAnteriorEApagado()
     }
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
 
     static const sql::Ddl criar = sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
@@ -973,7 +995,7 @@ void TesteCopiaBanco::restoDeTentativaAnteriorEApagado()
              "a outra tabela do catálogo no resto devia entrar");
     conn.reset();
 
-    QCOMPARE(situacao(provar(*ops, catalogo, *copia)), QByteArray("ok"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("ok"));
     QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o reservado devia sumir depois da prova");
 }
 
@@ -985,7 +1007,7 @@ void TesteCopiaBanco::restoVazioReaproveitado()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "restoVazioReaproveitado", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     sql::Linhas linhas;
     for (qint64 id = 1; id <= 2; ++id) {
@@ -994,9 +1016,9 @@ void TesteCopiaBanco::restoVazioReaproveitado()
     }
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
 
     static const sql::Ddl criar = sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
@@ -1004,7 +1026,7 @@ void TesteCopiaBanco::restoVazioReaproveitado()
     QVERIFY2(conn.has_value(), "o reservado vazio devia abrir");
     conn.reset();
 
-    QCOMPARE(situacao(provar(*ops, catalogo, *copia)), QByteArray("ok"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("ok"));
     QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o reservado devia sumir depois da prova");
 }
 
@@ -1015,7 +1037,7 @@ void TesteCopiaBanco::restoVazioComOutraCollationRecusado()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "restoVazioComOutraCollationRecusado", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     sql::Linhas linhas;
     for (qint64 id = 1; id <= 2; ++id) {
@@ -1024,9 +1046,9 @@ void TesteCopiaBanco::restoVazioComOutraCollationRecusado()
     }
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
 
     static const sql::Ddl criar = sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
@@ -1034,7 +1056,7 @@ void TesteCopiaBanco::restoVazioComOutraCollationRecusado()
     QVERIFY2(conn.has_value(), "o reservado com outra collation devia abrir");
     conn.reset();
 
-    QCOMPARE(situacao(provar(*ops, catalogo, *copia)), QByteArray("copia.banco_temporario_ocupado"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("copia.banco_temporario_ocupado"));
     QCOMPARE(collationDo(*cenario.real, "notalivre_restauro"), QByteArray("utf8mb4_general_ci"));
     QVERIFY2(nomesDasTabelas(*cenario.real, "notalivre_restauro").isEmpty(), "o reservado devia seguir vazio");
     QVERIFY2(apagarReservado(*cenario.real), "o reservado devia sair no fim do slot");
@@ -1048,7 +1070,7 @@ void TesteCopiaBanco::bancoRealRecusadoAntesDeQualquerDdl()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "bancoRealRecusadoAntesDeQualquerDdl", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     sql::Linhas linhas;
     for (qint64 id = 1; id <= 2; ++id) {
@@ -1057,11 +1079,11 @@ void TesteCopiaBanco::bancoRealRecusadoAntesDeQualquerDdl()
     }
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
-    QCOMPARE(situacao(provar(*ops, catalogo, *copia)), QByteArray("ok"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("ok"));
 
     // Linha 1: a conexão do app está num banco chamado notalivre_restauro.
     static const sql::Ddl criar = sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
@@ -1071,20 +1093,19 @@ void TesteCopiaBanco::bancoRealRecusadoAntesDeQualquerDdl()
                                                    "BINARY(16) NOT NULL) ENGINE=InnoDB"))
                  .has_value(),
              "a marca devia entrar no reservado");
-    auto opsNoReservado = opsSobre(a, *noReservado, cenario.copias, kMigracoesDeTeste);
-    QVERIFY2(opsNoReservado, "a pasta de cópias devia abrir na linha de nome reservado");
-    const auto noNome = provar(*opsNoReservado, catalogo, *copia);
+    auto opsNoReservado = opsSobre(*noReservado, cenario.copias, abridorDo(a), kMigracoesDeTeste);
+    QVERIFY2(opsNoReservado.has_value(), situacao(opsNoReservado).constData());
+    const auto noNome = provar(**opsNoReservado, catalogo, *copia);
     QCOMPARE(situacao(noNome), QByteArray("copia.nome_reservado"));
     const auto tabelasAntes = nomesDasTabelas(*noReservado, "notalivre_restauro");
     QCOMPARE(tabelasAntes, QByteArray("nl_restauro_marca,"));
-    opsNoReservado.reset();
     noReservado.reset();
     QVERIFY2(apagarReservado(*cenario.real), "o reservado devia sair entre as linhas");
 
     // Linha 2: a conexão perdeu o banco (o próprio DROP do banco dela); o DATABASE() volta nulo.
     QVERIFY2(cenario.real->executarDdl(sql::Ddl::de("DROP DATABASE notalivre_teste_copia")).has_value(),
              "o próprio banco da conexão devia cair");
-    const auto semBanco = provar(*ops, catalogo, *copia);
+    const auto semBanco = provar(**ops, catalogo, *copia);
     QCOMPARE(situacao(semBanco), QByteArray("copia.conexao_sem_banco"));
     QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "nenhum reservado devia existir depois da recusa");
 }
@@ -1096,7 +1117,7 @@ void TesteCopiaBanco::provaEsperaATravaDoTemporario()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "provaEsperaATravaDoTemporario", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     sql::Linhas linhas;
     for (qint64 id = 1; id <= 2; ++id) {
@@ -1105,18 +1126,18 @@ void TesteCopiaBanco::provaEsperaATravaDoTemporario()
     }
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
 
     auto outra = abrirSemLinha(a, kBancoDeTeste);
     QVERIFY2(outra.has_value(), "a outra sessão devia abrir no banco de teste");
     QVERIFY2(sql::tomarTravaNomeada(*outra, "nl_restauro").has_value(), "a outra sessão devia tomar nl_restauro");
-    QCOMPARE(situacao(provar(*ops, catalogo, *copia)), QByteArray("copia.restauracao_ocupada"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("copia.restauracao_ocupada"));
     QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "com a trava tomada não podia haver DDL do reservado");
     QVERIFY2(sql::soltarTravaNomeada(*outra, "nl_restauro").has_value(), "a outra sessão devia soltar nl_restauro");
-    QCOMPARE(situacao(provar(*ops, catalogo, *copia)), QByteArray("ok"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("ok"));
 }
 
 // Cópia com duas migrações e catálogo com uma: a restauração recusa antes de criar o temporário.
@@ -1126,7 +1147,7 @@ void TesteCopiaBanco::copiaDeSchemaMaisNovoRecusadaSemEscrita()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "copiaDeSchemaMaisNovoRecusadaSemEscrita", cenario);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     sql::Linhas linhas;
     for (qint64 id = 1; id <= 2; ++id) {
@@ -1135,13 +1156,13 @@ void TesteCopiaBanco::copiaDeSchemaMaisNovoRecusadaSemEscrita()
     }
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
     auto ops = opsDe(a, cenario);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
 
     const mid::CatalogoDeCopia umaSo = catalogoDeTeste(std::span<const sql::MigracaoEmbutida>(kMigracoesDeTeste).first(1));
-    QCOMPARE(situacao(provar(*ops, umaSo, *copia)), QByteArray("copia.schema_mais_novo"));
+    QCOMPARE(situacao(provar(**ops, umaSo, *copia)), QByteArray("copia.schema_mais_novo"));
     QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "a recusa não podia criar o temporário");
 }
 
@@ -1152,7 +1173,7 @@ void TesteCopiaBanco::copiaGrandeMedida()
     QVERIFY2(a.falta.isEmpty(), a.falta.constData());
     Cenario cenario;
     montarCenario(a, "copiaGrandeMedida", cenario, kMigracoesComGrande);
-    QVERIFY(cenario.real.has_value());
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
 
     sql::Linhas grandes;
     for (qint64 id = 1; id <= 2000; ++id) {
@@ -1160,14 +1181,14 @@ void TesteCopiaBanco::copiaGrandeMedida()
     }
     QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaGrande, grandes).has_value(), "as linhas grandes deviam entrar");
     auto ops = opsDe(a, cenario, kMigracoesComGrande);
-    QVERIFY2(ops, "a pasta de cópias do slot devia abrir");
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
     const mid::CatalogoDeCopia catalogo = catalogoDeTeste(kMigracoesComGrande);
 
     QElapsedTimer relogio;
     relogio.start();
-    const auto copia = gerar(*ops, catalogo);
+    const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
-    const auto prova = provar(*ops, catalogo, *copia);
+    const auto prova = provar(**ops, catalogo, *copia);
     const qint64 tempoMs = relogio.elapsed();
     QCOMPARE(situacao(prova), QByteArray("ok"));
 
@@ -1176,6 +1197,65 @@ void TesteCopiaBanco::copiaGrandeMedida()
     qInfo("NL-COPIA-MEDIDA tempo_ms=%lld bytes=%lld pico_kib=%ld", static_cast<long long>(tempoMs),
           static_cast<long long>(copia->tamanho), uso.ru_maxrss);
     QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o reservado devia sumir depois da prova");
+}
+
+// As duas sessões do temporário conferem o DATABASE() ao abrir (B1 e B4): com a fábrica que mente, as duas aberturas
+// recusam com copia.sessao_fora_do_temporario, e o banco de teste fica intacto. O controle, com a fábrica do arranjo, dá certo.
+// O slot chama as aberturas direto pelas interfaces que restauracao() e conferencia() devolvem.
+void TesteCopiaBanco::sessaoDoTemporarioConfereOBancoAoAbrir()
+{
+    const auto a = arranjoDoSlot("sessaoDoTemporarioConfereOBancoAoAbrir");
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    Cenario cenario;
+    montarCenario(a, "sessaoDoTemporarioConfereOBancoAoAbrir", cenario);
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
+    sql::Linhas linhas;
+    for (qint64 id = 1; id <= 2; ++id) {
+        linhas.append(linhaDe(id, sql::Valor(QByteArray("texto ") + QByteArray::number(id)),
+                              sql::Valor(QByteArray(1, static_cast<char>(id)))));
+    }
+    QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
+
+    // Controle positivo: com a fábrica do arranjo e o reservado vazio, as duas aberturas dão certo.
+    {
+        static const sql::Ddl criar = sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
+        QVERIFY2(novoReservado(a, *cenario.real, criar).has_value(), "o reservado vazio devia abrir no controle");
+        auto ops = opsSobre(*cenario.real, cenario.copias, abridorDo(a), kMigracoesDeTeste);
+        QVERIFY2(ops.has_value(), situacao(ops).constData());
+        mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
+        mid::OperacoesDaConferencia conferencia = (**ops).conferencia();
+        const auto escrita = restauracao.ddl.abrirSessaoDeEscrita();
+        QVERIFY2(escrita.has_value(), situacao(escrita).constData());
+        const auto leitura = conferencia.consulta.abrirSessaoDeLeitura();
+        QVERIFY2(leitura.has_value(), situacao(leitura).constData());
+    }
+    QVERIFY2(apagarReservado(*cenario.real), "o reservado do controle devia sair");
+
+    // Outro banco: a fábrica abre o banco de teste no lugar do pedido. As duas aberturas recusam, e o banco fica igual.
+    {
+        const auto antes = resumoDo(*cenario.real, kBancoDeTeste);
+        QVERIFY2(antes.has_value(), "o resumo do banco de teste antes das aberturas devia sair");
+        auto ops = opsSobre(*cenario.real, cenario.copias, fabricaQueMente(a, Mentira::OutroBanco), kMigracoesDeTeste);
+        QVERIFY2(ops.has_value(), situacao(ops).constData());
+        mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
+        mid::OperacoesDaConferencia conferencia = (**ops).conferencia();
+        QCOMPARE(situacao(restauracao.ddl.abrirSessaoDeEscrita()), QByteArray("copia.sessao_fora_do_temporario"));
+        QCOMPARE(situacao(conferencia.consulta.abrirSessaoDeLeitura()), QByteArray("copia.sessao_fora_do_temporario"));
+        const auto depois = resumoDo(*cenario.real, kBancoDeTeste);
+        QVERIFY2(depois.has_value(), "o resumo do banco de teste depois das aberturas devia sair");
+        QCOMPARE(*depois, *antes);
+    }
+
+    // Sem banco: a fábrica apaga o próprio banco, e a conexão devolvida tem DATABASE() nulo. As duas aberturas recusam.
+    {
+        auto ops = opsSobre(*cenario.real, cenario.copias, fabricaQueMente(a, Mentira::SemBanco), kMigracoesDeTeste);
+        QVERIFY2(ops.has_value(), situacao(ops).constData());
+        mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
+        mid::OperacoesDaConferencia conferencia = (**ops).conferencia();
+        QCOMPARE(situacao(restauracao.ddl.abrirSessaoDeEscrita()), QByteArray("copia.sessao_fora_do_temporario"));
+        QCOMPARE(situacao(conferencia.consulta.abrirSessaoDeLeitura()), QByteArray("copia.sessao_fora_do_temporario"));
+        QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "nenhum reservado devia existir depois das recusas");
+    }
 }
 
 } // namespace

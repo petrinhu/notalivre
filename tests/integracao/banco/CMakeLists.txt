@@ -88,7 +88,7 @@ foreach(slot IN ITEMS
         estruturaDivergenteRecusada restauracaoDivergenteReprova restoAlheioNaoEApagado
         restoDeTentativaAnteriorEApagado restoVazioReaproveitado restoVazioComOutraCollationRecusado
         bancoRealRecusadoAntesDeQualquerDdl provaEsperaATravaDoTemporario copiaDeSchemaMaisNovoRecusadaSemEscrita
-        copiaGrandeMedida)
+        copiaGrandeMedida sessaoDoTemporarioConfereOBancoAoAbrir)
   nl_registra_teste_qt(NAME integracao.banco.copia.${slot} COMMAND tst_copia_banco ${slot})
   set_tests_properties(integracao.banco.copia.${slot} PROPERTIES
                        LABELS banco
