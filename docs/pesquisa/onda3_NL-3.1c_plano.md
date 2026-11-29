@@ -63,6 +63,8 @@ Para a thread principal: em todo despacho desta fatia, ponha no prompt o caminho
 
 **Vigésima segunda emenda de 29/11/2026 (CTO), sobre o R e o G do 5b3 e o R do 5b3-c.** Escreve as ordens do 6a e do 6b, com o custo de CI de cada uma (DA-3.1c.64).
 
+**Vigésima terceira emenda de 29/11/2026 (CTO), sobre a entrega do 6b (`7e56a3b`, com o CI rodando).** Decide os desvios do executor do 6b e o que fazer se o CI mostrar sobrevivente (DA-3.1c.65).
+
 ---
 
 ## 0. O que foi lido, medido e pesquisado
@@ -788,6 +790,26 @@ Cada revisor entra logo que o executor dele entrega, dentro do teto de 4 agentes
     - O seletor no job nativo ubuntu26.04 segue o molde do catálogo (`ci.yml:601-635`): base do PR ou do push, e roda na dúvida. Os caminhos são os arquivos que os mutantes tocam, os cinco testes que os matam e o próprio script.
     - Custo: FATO, o passo do mutante do catálogo levou 1 min 33 s com 4 pares no run 46166336001. INFERÊNCIA: com 17 pares e alvos maiores, o passo leva de 12 a 25 min. O nativo ubuntu26.04 fica com 26 a 40 min, e o run, com 30 a 40 min de relógio.
   - **Em paralelo.** O 6a e o 6b têm arquivos disjuntos (seção 6, Onda E). No mesmo push, custam um run só, de 30 a 40 min.
+- **DA-3.1c.65** Os desvios do 6b e a regra para sobrevivente.
+  - **Relato do main:** as 17 âncoras aparecem uma vez cada; `bash -n` e `shellcheck` passam; na rodada local morreram 8 dos 17 (M1, M2, M5, M6, M7, M13, M14 e M16), e os outros dependem do conector, que só o CI tem.
+  - **Aceitos como estão:**
+    - (1) `tst_copia_formato` e `tst_copia_catalogo` rodam como executável, com o slot de argumento: é o que a ordem pedia;
+    - (2) no M13, a morte é o `QCOMPARE` do código em `tst_copia_catalogo.cpp:174`, e não o `QVERIFY` da recusa. Com o mutante, a completude exata ainda recusa, mas pelo código errado (`copia.estrutura_divergente`), e o slot o pega pela asserção do código. É morte pela asserção do slot, como a ordem admite para o `QCOMPARE`;
+    - (4) no M10, o comentário `/* */` na troca só deixa a linha nova única no arquivo, para a conferência das ocorrências, e não muda o código;
+    - (5) o `&& false` nos M8, M12 e M15 e o `return true ||` no M17 tiram a guarda sem deixar nada sem uso, pela regra do `-Werror`;
+    - (6) a morte é a linha `FAIL!` mais o `Loc:` até 4 linhas depois, que é a forma do QtTest para o `QCOMPARE`, com as linhas de Actual e Expected no meio.
+  - **(3) O M6 por aproximação, aceito e registrado.**
+    - O mutante literal da tabela de 4.4, que faria o parse do cabeçalho antes do SHA-256, não se escreve numa troca: o tipo impede. O `LeitorCopia::abrir` só aceita o `ArquivoConferido`, que só a conferência cria (DA-3.1c.26 e .33).
+    - O M6 passa a ser um byte do corpo interpretado antes do SHA-256: o `0x9f` recusado como `copia.formato_invalido`. É a mesma classe de defeito, pela menor porta que o código deixa.
+    - O slot `hashErradoEMalformadoRecusadoPeloHash` o mata, porque espera a recusa pelo hash.
+    - A contagem e o propósito aprovados pelo líder não mudam ("Os 15 mutantes (Recomendado)"), então não há pergunta nova. O main registra a troca de mecânica no próximo relato a ele.
+  - **(8) O risco do M4.** O M4 mexe no `linkat` do caminho principal, o do `O_TMPFILE`. Só o `copiaAnteriorNuncaSobrescrita` o mata, e esse slot usa a abertura de verdade. Se o sistema de arquivos do contêiner do CI não tiver `O_TMPFILE`, o código cai no caminho alternativo, e o M4 sobrevive sem que o caminho principal tenha rodado. Se isso acontecer:
+    - o conserto é no script: o M4 passa a mexer no `RENAME_NOREPLACE` do caminho alternativo e morre pelo `fallbackNuncaSobrescreve`, que força esse caminho pela abertura falsa em qualquer ambiente (`tst_arquivo_copia.cpp:105-114` e `:312`). São os mesmos 17;
+    - a falta de CI no caminho do `O_TMPFILE` entra na INBOX, como item (o): rodar o `tst_arquivo_copia` no CI num sistema de arquivos que tenha `O_TMPFILE`.
+  - **Regra para sobrevivente ou PARADA no CI do 6b, com a pausa das 10:00:**
+    - sobrevivente por defeito do mutante (âncora num caminho que não roda, ou troca errada) ou PARADA de build ou de ambiente: conserta-se o script já, porque é edição do 6b e custa um run de 30 a 40 min. Se o conserto não sair antes das 09:15, fica para depois da pausa;
+    - sobrevivente com o caminho rodando e o slot passando: é teste que não pega o defeito (L-27). Registra-se e fica para depois da pausa, porque o conserto é teste mais estrito, com o mutante como prova de vermelho e revisão;
+    - em qualquer caso, o 6b só fecha com 17 de 17 mortas, e nada vai a merge antes disso.
 
 ---
 
@@ -872,6 +894,7 @@ Itens que o líder leu nas perguntas de 04/11 ou que esta fatia cria. Cada um pr
 - (l) **Log binário do servidor (M-6):** cada prova regrava o banco inteiro no log binário, quando ele está ligado (pelo parecer do CISO, ligado por padrão no MySQL 8.4, em formato ROW, por 30 dias, e desligado no MariaDB). Para a NL-3.6: o script e a orientação do servidor, porque a conta do produto não desliga o log da sessão. Para o CLO: dado cifrado e metadado em claro no log do servidor por até 30 dias.
 - (m) **Marco da Fase 0:** o registro da primeira instalação com dado real em `docs/auditoria/deploys/` reabre o aceite da P1 (condição C3), junto com o congelamento do formato (1.3).
 - (n) **Texto do servidor no `Erro` da Foundation:** `src/foundation/sql/erros.cpp:25-47`, `preparado.cpp:20-23`, `leitura.cpp:62` e `transacao.cpp:21` levam o `mysql_error` à mensagem do `Erro`, para todo o app. A cópia o limpa na borda dela (DA-3.1c.54). Destino proposto: fatia própria ou a NL-3.6, com o Narciso, para decidir se a Foundation para de levar o texto ou se cada borda o limpa.
+- (o) **CI no caminho do `O_TMPFILE`:** se o contêiner do CI não tiver `O_TMPFILE`, o caminho principal da gravação da cópia não roda no CI, e o M4 vai para o caminho alternativo (DA-3.1c.65). Destino proposto: rodar o `tst_arquivo_copia` num sistema de arquivos que tenha `O_TMPFILE`, na NL-3.1d ou na fatia do CI. Só vale se o CI do 6b mostrar o caminho alternativo.
 
 **Herança da NL-3.1d (lista para a INBOX do passo 7).** O plano da NL-3.1d começa por estes itens, todos do parecer do Narciso de 28/11/2026:
 
