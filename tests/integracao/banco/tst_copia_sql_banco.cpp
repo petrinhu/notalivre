@@ -50,7 +50,7 @@ constexpr QByteArrayView kNomeDaTravaDeTeste = "nl_teste_copia_trava";
 constexpr std::array<sql::MigracaoEmbutida, 1> kTiposV1{{
     {"V0001__cria_tipos.sql",
      sql::Ddl::de("CREATE TABLE nl_teste_copia_tipos (id INT NOT NULL PRIMARY KEY, valor_int BIGINT NOT NULL, "
-                  "texto VARCHAR(100) NULL, bytes_crus VARBINARY(64) NULL, dia DATE NULL, instante DATETIME(6) NULL, "
+                  "texto VARCHAR(100) NULL, bytes_crus VARBINARY(256) NULL, dia DATE NULL, instante DATETIME(6) NULL, "
                   "anulavel INT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin")},
 }};
 
@@ -429,7 +429,15 @@ void TesteCopiaSqlBanco::descricaoBateComOBancoCriado()
     QCOMPARE(a1.colunas.at(5).collation, QByteArrayLiteral("utf8mb4_bin"));
     QCOMPARE(a1.colunas.at(6).collation, QByteArrayLiteral("utf8mb4_bin"));
     QVERIFY(a1.colunas.at(1).charset.isEmpty());
-    QVERIFY(!a1.colunas.at(5).padrao.has_value());
+    // Coluna anulável sem padrão: o MySQL devolve nulo; o MariaDB devolve o texto NULL (MDEV-40428). Confere-se pela família.
+    const auto versao = sql::versaoDoServidor(*copia);
+    QVERIFY2(versao.has_value(), situacao(versao).constData());
+    if (versao->contains("MariaDB")) {
+        QVERIFY2(a1.colunas.at(5).padrao.has_value() && *a1.colunas.at(5).padrao == QByteArrayLiteral("NULL"),
+                 "padrão de coluna anulável sem padrão diferente do texto NULL no MariaDB");
+    } else {
+        QVERIFY2(!a1.colunas.at(5).padrao.has_value(), "padrão de coluna anulável sem padrão diferente de nulo no MySQL");
+    }
     QVERIFY2(a1.colunas.at(12).padrao.has_value() && *a1.colunas.at(12).padrao == QByteArrayLiteral("7"),
              "padrão da coluna c_padrao diferente de 7");
     // INFERÊNCIA por família: a largura de exibição do inteiro muda no MySQL 8.0.19 e depois (sem largura) e no MariaDB.
