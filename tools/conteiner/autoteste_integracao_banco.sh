@@ -5,7 +5,7 @@
 # (ou da linha de resultado) que o harness precisa dar, e o rc. Um caso só passa com a saída e o rc que o harness deve dar.
 # Não sobe contêiner: o docker é um de mentira no PATH. O de mentira lê a entrada do exec -i (como o docker real) e
 # responde ao que o harness pede: portão de funções, servidor, prontidão, conta, plugin, versão, sonda e executor.
-# Casos (41; os 29 a 38 são do passo 11 da NL-3.1d, vermelhos no R e verdes no G: medida da cópia, linha de medida, fixture
+# Casos (46; os 40 a 44 são da revisão de segurança do passo 11 (vermelhos no R); os 29 a 38 são do passo 11 da NL-3.1d, vermelhos no R e verdes no G: medida da cópia, linha de medida, fixture
 # realista, migração medida, lista da fixture, fase sem testes e diretório preso; o 39 é o corpo do executor com --rotulos
 # (ctest falso, sem contêiner), além dos dez da ordem; o 16b é o GRANT da conta do produto nas duas
 # famílias, NL-3.1c passo 1; os 26, 27 e 28 são do H-R do NL-3.1a, vermelhos até o H-G): servidor ausente; zero testes banco; build sem NL_TESTES_BANCO; junitxml do par anterior; junitxml com
@@ -34,6 +34,8 @@ falha() { echo "[VERMELHO] $1"; FALHAS=$((FALHAS + 1)); }
 mkdir -p "$BASE/bin"
 # Sem trava aqui: nenhum caso mede a fila, e o ~/.claude/bin/pesado não existe no CI (L-11).
 export NL_TRAVA_DETIDA=1
+# Marca do autoteste (revisão de segurança, passo 11): só o autoteste aceita NL_BANCO_FIXTURE_LISTA; fora dele o harness dá PARADA.
+export NL_AUTOTESTE_BANCO=1
 cat > "$BASE/bin/docker" <<'STUB'
 #!/bin/sh
 # Docker de mentira (V-a, NL-3.1h): responde ao que o harness pede e grava a linha de comando no log.
@@ -67,6 +69,7 @@ case "$1" in
             *"SELECT plugin"*) echo "${STUB_PLUGIN:-$(stub_plugin_padrao "$*")}"; exit 0 ;;
             *"SELECT @@datadir"*) echo /var/lib/mysql/; exit 0 ;;
             *"SHOW DATABASES"*)
+                if [ -n "${STUB_SHOW_FALHA:-}" ]; then exit 1; fi
                 echo information_schema
                 echo notalivre_teste
                 if [ -n "${STUB_PRESO_VISIVEL:-}" ]; then echo notalivre_restauro; echo notalivre_restauro2; fi
@@ -162,6 +165,12 @@ case "$1" in
                     echo "$n: PASS   : TesteConexaoBanco::$slot()"
                     i=$((i + 1))
                 done
+                # Revisão de segurança (5c): com STUB_MEDIDAS_ILEGIVEL, o resumo das medidas vira uma pasta, e a leitura falha.
+                if [ -n "${STUB_MEDIDAS_ILEGIVEL:-}" ]; then
+                    for a in "$@"; do
+                        case "$a" in *:/run/nl:ro*) mkdir -p "${a%%:*}/medidas.txt" ;; esac
+                    done
+                fi
                 # Passo 11: medidas da cópia (uma por par, prefixo do ctest e do QTest; com linha de dados no slot, se pedido) e da
                 # migração (só se pedida). Os botões de defeito são STUB_SEM_COPIA_MEDIDA, STUB_MEDIDA_FORA e STUB_MIGRACAO.
                 if [ -z "${STUB_SEM_COPIA_MEDIDA:-}" ]; then
@@ -225,7 +234,7 @@ novo_caso() {
         STUB_RUIDO STUB_SEM_PIDS STUB_PIDS_LINHA STUB_RESUMO_CURTO \
         STUB_EXEC_RC STUB_SRV_RC STUB_FUNCOES_AUSENTE STUB_FUNCOES_FALTA STUB_PLUGIN STUB_PEM STUB_PEM_VAZIO \
         STUB_SEM_COPIA_MEDIDA STUB_MEDIDA_COM_LINHA STUB_MEDIDA_FORA STUB_MIGRACAO STUB_FIXTURE \
-        STUB_PRESO_PRIMEIRO STUB_PRESO_OS_DOIS STUB_PRESO_VISIVEL
+        STUB_PRESO_PRIMEIRO STUB_PRESO_OS_DOIS STUB_PRESO_VISIVEL STUB_MEDIDAS_ILEGIVEL STUB_SHOW_FALHA STUB_VISIVEL_RESTAURO2
     unset NL_PRESET_BANCO
     case ":$PATH:" in *":$BASE/bin:"*) ;; *) export PATH="$BASE/bin:$PATH" ;; esac
 }
@@ -641,9 +650,47 @@ else
     falha "corpo do executor com --rotulos: rc=$rc, filtro -LE no ctest=$args_ok, linha NL-BANCO-ROTULOS esperada 'fixture=2 preso_primeiro=1 preso_os_dois=3'"
 fi
 
+# Casos 40 a 44 (revisão de segurança do passo 11, um por ponto: fail-open que passava calado). Todos vermelhos no R.
+
+# Caso 40 (5a): linha da lista com campo a mais (ou comentário no fim) dá PARADA, em vez de passar calada.
+novo_caso lista_linha_malformada || { echo "ABORTA: caso 40"; exit 1; }
+printf 'ubuntu26.04 mysql84 mariadb118\n' > "$CASO/lista_malformada.txt"
+executar_caso "40 lista com linha de campo a mais reprova" "PARADA: lista da fixture: linha malformada" \
+    env NL_BANCO_FIXTURE_LISTA="$CASO/lista_malformada.txt" bash "$CONTEINER/integracao_banco.sh" ubuntu26.04 todos
+
+# Caso 41 (5b): NL_BANCO_FIXTURE_LISTA fora do autoteste (sem a marca NL_AUTOTESTE_BANCO) dá PARADA.
+novo_caso lista_sem_marca_autoteste || { echo "ABORTA: caso 41"; exit 1; }
+printf 'ubuntu26.04 mysql84\nubuntu26.04 mariadb118\n' > "$CASO/lista_ok.txt"
+executar_caso "41 lista da fixture fora do autoteste reprova" "PARADA: NL_BANCO_FIXTURE_LISTA só vale no autoteste" \
+    env -u NL_AUTOTESTE_BANCO NL_BANCO_FIXTURE_LISTA="$CASO/lista_ok.txt" bash "$CONTEINER/integracao_banco.sh" ubuntu26.04 todos
+
+# Caso 42 (5c): resumo das medidas que não pode ser lido dá PARADA (o stub troca medidas.txt por uma pasta).
+novo_caso medidas_ilegiveis || { echo "ABORTA: caso 42"; exit 1; }
+export STUB_MEDIDAS_ILEGIVEL=1
+executar_caso "42 resumo de medidas ilegível reprova" "PARADA: resumo das medidas ilegível (par fedora45/mysql97)" \
+    bash "$CONTEINER/integracao_banco.sh" fedora45 mysql97
+
+# Caso 43 (5d): SHOW DATABASES que falha como root dá PARADA, e não vira "visivel_como_banco=nao" com rc 0.
+novo_caso show_databases_falha || { echo "ABORTA: caso 43"; exit 1; }
+export STUB_PRESO_PRIMEIRO=1 STUB_SHOW_FALHA=1
+executar_caso "43 SHOW DATABASES que falha reprova" "PARADA: SHOW DATABASES falhou na fase primeiro (par fedora45/mysql97)" \
+    bash "$CONTEINER/integracao_banco.sh" fedora45 mysql97
+
+# Caso 44 (6): notalivre_restauro2 não pode aparecer como visível só porque notalivre_restauro está visível. Na fase os_dois, o
+# SHOW do stub tem de dar nao (a variável própria da segunda visibilidade, STUB_VISIVEL_RESTAURO2, não está setada).
+novo_caso visivel_so_restauro || { echo "ABORTA: caso 44"; exit 1; }
+export STUB_PRESO_PRIMEIRO=1 STUB_PRESO_OS_DOIS=1 STUB_PRESO_VISIVEL=sim
+saida="$(bash "$CONTEINER/integracao_banco.sh" fedora45 mysql97 2>&1)"; rc=$?
+cond=0
+if [ "$rc" -eq 0 ] \
+    && [[ "$saida" == *"NL-BANCO-PRESO par=fedora45/mysql97 fase=primeiro visivel_como_banco=sim"* ]] \
+    && [[ "$saida" == *"NL-BANCO-PRESO par=fedora45/mysql97 fase=os_dois visivel_como_banco=nao"* ]]; then cond=1; fi
+registrar "44 restauro2 não fica visível só por causa do restauro" "$cond" \
+    "rc=$rc; esperado primeiro=sim e os_dois=nao na saída"
+
 echo "casos=$TOTAL falharam=$FALHAS"
-if [ "$TOTAL" -ne 41 ]; then
-    echo "AUTOTESTE INTEGRACAO BANCO: contagem de casos diferente de 41"
+if [ "$TOTAL" -ne 46 ]; then
+    echo "AUTOTESTE INTEGRACAO BANCO: contagem de casos diferente de 46"
     exit 1
 fi
 if [ "$FALHAS" -eq 0 ]; then
