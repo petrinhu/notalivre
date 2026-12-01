@@ -75,4 +75,14 @@ std::expected<bool, nl::base::Erro> respostaDoUso(const Linhas& linhas)
     return std::unexpected(erroTravaFalhou());
 }
 
+// Só a linha com inteiro 1 é soltura feita. Inteiro 0 (a sessão não segura a trava) e nulo (sem banco na conexão, ou nome
+// que não existe) não são soltura: viram migracao.trava_falhou, com texto fixo (NL-3.1d, passo 6a1, S1).
+std::expected<void, nl::base::Erro> respostaDaSoltura(const Linhas& linhas)
+{
+    if (inteiroUnico(linhas) == qint64{1}) {
+        return {};
+    }
+    return std::unexpected(nl::base::Erro{"migracao.trava_falhou", std::nullopt, "o servidor não soltou a trava"});
+}
+
 } // namespace nl::foundation::sql::detalhe

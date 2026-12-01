@@ -72,6 +72,8 @@ private slots:
     void posseSoComUmDoServidor();
     void usoSoComZeroOuUmDoServidor_data();
     void usoSoComZeroOuUmDoServidor();
+    void respostaDaSolturaPorForma_data();
+    void respostaDaSolturaPorForma();
 };
 
 void TesteTravaDaMigracao::umDaATrava()
@@ -154,6 +156,33 @@ void TesteTravaDaMigracao::usoSoComZeroOuUmDoServidor()
     QFETCH(QByteArray, forma);
     QFETCH(QByteArray, esperado);
     QCOMPARE(textoDe(sql::detalhe::respostaDoUso(linhasDaForma(forma))), esperado);
+}
+
+// Soltura (NL-3.1d, passo 6a1, S1): só a linha com inteiro 1 é soltura feita. Nas linhas de erro, a primeira asserção
+// é o código e a segunda é a mensagem fixa.
+void TesteTravaDaMigracao::respostaDaSolturaPorForma_data()
+{
+    QTest::addColumn<QByteArray>("forma");
+    QTest::addColumn<QByteArray>("esperado");
+    QTest::newRow("um") << QByteArray("um") << QByteArray("ok");
+    QTest::newRow("zero") << QByteArray("zero") << QByteArray("migracao.trava_falhou");
+    QTest::newRow("nulo") << QByteArray("nulo") << QByteArray("migracao.trava_falhou");
+    QTest::newRow("sem_linha") << QByteArray("sem_linha") << QByteArray("migracao.trava_falhou");
+    QTest::newRow("duas_colunas") << QByteArray("duas_colunas") << QByteArray("migracao.trava_falhou");
+    QTest::newRow("texto") << QByteArray("texto") << QByteArray("migracao.trava_falhou");
+    QTest::newRow("dois") << QByteArray("dois") << QByteArray("migracao.trava_falhou");
+}
+
+void TesteTravaDaMigracao::respostaDaSolturaPorForma()
+{
+    QFETCH(QByteArray, forma);
+    QFETCH(QByteArray, esperado);
+    const auto resultado = sql::detalhe::respostaDaSoltura(linhasDaForma(forma));
+    QCOMPARE(codigoDe(resultado), esperado);
+    if (!resultado) {
+        QCOMPARE(QByteArray::fromStdString(resultado.error().mensagem()),
+                 QByteArrayLiteral("o servidor não soltou a trava"));
+    }
 }
 
 QTEST_GUILESS_MAIN(TesteTravaDaMigracao)

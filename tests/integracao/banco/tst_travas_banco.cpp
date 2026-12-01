@@ -188,6 +188,7 @@ private slots:
     void travaDaMigracaoEmCursoVistaPorOutraSessao();
     void usoSemBancoNaConexaoNaoEhLivre();
     void escritaAlheiaEsperaATrava();
+    void solturaQueASessaoNaoSeguraRecusada();
 };
 
 // Registro do Connector/C deste processo: uma linha NL-CONECTOR por processo, antes das asserções.
@@ -394,6 +395,45 @@ void TesteTravasBanco::escritaAlheiaEsperaATrava()
     resultados.append(textoDe(sql::contarLinhas(*segunda, sql::Consulta::de("SELECT COUNT(*) FROM nl_teste_travas_itens"))));
     QCOMPARE(juntar(resultados), QByteArrayLiteral("ok ok ok migracao.em_curso ok escrita.ocupada ok ok 1"));
     QVERIFY2(espera1 >= 4000 && espera2 >= 4000, "a porta não esperou a trava");
+}
+
+// Soltura (NL-3.1d, passo 6a1, S2): a soltura de trava que a sessão não segura, ou que já foi solta, ou a de conexão sem
+// banco, não dá "ok". O servidor devolve 0 ou nulo, e a resposta vira migracao.trava_falhou. Só a sessão que tomou solta.
+void TesteTravasBanco::solturaQueASessaoNaoSeguraRecusada()
+{
+    const auto a = arranjoDoSlot("solturaQueASessaoNaoSeguraRecusada");
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    auto setup = abrir(a, a.dados->base.toUtf8(), "solturaQueASessaoNaoSeguraRecusada");
+    QVERIFY(setup.has_value());
+    QVERIFY(prepararBanco(*setup));
+    auto primeira = abrirSemLinha(a, kBancoDeTeste);
+    auto segunda = abrirSemLinha(a, kBancoDeTeste);
+    QVERIFY(primeira.has_value());
+    QVERIFY(segunda.has_value());
+
+    QList<QByteArray> resultados;
+    resultados.append(textoDe(sql::tomarTravaDaBase(*primeira)));
+    resultados.append(textoDe(sql::tomarTravaDaMigracaoEmCurso(*primeira)));
+    resultados.append(textoDe(sql::tomarTravaNomeada(*primeira, kNomeDaTravaNomeada)));
+    resultados.append(textoDe(sql::soltarTravaDaBase(*segunda)));
+    resultados.append(textoDe(sql::soltarTravaDaMigracaoEmCurso(*segunda)));
+    resultados.append(textoDe(sql::soltarTravaNomeada(*segunda, kNomeDaTravaNomeada)));
+    const auto posseNoMeio = sql::posseDaTravaDaBase(*primeira);
+    resultados.append(textoDe(sql::soltarTravaDaBase(*primeira)));
+    resultados.append(textoDe(sql::soltarTravaDaMigracaoEmCurso(*primeira)));
+    resultados.append(textoDe(sql::soltarTravaNomeada(*primeira, kNomeDaTravaNomeada)));
+    resultados.append(textoDe(sql::soltarTravaDaBase(*primeira)));
+    resultados.append(textoDe(sql::soltarTravaDaMigracaoEmCurso(*primeira)));
+    resultados.append(textoDe(sql::soltarTravaNomeada(*primeira, kNomeDaTravaNomeada)));
+    auto semBanco = abrirSemLinha(a, QByteArrayView(""));
+    resultados.append(semBanco ? textoDe(sql::soltarTravaDaBase(*semBanco)) : QByteArrayLiteral("sem_conexao"));
+    resultados.append(semBanco ? textoDe(sql::soltarTravaDaMigracaoEmCurso(*semBanco)) : QByteArrayLiteral("sem_conexao"));
+    QCOMPARE(juntar(resultados),
+             QByteArrayLiteral("ok ok ok migracao.trava_falhou migracao.trava_falhou migracao.trava_falhou "
+                               "ok ok ok migracao.trava_falhou migracao.trava_falhou migracao.trava_falhou "
+                               "migracao.trava_falhou migracao.trava_falhou"));
+    QVERIFY2(posseNoMeio.has_value() && *posseNoMeio,
+             "a posse da base não é da primeira sessão entre a soltura da segunda e a da primeira (B soltou a de A)");
 }
 
 QTEST_GUILESS_MAIN(TesteTravasBanco)

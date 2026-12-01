@@ -285,6 +285,7 @@ private slots:
     void modoFixadoAutenticaComCacheVazio();
     void parametroComAspasNaoInjeta();
     void blobTodosOsBytesIdaEVolta();
+    void valorDoTamanhoDoBufferNaoMudaComALinhaSeguinte();
     void textoComNulNoMeioIdaEVolta();
     void textoComTamanhoExatoDoBuffer();
     void textoMaiorQueOBufferVoltaInteiro();
@@ -516,6 +517,56 @@ void TesteExecutorBanco::blobTodosOsBytesIdaEVolta()
     const auto linhas = executor.consultar(sql::Consulta::de("SELECT b FROM nl_blob ORDER BY b"), {});
     QVERIFY(linhas.has_value());
     QCOMPARE(linhas->size(), qsizetype(5));
+}
+
+// Valores em torno do tamanho do buffer inicial de leitura (kBufferInicialLeitura, 256): o valor lido de uma linha não pode
+// mudar quando a linha seguinte é lida (NL-3.1d, passo 6a1, S6). 255 prova que não há erro de um byte; 257 passa pela
+// releitura e sobrescreve o buffer do 256 anterior. Texto composto por valor: a letra, o tamanho e "!" quando algum byte
+// não é da letra. Esperado: "A255 B256 C257 D256 E10".
+void TesteExecutorBanco::valorDoTamanhoDoBufferNaoMudaComALinhaSeguinte()
+{
+    const auto a = arranjoDoSlot();
+    if (!a.falta.isEmpty()) {
+        recusaDePreparo("arranjo");
+    }
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    auto ab = abrir("valorDoTamanhoDoBufferNaoMudaComALinhaSeguinte", a, pluginsDaFamilia(a), modoDaFamilia(a));
+    QVERIFY2(ab.executor.has_value(), ab.codigo.constData());
+    auto &executor = *ab.executor;
+    {
+        const auto ddl = executor.executarDdl(sql::Ddl::de(
+            "CREATE TEMPORARY TABLE nl_buf (id INT PRIMARY KEY, v VARBINARY(300) NOT NULL)"));
+        QVERIFY2(ddl.has_value(), ddl.has_value() ? "" : textoDoErro(ddl.error(), a).constData());
+    }
+    const std::array<std::pair<qint64, QByteArray>, 5> valores{{
+        {1, QByteArray(255, 'A')}, {2, QByteArray(256, 'B')}, {3, QByteArray(257, 'C')}, {4, QByteArray(256, 'D')},
+        {5, QByteArray(10, 'E')}}};
+    for (const auto &[id, valor] : valores) {
+        QVERIFY(executor.executar(sql::Consulta::de("INSERT INTO nl_buf (id, v) VALUES (?, ?)"),
+                                  std::array{sql::Parametro::inteiro(id), sql::Parametro::bytes(valor)})
+                    .has_value());
+    }
+    const auto linhas = executor.consultar(sql::Consulta::de("SELECT v FROM nl_buf ORDER BY id"), {});
+    QVERIFY(linhas.has_value());
+    QList<QByteArray> partes;
+    for (const sql::Linha &linha : *linhas) {
+        const auto *bytes = linha.isEmpty() ? nullptr : std::get_if<QByteArray>(&linha.first());
+        if (bytes == nullptr || bytes->isEmpty()) {
+            partes.append(QByteArrayLiteral("nulo"));
+            continue;
+        }
+        bool mesmaLetra = true;
+        for (const char caractere : *bytes) {
+            mesmaLetra = mesmaLetra && caractere == bytes->at(0);
+        }
+        partes.append(bytes->left(1) + QByteArray::number(bytes->size()) + (mesmaLetra ? QByteArray() : QByteArrayLiteral("!")));
+    }
+    QByteArray texto;
+    for (const QByteArray &parte : partes) {
+        texto.append(texto.isEmpty() ? QByteArray() : QByteArrayLiteral(" "));
+        texto.append(parte);
+    }
+    QCOMPARE(texto, QByteArrayLiteral("A255 B256 C257 D256 E10"));
 }
 
 void TesteExecutorBanco::textoComNulNoMeioIdaEVolta()

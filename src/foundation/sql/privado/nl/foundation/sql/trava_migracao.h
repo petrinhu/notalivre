@@ -31,6 +31,11 @@ namespace nl::foundation::sql::detalhe {
 /// forma, inclusive o nulo: "migracao.trava_falhou".
 [[nodiscard]] std::expected<bool, nl::base::Erro> respostaDoUso(const Linhas& linhas);
 
+/// Lê as linhas do RELEASE_LOCK (solturas da base, da migração em curso e da nomeada). Uma linha com uma coluna inteira
+/// 1: a trava foi solta. Qualquer outra forma, inclusive o inteiro 0 (a sessão não segura a trava) e o nulo (a conexão
+/// não tem banco, ou o nome não existe): "migracao.trava_falhou", com a mensagem fixa "o servidor não soltou a trava".
+[[nodiscard]] std::expected<void, nl::base::Erro> respostaDaSoltura(const Linhas& linhas);
+
 } // namespace nl::foundation::sql::detalhe
 
 #endif // NL_FOUNDATION_SQL_PRIVADO_TRAVA_MIGRACAO_H
