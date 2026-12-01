@@ -30,7 +30,7 @@ Na mesma função, pela L-17 (o espaço de caminhos é pequeno, então foi enume
 - **C1.** Corpo devolve erro: rollback; religa o autocommit; devolve o erro do corpo.
 - **C2.** Corpo lança: rollback; religa o autocommit; zera o estado; **repropaga a mesma exceção** (`throw;` dentro de `catch (...)`). Nenhuma exceção é trocada por `std::expected`.
 - **C3.** Commit falha: rollback; religa o autocommit; devolve o erro do commit (`sql.transacao`, como hoje).
-- **C4.** Rollback falha (em C1, C2 ou C3): **não religa o autocommit; fecha a sessão**. O erro ou a exceção primária sai sem mudança.
+- **C4.** Rollback falha (em C1, C2 ou C3): **não religa o autocommit; fecha a sessão**. O erro ou a exceção primária sai sem mudança, exceto no caminho C3 com rollback que falha (commit falhou e o rollback também): aí sai `sql.conexao_perdida` (emenda R1 do CISO, abaixo).
 - **C5.** Religar o autocommit falha (em qualquer caminho): fecha a sessão. Se o commit tinha dado certo, **devolve sucesso**: o dado já está gravado, e devolver erro levaria o chamador a repetir a gravação. A chamada seguinte recebe `sql.conexao_perdida`; na porta de escrita isso vira `escrita.trava_nao_solta` ("a gravação foi feita, mas a trava do banco não foi solta"), que é a verdade.
 - **C6.** Em todo caminho, inclusive C4, C5 e a exceção, `emTransacao` sai `false`.
 - **C7.** Sessão fechada: `mysql_close` e o ponteiro anulado no `Executor::Estado` (o destrutor já confere o nulo, `estado.h:24`). Toda entrada do `Executor` (`consultar`, `executar`, `executarDdl`, `transacao`) devolve `sql.conexao_perdida`, com o texto fixo "a conexão com o banco foi fechada", sem tocar o ponteiro; `cifraTlsDaSessao` devolve vazio; as duas da costura em `conexao.cpp` também conferem o nulo. Código de erro novo não entra: reusa-se `sql.conexao_perdida`, que o Mid já trata.
@@ -66,7 +66,7 @@ Unidade, `tst_transacao` (entrada nova de CTest, sem servidor), com um dublê de
   - `corpo_ok`: `auto:0 corpo commit auto:1`, sucesso;
   - `corpo_ok_religar_falha`: `auto:0 corpo commit auto:1 fechar`, sucesso (C5);
   - `commit_falha`: `auto:0 corpo commit erro rollback auto:1`, `sql.transacao`;
-  - `commit_falha_rollback_falha`: `auto:0 corpo commit erro rollback fechar`, `sql.transacao`, sem `auto:1`;
+  - `commit_falha_rollback_falha`: `auto:0 corpo commit erro rollback fechar`, `sql.conexao_perdida`, sem `auto:1` (emenda R1 do CISO);
   - `commit_falha_religar_falha`: `auto:0 corpo commit erro rollback auto:1 fechar`, `sql.transacao`;
   - (`erro` é a chamada de `erroDoConector()`; no `desligar_falha` ela também aparece: `auto:0 erro`.)
   - `corpo_erro`: `auto:0 corpo rollback auto:1`, o código do corpo;
@@ -102,3 +102,13 @@ Sem mutação nova e sem sabotagem (piso de testes). Prova da costura: `rollback
 - **Na própria função:** as três do item 1 (rollback e religar ignorados, commit falho sem rollback). Entram neste par.
 - **Foundation, sem defeito:** `detalhe::TravaDaBase` (`trava_da_base.h:33-57`) é RAII e solta no destrutor; o migrador a usa (`migracao_aplicacao.cpp:116`). O `Preparado` fecha o `MYSQL_STMT` no destrutor (`preparado.cpp:51-56`). O único outro uso de `Executor::transacao` na Foundation, `copia_restauracao_banco.cpp:97`, fica certo com este par, sem mudança. Fora do assunto (memória, não estado da sessão): `mysql_free_result` manual em `leitura.cpp`. Alcance da busca: todo `std::function` de `src/foundation` (`.cpp` e `.h`); além do executor, só o `PassoFn` do gzip, sem estado de sessão.
 - **Mid, mesma classe de defeito (trava tomada à mão em volta de código que pode lançar):** em `src/mid/persistencia/copia_seguranca.cpp`, `Restauracao::executar` (345-355, `travar` e `destravar` da trava do restauro), `gerarCopia` (575-587, trava da base em volta de `leituraConsistente`) e `restaurar` (612-617, trava da base em volta da restauração). Uma exceção lá deixa a trava presa na sessão, e a porta de escrita passa a recusar com `escrita.ocupada` até a conexão fechar. **Destino: o 6a**, que é só Mid e já mexe no contrato das travas (itens p e q da seção 11, NL-I.438): a mesma guarda RAII de `escrita_no_banco.cpp`, com uma linha de teste com corpo que lança em cada uma das três.
+
+## 5. Ressalvas do CISO (01/12/2026)
+
+Emendas do CISO (Narciso) que o main aceitou e que valem acima do texto da ordem, nos pontos citados:
+
+- **R1.** No caminho em que o commit falha e o rollback também falha (a sessão fecha), devolver `sql.conexao_perdida`, não `sql.transacao`. Muda o C4 (linha 33) e a linha `commit_falha_rollback_falha` (linha 69). A frase "conexão perdida depois da transação = estado desconhecido, conferir antes de repetir" fica para o 6a; `escrita_no_banco.h` não muda neste par.
+- **R2.** No C3, nada aloca entre o fim do corpo e a limpeza: o `mysql_error` é copiado para um buffer fixo `noexcept` antes do rollback, e o `nl::base::Erro` é montado só depois da limpeza (ou todo o pós-corpo fica sob o mesmo `catch (...)` de limpeza). Vale para o G.
+- **R3.** No slot `rollbackFalhoFechaASessao`, duas asserções a mais: `costura::reexecutarPreparadoSemVinculo` e `cifraTlsDaSessao` com a sessão fechada devolvem erro (C7), não chegam ao ponteiro nulo.
+
+Consequência de contagem: as linhas da unidade e os slots de integração não mudam de número por causa de R1 a R3; só as asserções de `rollbackFalhoFechaASessao` crescem (R3).

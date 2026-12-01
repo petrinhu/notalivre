@@ -15,6 +15,7 @@ add_library(nl_foundation_sql STATIC
     preparado.cpp
     leitura.cpp
     transacao.cpp
+    transacao_mysql.cpp
     erros.cpp
     executor.cpp
     migracao_catalogo.cpp

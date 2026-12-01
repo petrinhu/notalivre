@@ -266,7 +266,7 @@ Executor e revisor distintos (L-12); o main orquestra e não executa (L-10). At�
 | 13 | Documentos: ADR-0010 (migração, troca e retenção), emenda da ADR-0009 (descarte sem DROP DATABASE e trava reentrante), linhas novas no modelo de ameaças, verificação de C1 e C2 no aceite de `AUDITORIAS.md`, os residuais da C5 do CLO e o da dispensa do advogado humano (decisão do líder de 30/11/2026, "Dispensar") em `AUDITORIAS.md` (seção 11, item m), `TODO.md` (Status e INBOX da seção 10) | software-architect (ADR); technical-writer (o resto) | security-engineer; qa-engineer (texto) | os documentos no diff | 12 |
 | 14 | Revisões finais e merge: APROVA do qa-engineer e do Narciso no SHA final; CI lido pelo MCP do GitHub, com spot-check (NF-09); merge na `onda-3` só com APROVA e SHA igual ao `<merge>^2` (NF-20) | merge por agente operacional | qa-engineer | critério de pronto, abaixo | 13 |
 
-**Ordem:** o líder respondeu a P1 a P6 em 29/11/2026; o passo 0 corre agora, e os passos de código esperam o parecer dele; depois as ondas 1 com 3 e com 11; 2 com 4; 5; 6a; 6b; 6c; 7; 8a; 8b; 8c; 9; 10; 12a com 12b; 13a com 13b; 14. As respostas já fixam o prefixo `nl_ant2_` (P1, passos 1 e 3), o segundo nome reservado (P6, passo 4) e os pares (P3, passos 8c, 9 e 11).
+**Ordem:** o líder respondeu a P1 a P6 em 29/11/2026; o passo 0 corre agora, e os passos de código esperam o parecer dele; depois as ondas 1 com 3 e com 11; 2 com 4; 5; 5c; 6a; 6b; 6c; 7; 8a; 8b; 8c; 9; 10; 12a com 12b; 13a com 13b; 14. As respostas já fixam o prefixo `nl_ant2_` (P1, passos 1 e 3), o segundo nome reservado (P6, passo 4) e os pares (P3, passos 8c, 9 e 11).
 
 **Critério de pronto da fatia (L-43, escrito antes dela):**
 

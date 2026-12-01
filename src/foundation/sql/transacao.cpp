@@ -1,37 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Transação (NL-3.1a, bloco I-G): autocommit desligado, o corpo roda, e o resultado do corpo decide COMMIT ou ROLLBACK.
-// Uma transação por executor; a transação aninhada é recusada com sql.transacao_aninhada.
+// Transação (NL-3.1d, passo 5c): conduzirTransacao, a decisão pura sobre SessaoDaTransacao. No R5c é um esboço que
+// devolve sql.nao_implementado sem chamar a sessão; o corpo entra no G5c.
 
-#include "nl/foundation/sql/estado.h"
-
-#include <mysql.h>
+#include "nl/foundation/sql/transacao.h"
 
 #include <optional>
-#include <string>
 
 namespace nl::foundation::sql::detalhe {
 
-std::expected<void, nl::base::Erro> executarTransacao(MYSQL* conexao, bool& emTransacao, Executor& executor, const std::function<std::expected<void, nl::base::Erro>(Executor&)>& corpo)
+std::expected<void, nl::base::Erro> conduzirTransacao(SessaoDaTransacao&, bool&, const std::function<std::expected<void, nl::base::Erro>()>&)
 {
-    if (emTransacao) {
-        return std::unexpected(nl::base::Erro("sql.transacao_aninhada", std::nullopt, "transação dentro de transação"));
-    }
-    if (mysql_autocommit(conexao, 0) != 0) {
-        return std::unexpected(nl::base::Erro("sql.transacao", std::nullopt, mysql_error(conexao)));
-    }
-    emTransacao = true;
-    std::expected<void, nl::base::Erro> resultado = corpo(executor);
-    if (resultado) {
-        if (mysql_commit(conexao) != 0) {
-            resultado = std::unexpected(nl::base::Erro("sql.transacao", std::nullopt, mysql_error(conexao)));
-        }
-    } else {
-        mysql_rollback(conexao);
-    }
-    emTransacao = false;
-    mysql_autocommit(conexao, 1);
-    return resultado;
+    return std::unexpected(nl::base::Erro("sql.nao_implementado", std::nullopt, "não implementado"));
 }
 
 } // namespace nl::foundation::sql::detalhe

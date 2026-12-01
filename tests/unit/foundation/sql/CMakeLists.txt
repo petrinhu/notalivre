@@ -70,3 +70,10 @@ add_executable(tst_copia_preservacao tst_copia_preservacao.cpp)
 target_link_libraries(tst_copia_preservacao PRIVATE Qt6::Test nl_foundation_sql nl_warnings)
 nl_registra_teste_qt(NAME tst_copia_preservacao COMMAND tst_copia_preservacao)
 set_tests_properties(tst_copia_preservacao PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+
+# Transação da Foundation sql, sem servidor (NL-3.1d, passo 5c): conduzirTransacao sobre um dublê da sessão.
+add_executable(tst_transacao tst_transacao.cpp)
+target_include_directories(tst_transacao PRIVATE ${CMAKE_SOURCE_DIR}/src/foundation/sql/privado)
+target_link_libraries(tst_transacao PRIVATE Qt6::Test nl_foundation_sql nl_warnings)
+nl_registra_teste_qt(NAME tst_transacao COMMAND tst_transacao)
+set_tests_properties(tst_transacao PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
