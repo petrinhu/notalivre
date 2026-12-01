@@ -65,8 +65,9 @@
 #       Medido no run 46252445438 (SHA 7e56a3b, verde nos 20 jobs): 2215, igual a 5a67a58.
 # Flatpak: a estimativa de 1933 foi confirmada pelo medido do run 46252445438 (funcoes=1933 esperadas=1933).
 # NL-3.1d, passo 1 (G, ESTIMADO; o próximo run mede): tst_copia_catalogo, executável inteiro, sem guarda NL_FLATPAK_BUILD, entra
-#   no nativo e no Flatpak. Pela regra deste cabeçalho (funções sem linha + linhas + 2): base 43 (13 slots sem linha... 12 slots
-#   sem linha + 29 linhas + 2, contado no bd696dc, idêntico ao 7e56a3b); no G, 13 slots sem linha + 81 linhas + 2 = 96. Delta +53:
+#   no nativo e no Flatpak. Pela regra deste cabeçalho (funções sem linha + linhas + 2): base 43 (12 slots sem linha
+#   + 29 linhas + 2, contado por script no bd696dc, idêntico ao 7e56a3b, onde o CI mediu 2215); no G, 13 slots sem linha + 81
+#   linhas + 2 = 96. Delta +53:
 #   faixasSobrepostasDaMesmaTabelaRecusadas 1, catalogoDaVersaoEscolheAFaixa 3, versaoForaDaFaixaRecusada 3,
 #   literalDaTrocaDoParCobreAsDuasVersoes 22, colunaCifradaNaoSaiComCofreAtrasado 7, anteriorConhecidoForaDaCompletude 9,
 #   chaveEstrangeiraRecusadaNaMigracao 8. Soma 53. Nativo 2215 -> 2268 (4 distros), Flatpak 1933 -> 1986. O piso_suite

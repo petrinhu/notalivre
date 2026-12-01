@@ -155,10 +155,10 @@ std::expected<std::vector<Migracao>, Erro> conferirSchemaDaCopia(const std::vect
     return std::vector<Migracao>(catalogo.begin(), catalogo.begin() + static_cast<std::ptrdiff_t>(n));
 }
 
-// Recusa toda chave estrangeira no SQL das migrações (DA-3.1d.19). A busca é por palavra inteira, sem distinguir maiúsculas,
-// e uma palavra só conta como inteira quando a borda dela não é letra ASCII, dígito nem sublinhado. Byte fora do ASCII
-// não é borda: a palavra colada a ele recusa (lado seguro). Comentário com a palavra também recusa, porque a busca não
-// entende SQL; o caso é deliberado e fica declarado aqui.
+// Recusa toda chave estrangeira no SQL das migrações (DA-3.1d.19). A busca é por palavra inteira, sem distinguir maiúsculas:
+// a borda antes e a depois da palavra só bloqueiam quando é letra ASCII, dígito ou sublinhado. Byte fora do ASCII conta como
+// borda, então a palavra colada a ele é inteira e recusa (lado seguro). Comentário com a palavra também recusa, porque a
+// busca não entende SQL; o caso é deliberado e fica declarado aqui.
 std::expected<void, Erro> recusarChaveEstrangeiraNaMigracao(std::span<const Migracao> migracoes)
 {
     for (const Migracao& migracao : migracoes) {
