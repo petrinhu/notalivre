@@ -79,6 +79,40 @@ foreach(nome IN ITEMS
     set_tests_properties(mid.persistencia.prova.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
 
+# Prazos de retenção (NL-3.1d, passo 3, DA-3.1d.9, .10 e .18): sem servidor, com relógio injetado. Um teste no CTest por
+# slot (mid.persistencia.retencao.<slot>), sem vírgula no nome (L-45).
+add_executable(tst_retencao tst_retencao.cpp)
+target_include_directories(tst_retencao PRIVATE ${CMAKE_SOURCE_DIR}/src/mid/persistencia)
+target_link_libraries(tst_retencao PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_warnings)
+
+foreach(nome IN ITEMS
+    anteriorGuardado48hComRelogioInjetado
+    copiaGuardada30DiasDepoisDoAnterior
+    anteriorRetidoNuncaSai
+    copiaSemAnteriorGuardada48hMais30Dias
+    relogioAtrasadoNaoRemove
+    limpezaBloqueadaComCofreAtrasado
+    copiaCitadaPelaMarcaNuncaSai
+    nomeForaDoPadraoNuncaSai)
+    nl_registra_teste_qt(NAME mid.persistencia.retencao.${nome} COMMAND tst_retencao ${nome})
+    set_tests_properties(mid.persistencia.retencao.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+endforeach()
+
+# Estado do banco e lugar da próxima troca (NL-3.1d, passo 3, DA-3.1d.7, .11 e .16, seção 2 do plano): sem servidor. Um teste
+# no CTest por slot (mid.persistencia.estado.<slot>), sem vírgula no nome (L-45).
+add_executable(tst_estado_migracao tst_estado_migracao.cpp)
+target_include_directories(tst_estado_migracao PRIVATE ${CMAKE_SOURCE_DIR}/src/mid/persistencia)
+target_link_libraries(tst_estado_migracao PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_warnings)
+
+foreach(nome IN ITEMS
+    estadoPelaVersaoEPelaMarca
+    anteriorAlheioRecusadoSemApagar
+    estadoInconsistenteRecusadoSemApagar
+    segundoAnteriorNoSegundoLugar)
+    nl_registra_teste_qt(NAME mid.persistencia.estado.${nome} COMMAND tst_estado_migracao ${nome})
+    set_tests_properties(mid.persistencia.estado.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+endforeach()
+
 # Adaptadores puros da cópia (NL-3.1c, passo 5, plano 5.2): semTextoDoServidor, ehDdlDoTemporario, primeirasEmbutidas e a
 # fonte de tempo. Um teste no CTest por slot (mid.persistencia.adaptadores.<slot>), sem vírgula no nome (L-45).
 add_executable(tst_adaptadores_copia tst_adaptadores_copia.cpp)
