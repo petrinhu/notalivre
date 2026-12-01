@@ -8,7 +8,10 @@
 #include <QDateTime>
 #include <QString>
 #include <QTimeZone>
+#include <QtCore/qtenvironmentvariables.h>
 #include <QtTest>
+
+#include <ctime>
 
 #include <optional>
 #include <span>
@@ -34,6 +37,15 @@ constexpr qint64 kDia = 24 * kHora;
 constexpr const char kTextoT[] = "20270110T120000Z";
 constexpr const char kTextoG[] = "20270115T080000Z";
 constexpr const char kTextoR[] = "20270125T080000Z";
+// Horário no buraco da transição do horário de verão de America/Sao_Paulo (2018-11-04, 00:00 vira 01:00): 00:30 não existe local.
+constexpr const char kTextoNoBuraco[] = "20181104T003000Z";
+
+// Fuso com transição, fixado antes do main: a leitura do nome não pode depender do fuso da máquina (ressalva A).
+[[maybe_unused]] const bool kFusoComTransicao = [] {
+    qputenv("TZ", "America/Sao_Paulo");
+    tzset();
+    return true;
+}();
 
 QDateTime instanteDoTexto(const char* texto)
 {
@@ -48,6 +60,9 @@ QDateTime referencia(const QByteArray& nome)
     }
     if (nome == "G") {
         return instanteDoTexto(kTextoG);
+    }
+    if (nome == "Y" || nome == "Z") {
+        return instanteDoTexto(kTextoNoBuraco);
     }
     return instanteDoTexto(kTextoR);
 }
@@ -209,6 +224,9 @@ void TstRetencao::copiaGuardada30DiasDepoisDoAnterior_data()
     QTest::newRow("um_segundo_antes_fica")
         << casoCopia(nomeCopia(true), false, 40 * kDia - 1, false, true, "R", 30 * kDia);
     QTest::newRow("no_prazo_sai") << casoCopia(nomeCopia(true), false, 40 * kDia, true, true, "R", 30 * kDia);
+    QTest::newRow("r_no_horario_de_verao_sai")
+        << casoCopia("copia-20270115T080000Z-0123456789abcdef-R20181104T003000Z.nlcopia", false, 0, true, true, "Y",
+                     30 * kDia);
 }
 
 void TstRetencao::copiaGuardada30DiasDepoisDoAnterior()
@@ -237,6 +255,8 @@ void TstRetencao::copiaSemAnteriorGuardada48hMais30Dias_data()
     QTest::newRow("um_segundo_antes_fica")
         << casoCopia(nomeCopia(false), false, 32 * kDia - 1, false, true, "G", 32 * kDia);
     QTest::newRow("no_prazo_sai") << casoCopia(nomeCopia(false), false, 32 * kDia, true, true, "G", 32 * kDia);
+    QTest::newRow("geracao_no_horario_de_verao_sai")
+        << casoCopia("copia-20181104T003000Z-0123456789abcdef.nlcopia", false, 0, true, true, "Z", 32 * kDia);
 }
 
 void TstRetencao::copiaSemAnteriorGuardada48hMais30Dias()
