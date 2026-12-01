@@ -53,7 +53,7 @@ public:
 /// Nome da trava de servidor da restauração (DA-3.1c.25), com o GET_LOCK e o RELEASE_LOCK da Foundation.
 inline constexpr QByteArrayView kNomeDaTravaDoRestauro = "nl_restauro";
 
-/// Consulta do banco reservado sobre a conexão do app. Só o nome kNomeDoTemporario chega à função de abrir conexão.
+/// Consulta do banco reservado sobre a conexão do app. Só os dois nomes reservados (o do BancoReservado escolhido) chegam à função de abrir conexão, e a sessão confere o nome exato ao abrir.
 class ConsultaSqlDoTemporario final : public ConsultaDoTemporario {
 public:
     ConsultaSqlDoTemporario(nl::foundation::sql::Executor& executor, AbrirConexaoPeloNome abrir);
