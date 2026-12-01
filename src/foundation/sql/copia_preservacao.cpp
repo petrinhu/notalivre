@@ -18,19 +18,12 @@
 #include <vector>
 
 namespace nl::foundation::sql {
-namespace {
 
-using nl::base::Erro;
+namespace detalhe {
 
-Erro preservacaoDivergente()
+nl::base::Erro preservacaoDivergente()
 {
-    return detalhe::erroCopia("migracao.preservacao_divergente", "a cópia migrada não preserva as linhas do banco");
-}
-
-Erro mudancaNaoSuportada()
-{
-    return detalhe::erroCopia("migracao.mudanca_nao_suportada",
-                              "a migração muda o tipo ou a chave de uma tabela, o que esta versão não suporta");
+    return erroCopia("migracao.preservacao_divergente", "a cópia migrada não preserva as linhas do banco");
 }
 
 // Mesmo valor: mesma alternativa e mesmo conteúdo. Nulo com nulo é igual; número por igualdade de inteiro, sem double.
@@ -49,6 +42,18 @@ bool mesmoValor(const Valor& esperado, const Valor& obtido)
             }
         },
         esperado);
+}
+
+} // namespace detalhe
+
+namespace {
+
+using nl::base::Erro;
+
+Erro mudancaNaoSuportada()
+{
+    return detalhe::erroCopia("migracao.mudanca_nao_suportada",
+                              "a migração muda o tipo ou a chave de uma tabela, o que esta versão não suporta");
 }
 
 // Chave primária igual nas duas versões: os mesmos nomes, na mesma ordem.
@@ -181,25 +186,25 @@ std::expected<std::vector<PreservacaoDaTabela>, Erro> planoDePreservacao(
 std::expected<void, Erro> conferirPaginaPreservada(const PreservacaoDaTabela& regra, const Linhas& real, const Linhas& temporario)
 {
     if (regra.comparacao == ComparacaoDaTabela::SoEmN && !temporario.isEmpty()) {
-        return std::unexpected(preservacaoDivergente());
+        return std::unexpected(detalhe::preservacaoDivergente());
     }
     if (real.size() != temporario.size()) {
-        return std::unexpected(preservacaoDivergente());
+        return std::unexpected(detalhe::preservacaoDivergente());
     }
     const qsizetype colunasDeN = static_cast<qsizetype>(regra.origem.size());
     for (qsizetype i = 0; i < real.size(); ++i) {
         if (real[i].size() != regra.colunasEmK) {
-            return std::unexpected(preservacaoDivergente());
+            return std::unexpected(detalhe::preservacaoDivergente());
         }
         if (temporario[i].size() != colunasDeN) {
-            return std::unexpected(preservacaoDivergente());
+            return std::unexpected(detalhe::preservacaoDivergente());
         }
         for (qsizetype j = 0; j < colunasDeN; ++j) {
             const auto indice = static_cast<std::size_t>(j);
             const std::optional<qsizetype>& origem = regra.origem[indice];
             const Valor& esperado = origem ? real[i][*origem] : regra.padrao[indice];
-            if (!mesmoValor(esperado, temporario[i][j])) {
-                return std::unexpected(preservacaoDivergente());
+            if (!detalhe::mesmoValor(esperado, temporario[i][j])) {
+                return std::unexpected(detalhe::preservacaoDivergente());
             }
         }
     }

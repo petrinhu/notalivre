@@ -41,6 +41,17 @@ struct PreservacaoDaTabela {
     std::vector<Valor> padrao;                         // por coluna de N; vale só onde a origem é vazia
 };
 
+namespace detalhe {
+
+/// Erro "migracao.preservacao_divergente", com texto fixo (NF-18). Definida em copia_preservacao.cpp.
+nl::base::Erro preservacaoDivergente();
+
+/// Mesmo valor: mesma alternativa e mesmo conteúdo; Nulo com Nulo é igual. Sem conversão para double ou texto (NF-19).
+/// Definida em copia_preservacao.cpp.
+bool mesmoValor(const Valor& esperado, const Valor& obtido);
+
+} // namespace detalhe
+
 /// Plano de preservação do par (k, N): uma regra por tabela de cat(N) que está em cat(k) ou só em N, sem a nl_migracao.
 /// Erros: "migracao.mudanca_nao_suportada", "copia.catalogo_invalido", e os de catalogoDaVersao.
 [[nodiscard]] std::expected<std::vector<PreservacaoDaTabela>, nl::base::Erro> planoDePreservacao(
@@ -51,6 +62,7 @@ struct PreservacaoDaTabela {
     const PreservacaoDaTabela& regra, const Linhas& real, const Linhas& temporario);
 
 /// Confere a nl_migracao: as linhas 1 a k iguais ao real e as linhas k+1 a N do catálogo. Erros: "migracao.preservacao_divergente".
+/// Assume catalogo[i] como a versão i+1, como catalogoDe garante (sequência 1 a N); esta função não a reconfere.
 [[nodiscard]] std::expected<void, nl::base::Erro> conferirNlMigracaoPreservada(
     ParVersoes par, std::span<const Migracao> catalogo, const Linhas& real, const Linhas& temporario);
 
