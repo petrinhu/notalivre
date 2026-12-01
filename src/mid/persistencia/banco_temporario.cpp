@@ -6,6 +6,8 @@
 #include "banco_temporario.h"
 
 #include <algorithm>
+#include <span>
+#include <string_view>
 
 namespace nl::mid::persistencia {
 namespace {
@@ -58,10 +60,15 @@ bool soTabelasDaCopiaMaisAMarca(const TemporarioLido& lido, const std::vector<QB
 
 static_assert(kTamanhoDaMarca == 16, "a tabela-marca tem BINARY(16): o DDL e o valor andam com este número");
 
+QByteArrayView nomeDoBanco(BancoReservado banco)
+{
+    return banco == BancoReservado::Segundo ? kNomeDoTemporario2 : kNomeDoTemporario;
+}
+
 bool ehNomeReservado(QByteArrayView nome)
 {
     const QByteArray minusculo = QByteArray(nome).toLower();
-    return QByteArrayView(minusculo) == kNomeDoTemporario;
+    return QByteArrayView(minusculo) == kNomeDoTemporario || QByteArrayView(minusculo) == kNomeDoTemporario2;
 }
 
 DecisaoDoResto decidirResto(const std::optional<TemporarioLido>& lido, const std::vector<QByteArray>& tabelasDaCopia)
@@ -69,34 +76,47 @@ DecisaoDoResto decidirResto(const std::optional<TemporarioLido>& lido, const std
     if (!lido) {
         return DecisaoDoResto::CriarNovo;
     }
+    const bool opcoesDaCriacao = QByteArrayView(lido->charset) == kCharsetDoTemporario
+                              && QByteArrayView(lido->collation) == kCollationDoTemporario;
     if (lido->tabelas.empty()) {
-        const bool opcoesDaCriacao = QByteArrayView(lido->charset) == kCharsetDoTemporario
-                                  && QByteArrayView(lido->collation) == kCollationDoTemporario;
         return opcoesDaCriacao ? DecisaoDoResto::ReaproveitarVazio : DecisaoDoResto::Recusar;
+    }
+    if (!opcoesDaCriacao) {
+        return DecisaoDoResto::Recusar;
     }
     if (!temTabelaDaMarca(*lido) || !soTabelasDaCopiaMaisAMarca(*lido, tabelasDaCopia)) {
         return DecisaoDoResto::Recusar;
     }
-    return DecisaoDoResto::ApagarECriar;
+    return DecisaoDoResto::ApagarTabelas;
+}
+
+const Ddl& ddlCriarTemporario(BancoReservado banco)
+{
+    static const Ddl primeiro = Ddl::de("CREATE DATABASE " NL_NOME_DO_TEMPORARIO " CHARACTER SET " NL_CHARSET_DO_TEMPORARIO
+                                        " COLLATE " NL_COLLATION_DO_TEMPORARIO);
+    static const Ddl segundo = Ddl::de("CREATE DATABASE " NL_NOME_DO_TEMPORARIO2 " CHARACTER SET " NL_CHARSET_DO_TEMPORARIO
+                                       " COLLATE " NL_COLLATION_DO_TEMPORARIO);
+    return banco == BancoReservado::Segundo ? segundo : primeiro;
 }
 
 const Ddl& ddlCriarTemporario()
 {
-    static const Ddl ddl = Ddl::de("CREATE DATABASE " NL_NOME_DO_TEMPORARIO " CHARACTER SET " NL_CHARSET_DO_TEMPORARIO
-                                   " COLLATE " NL_COLLATION_DO_TEMPORARIO);
-    return ddl;
+    return ddlCriarTemporario(BancoReservado::Primeiro);
 }
 
-const Ddl& ddlApagarTemporario()
+const Ddl& ddlApagarMarca(BancoReservado banco)
 {
-    static const Ddl ddl = Ddl::de("DROP DATABASE " NL_NOME_DO_TEMPORARIO);
-    return ddl;
+    static const Ddl primeiro = Ddl::de("DROP TABLE " NL_NOME_DO_TEMPORARIO "." NL_TABELA_DA_MARCA);
+    static const Ddl segundo = Ddl::de("DROP TABLE " NL_NOME_DO_TEMPORARIO2 "." NL_TABELA_DA_MARCA);
+    return banco == BancoReservado::Segundo ? segundo : primeiro;
 }
 
 const Ddl& ddlTabelaDaMarca()
 {
     static const Ddl ddl = Ddl::de("CREATE TABLE " NL_TABELA_DA_MARCA " (id INT NOT NULL PRIMARY KEY, valor BINARY("
-                                   NL_TEXTO(NL_TAMANHO_DA_MARCA) ") NOT NULL) ENGINE=InnoDB");
+                                   NL_TEXTO(NL_TAMANHO_DA_MARCA) ") NOT NULL, dona VARBINARY(256) NULL, versao_anterior INT NULL,"
+                                   " versao_nova INT NULL, troca_em DATETIME NULL, nome_da_copia VARBINARY(128) NULL,"
+                                   " resultado_pos_troca TINYINT NULL) ENGINE=InnoDB");
     return ddl;
 }
 
@@ -106,9 +126,60 @@ const Consulta& consultaGravarMarca()
     return consulta;
 }
 
-Resultado<bool> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
-                                   const std::vector<QByteArray>& tabelasDaCopia)
+Resultado<void> conferirLiteraisDoDescarte(std::span<const EntradaDeCopia> tabelas)
 {
+    static constexpr std::string_view kPrefixoPrimeiro = "DROP TABLE " NL_NOME_DO_TEMPORARIO ".";
+    static constexpr std::string_view kPrefixoSegundo = "DROP TABLE " NL_NOME_DO_TEMPORARIO2 ".";
+    for (const EntradaDeCopia& entrada : tabelas) {
+        const std::string_view nome = nl::foundation::sql::detalhe::vista(entrada.catalogo.tabela);
+        const auto primeiro = nl::foundation::sql::detalhe::depoisDe(
+            nl::foundation::sql::detalhe::vista(entrada.apagarNoPrimeiro.texto()), kPrefixoPrimeiro);
+        const auto segundo = nl::foundation::sql::detalhe::depoisDe(
+            nl::foundation::sql::detalhe::vista(entrada.apagarNoSegundo.texto()), kPrefixoSegundo);
+        if (!primeiro || *primeiro != nome || !segundo || *segundo != nome) {
+            return std::unexpected(nl::foundation::sql::detalhe::catalogoInvalido());
+        }
+    }
+    return {};
+}
+
+Resultado<std::vector<Ddl>> dropsDoResto(const TemporarioLido& lido, const AlvoDoDescarte& alvo)
+{
+    // A decisão inteira vem antes de qualquer DDL: uma tabela do resto sem entrada recusa a lista toda.
+    bool temMarca = false;
+    for (const nl::foundation::sql::TabelaBanco& tabela : lido.tabelas) {
+        if (QByteArrayView(tabela.nome) == kTabelaDaMarca) {
+            temMarca = true;
+            continue;
+        }
+        const bool noCatalogo = std::any_of(alvo.tabelas.begin(), alvo.tabelas.end(), [&tabela](const EntradaDeCopia& entrada) {
+            return QByteArrayView(entrada.catalogo.tabela) == QByteArrayView(tabela.nome);
+        });
+        if (!noCatalogo) {
+            return std::unexpected(erroDescarteIncompleto());
+        }
+    }
+    std::vector<Ddl> drops;
+    for (const EntradaDeCopia& entrada : alvo.tabelas) {
+        const bool presente = std::any_of(lido.tabelas.begin(), lido.tabelas.end(), [&entrada](const nl::foundation::sql::TabelaBanco& tabela) {
+            return QByteArrayView(tabela.nome) == QByteArrayView(entrada.catalogo.tabela);
+        });
+        if (presente) {
+            drops.push_back(alvo.banco == BancoReservado::Segundo ? entrada.apagarNoSegundo : entrada.apagarNoPrimeiro);
+        }
+    }
+    if (temMarca) {
+        drops.push_back(ddlApagarMarca(alvo.banco));
+    }
+    return drops;
+}
+
+Resultado<bool> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
+                                   const std::vector<QByteArray>& tabelasDaCopia, const AlvoDoDescarte& alvo)
+{
+    if (auto conferidos = conferirLiteraisDoDescarte(alvo.tabelas); !conferidos) {
+        return std::unexpected(conferidos.error());
+    }
     auto lido = consulta.lerTemporario();
     if (!lido) {
         return std::unexpected(lido.error());
@@ -119,47 +190,39 @@ Resultado<bool> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporar
     case DecisaoDoResto::ReaproveitarVazio:
         return false;
     case DecisaoDoResto::CriarNovo:
-        if (auto criado = ddl.executarDdl(ddlCriarTemporario()); !criado) {
+        if (auto criado = ddl.executarDdl(ddlCriarTemporario(alvo.banco)); !criado) {
             return std::unexpected(criado.error());
         }
         return true;
-    case DecisaoDoResto::ApagarECriar:
-        if (auto apagado = apagarTemporarioConferido(consulta, ddl); !apagado) {
+    case DecisaoDoResto::ApagarTabelas:
+        if (auto apagado = apagarTabelasConferido(consulta, ddl, alvo); !apagado) {
             return std::unexpected(apagado.error());
         }
-        if (auto criado = ddl.executarDdl(ddlCriarTemporario()); !criado) {
-            return std::unexpected(criado.error());
-        }
-        return true;
+        return false;
     }
     return std::unexpected(erroBancoOcupado());
 }
 
-Resultado<void> apagarTemporarioConferido(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl)
+Resultado<void> apagarTabelasConferido(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, const AlvoDoDescarte& alvo)
 {
-    if (auto apagado = ddl.executarDdl(ddlApagarTemporario()); !apagado) {
+    auto lido = consulta.lerTemporario();
+    if (!lido || !lido->has_value()) {
         return std::unexpected(erroDescarteIncompleto());
     }
-    auto lido = consulta.lerTemporario();
-    if (!lido || lido->has_value()) {
+    auto drops = dropsDoResto(lido->value(), alvo);
+    if (!drops) {
+        return std::unexpected(drops.error());
+    }
+    for (const Ddl& drop : *drops) {
+        if (auto apagado = ddl.executarDdl(drop); !apagado) {
+            return std::unexpected(erroDescarteIncompleto());
+        }
+    }
+    auto depois = consulta.lerTemporario();
+    if (!depois || !depois->has_value() || !depois->value().tabelas.empty()) {
         return std::unexpected(erroDescarteIncompleto());
     }
     return {};
-}
-
-const Ddl& ddlCriarTemporario(BancoReservado banco)
-{
-    static const Ddl primeiro = Ddl::de("CREATE DATABASE " NL_NOME_DO_TEMPORARIO " CHARACTER SET " NL_CHARSET_DO_TEMPORARIO
-                                        " COLLATE " NL_COLLATION_DO_TEMPORARIO);
-    static_cast<void>(banco);
-    return primeiro;
-}
-
-const Ddl& ddlApagarMarca(BancoReservado banco)
-{
-    static const Ddl ddl = Ddl::de("DROP TABLE nao_implementado");
-    static_cast<void>(banco);
-    return ddl;
 }
 
 } // namespace nl::mid::persistencia

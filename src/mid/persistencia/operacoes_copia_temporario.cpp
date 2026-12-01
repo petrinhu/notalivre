@@ -11,8 +11,10 @@
 #include <nl/foundation/sql/copia_banco.h>
 #include <nl/foundation/sql/migrador.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <string_view>
 #include <expected>
 #include <limits>
 #include <memory>
@@ -64,10 +66,41 @@ nl::base::Erro semTextoDoServidor(const nl::base::Erro& erro)
     return nl::base::Erro{codigo, std::nullopt, std::string(mensagemDoGrupo(codigo))};
 }
 
+namespace {
+
+// O prefixo de DROP TABLE de cada nome reservado, com o ponto. O resto tem de ser um identificador só (DA-3.1d.8).
+constexpr std::string_view kPrefixoDropDoPrimeiro = "DROP TABLE " NL_NOME_DO_TEMPORARIO ".";
+constexpr std::string_view kPrefixoDropDoSegundo = "DROP TABLE " NL_NOME_DO_TEMPORARIO2 ".";
+
+bool ehIdentificadorDeTabela(std::string_view nome)
+{
+    if (nome.empty()) {
+        return false;
+    }
+    return std::all_of(nome.begin(), nome.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    });
+}
+
+bool ehDropTableDoTrabalho(std::string_view texto)
+{
+    if (const auto resto = nl::foundation::sql::detalhe::depoisDe(texto, kPrefixoDropDoPrimeiro); resto) {
+        return ehIdentificadorDeTabela(*resto);
+    }
+    if (const auto resto = nl::foundation::sql::detalhe::depoisDe(texto, kPrefixoDropDoSegundo); resto) {
+        return ehIdentificadorDeTabela(*resto);
+    }
+    return false;
+}
+
+} // namespace
+
 bool ehDdlDoTemporario(const nl::foundation::sql::Ddl& ddl)
 {
-    const QByteArrayView texto = ddl.texto();
-    return texto == ddlCriarTemporario().texto() || texto == ddlApagarTemporario().texto();
+    const std::string_view texto = nl::foundation::sql::detalhe::vista(ddl.texto());
+    return texto == nl::foundation::sql::detalhe::vista(ddlCriarTemporario(BancoReservado::Primeiro).texto())
+        || texto == nl::foundation::sql::detalhe::vista(ddlCriarTemporario(BancoReservado::Segundo).texto())
+        || ehDropTableDoTrabalho(texto);
 }
 
 std::expected<std::span<const nl::foundation::sql::MigracaoEmbutida>, nl::base::Erro>

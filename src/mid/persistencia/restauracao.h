@@ -8,6 +8,8 @@
 
 #include <nl/mid/persistencia/copia_seguranca.h>
 
+#include "banco_temporario.h"
+
 namespace nl::mid::persistencia {
 
 /// Banco reservado restaurado e ainda vivo. Guarda só o que o descarte usa. Não faz entrada e saída no destrutor
@@ -29,8 +31,9 @@ public:
         friend Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao&, const CatalogoDeCopia&, const CopiaGerada&);
     };
 
-    BancoDeTrabalho(Chave, ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, ConexaoDoBancoReal& conexao) noexcept
-        : consulta_(&consulta), ddl_(&ddl), conexao_(&conexao)
+    BancoDeTrabalho(Chave, ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, ConexaoDoBancoReal& conexao,
+                    const AlvoDoDescarte& alvo) noexcept
+        : consulta_(&consulta), ddl_(&ddl), conexao_(&conexao), alvo_(alvo)
     {
     }
 
@@ -39,6 +42,7 @@ private:
     ConsultaDoTemporario* consulta_;
     DdlDoTemporario* ddl_;
     ConexaoDoBancoReal* conexao_;
+    AlvoDoDescarte alvo_;
 
     friend Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao&, const CatalogoDeCopia&, const CopiaGerada&);
     friend Resultado<void> descartar(BancoDeTrabalho&&);

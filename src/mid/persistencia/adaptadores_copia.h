@@ -25,7 +25,8 @@ namespace nl::mid::persistencia {
 /// pt-br, por grupo de código. Código copia.* passa como está. Sem caminho, nome ou valor (NF-18).
 [[nodiscard]] nl::base::Erro semTextoDoServidor(const nl::base::Erro& erro);
 
-/// Verdadeiro só para o CREATE e o DROP literais do temporário (banco_temporario.h); qualquer outro DDL é recusado.
+/// Verdadeiro só para os dois CREATE literais e para o DROP TABLE qualificado de cada tabela nos dois nomes reservados
+/// (banco_temporario.h); apagar o banco inteiro e qualquer outro DDL são recusados.
 [[nodiscard]] bool ehDdlDoTemporario(const nl::foundation::sql::Ddl& ddl);
 
 /// As n primeiras migrações embutidas, para migrarAsPrimeiras. n além da lista recusa com copia.schema_mais_novo (um
@@ -76,7 +77,7 @@ private:
     nl::foundation::sql::Executor executor_;
 };
 
-/// DDL do temporário: só os dois literais de banco_temporario.h. Único caminho de DROP do app (DA-3.1c.18).
+/// DDL do temporário: só os literais de banco_temporario.h. Único caminho de DROP do app (DA-3.1d.8: o banco nunca é apagado inteiro).
 class DdlSqlDoTemporario final : public DdlDoTemporario {
 public:
     DdlSqlDoTemporario(nl::foundation::sql::Executor& executor, AbrirConexaoPeloNome abrir,

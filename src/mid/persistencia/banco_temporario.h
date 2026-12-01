@@ -14,6 +14,7 @@
 
 #include <expected>
 #include <optional>
+#include <span>
 #include <vector>
 
 // Literais de SQL: o CREATE, o DROP, o DDL da marca e a conferência usam estas macros, juntadas por concatenação de
@@ -40,36 +41,54 @@ inline constexpr int kTamanhoDaMarca = NL_TAMANHO_DA_MARCA;
 enum class DecisaoDoResto : unsigned char {
     CriarNovo,          // não existe: criar
     ReaproveitarVazio,  // existe, sem tabela, com as opções da criação: usar sem DROP nem CREATE
-    ApagarECriar,       // com a tabela-marca e só tabelas da cópia: apagar e criar de novo
+    ApagarTabelas,      // com as opções da criação, a tabela-marca e só tabelas da cópia: DROP de cada uma, marca por último
     Recusar,            // qualquer outro caso: não apagar nada
 };
 
-/// Nome igual ao reservado, sem diferenciar maiúsculas de minúsculas (DA-3.1c.21).
+/// Alvo do descarte: o banco reservado e as entradas do catálogo, com o DROP literal de cada tabela (DA-3.1d.8).
+struct AlvoDoDescarte {
+    BancoReservado banco = BancoReservado::Primeiro;
+    std::span<const EntradaDeCopia> tabelas;
+};
+
+/// Nome do banco reservado escolhido (P6). Os literais de SQL ficam nas macros, não aqui.
+[[nodiscard]] QByteArrayView nomeDoBanco(BancoReservado banco);
+
+/// Nome igual a um dos dois reservados, sem diferenciar maiúsculas de minúsculas (DA-3.1c.21, P6).
 [[nodiscard]] bool ehNomeReservado(QByteArrayView nome);
 
-/// Regra única do resto (DA-3.1c.18). `tabelasDaCopia` são os nomes do catálogo deste binário, com a nl_migracao.
+/// Regra única do resto (DA-3.1c.18, DA-3.1d.8). `tabelasDaCopia` são os nomes do catálogo deste binário, com a nl_migracao.
 [[nodiscard]] DecisaoDoResto decidirResto(const std::optional<TemporarioLido>& lido,
                                           const std::vector<QByteArray>& tabelasDaCopia);
 
 /// DDL do temporário, todos literais (D4, NF-34 (c)).
-[[nodiscard]] const nl::foundation::sql::Ddl& ddlCriarTemporario();
-// Esboço do R (passo 4a): devolve o literal do primeiro para os dois nomes; o literal do segundo entra no G.
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlCriarTemporario(BancoReservado banco);
-// Esboço do R (passo 4a): o DROP TABLE da marca ainda não existe.
+/// Atalho do primeiro nome: as faixas de teste que comparam o CREATE usam este.
+[[nodiscard]] const nl::foundation::sql::Ddl& ddlCriarTemporario();
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlApagarMarca(BancoReservado banco);
-[[nodiscard]] const nl::foundation::sql::Ddl& ddlApagarTemporario();
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlTabelaDaMarca();
 [[nodiscard]] const nl::foundation::sql::Consulta& consultaGravarMarca();
 
-/// Prepara o banco reservado: a única função que decide o resto e emite o CREATE, com as mesmas constantes da
-/// conferência do caso vazio (DA-3.1c.18). Devolve true quando o banco foi criado agora (já é nosso) e false quando
-/// reaproveitou o vazio (ainda não é nosso até a marca passar, DA-3.1c.44). Erro: copia.banco_temporario_ocupado para
-/// resto alheio; copia.descarte_incompleto quando o resto a apagar não some.
-[[nodiscard]] Resultado<bool> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
-                                                 const std::vector<QByteArray>& tabelasDaCopia);
+/// Literais de descarte do catálogo: cada tabela tem o DROP TABLE do próprio nome, no banco de cada nome reservado.
+/// Erro: copia.catalogo_invalido, antes de qualquer DDL.
+[[nodiscard]] Resultado<void> conferirLiteraisDoDescarte(std::span<const EntradaDeCopia> tabelas);
 
-/// DROP do reservado e conferência no SCHEMATA de que ele sumiu. Qualquer falha: copia.descarte_incompleto.
-[[nodiscard]] Resultado<void> apagarTemporarioConferido(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl);
+/// DROP de cada tabela presente no resto, na ordem do catálogo, e a marca por último. Erro: copia.descarte_incompleto
+/// quando uma tabela do resto não tem entrada no catálogo; nada sai antes da decisão.
+[[nodiscard]] Resultado<std::vector<nl::foundation::sql::Ddl>> dropsDoResto(const TemporarioLido& lido,
+                                                                           const AlvoDoDescarte& alvo);
+
+/// Prepara o banco reservado: confere os literais, decide o resto e emite o CREATE quando for o caso. Devolve true quando
+/// o banco foi criado agora (já é nosso) e false quando reaproveitou o vazio ou esvaziou as tabelas do resto (ainda não é
+/// nosso até a marca passar, DA-3.1c.44). Erro: copia.banco_temporario_ocupado para resto alheio;
+/// copia.descarte_incompleto quando o resto a apagar não some.
+[[nodiscard]] Resultado<bool> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
+                                                 const std::vector<QByteArray>& tabelasDaCopia, const AlvoDoDescarte& alvo);
+
+/// DROP de cada tabela do resto pelo literal do alvo, com a marca por último, e conferência de que o banco ficou vazio.
+/// Qualquer falha: copia.descarte_incompleto.
+[[nodiscard]] Resultado<void> apagarTabelasConferido(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
+                                                     const AlvoDoDescarte& alvo);
 
 } // namespace nl::mid::persistencia
 
