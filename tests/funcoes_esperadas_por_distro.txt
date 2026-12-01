@@ -64,8 +64,30 @@
 #   5b3 e 5b3-c: sem efeito nas funções. Os slots novos estão em tests/integracao (job banco), fora do junitxml da unidade.
 #       Medido no run 46252445438 (SHA 7e56a3b, verde nos 20 jobs): 2215, igual a 5a67a58.
 # Flatpak: a estimativa de 1933 foi confirmada pelo medido do run 46252445438 (funcoes=1933 esperadas=1933).
-fedora45 2215
-ubuntu26.04 2215
-manjaro 2215
-mint22.3 2215
-flatpak 1933
+# NL-3.1d, passo 1 (G, ESTIMADO; o próximo run mede): tst_copia_catalogo, executável inteiro, sem guarda NL_FLATPAK_BUILD, entra
+#   no nativo e no Flatpak. Pela regra deste cabeçalho (funções sem linha + linhas + 2): base 43 (12 slots sem linha
+#   + 29 linhas + 2, contado por script no bd696dc, idêntico ao 7e56a3b, onde o CI mediu 2215); no G, 13 slots sem linha + 81
+#   linhas + 2 = 96. Delta +53:
+#   faixasSobrepostasDaMesmaTabelaRecusadas 1, catalogoDaVersaoEscolheAFaixa 3, versaoForaDaFaixaRecusada 3,
+#   literalDaTrocaDoParCobreAsDuasVersoes 22, colunaCifradaNaoSaiComCofreAtrasado 7, anteriorConhecidoForaDaCompletude 9,
+#   chaveEstrangeiraRecusadaNaMigracao 8. Soma 53. Nativo 2215 -> 2268 (4 distros), Flatpak 1933 -> 1986. O piso_suite
+#   (flatpak/piso_suite.txt) não muda: o executável é uma entrada de CTest, que já existia.
+# NL-3.1d, passo 2 (G, ESTIMADO; o próximo run mede): tst_copia_preservacao, executável inteiro, sem guarda NL_FLATPAK_BUILD,
+#   entra no nativo e no Flatpak. Pela regra deste cabeçalho (funções sem linha + linhas + 2), contado por script no arquivo
+#   tests/unit/foundation/sql/tst_copia_preservacao.cpp: 0 slots sem linha + 32 linhas + 2 = 34. Delta +34:
+#   migracao preservação, 8 slots com _data, 32 linhas. Nativo 2268 -> 2302 (4 distros), Flatpak 1986 -> 2020. A entrada nova
+#   do CTest entra no piso_suite (flatpak/piso_suite.txt, 485 -> 486).
+# NL-3.1d, passo 3 (G, ESTIMADO; o próximo run mede): +91 por distro (tst_retencao 33 linhas + 8 entradas x 2 = 49; tst_estado_migracao 34 linhas + 4 entradas x 2 = 42). Nativo 2302 -> 2393 (4 distros), Flatpak 2020 -> 2111.
+# NL-3.1d, passo 3, ressalva A (G, ESTIMADO; o próximo run mede): +2 por distro (2 linhas novas no buraco do horário de verão em tst_retencao, 33 para 35). Nativo 2393 -> 2395, Flatpak 2111 -> 2113.
+# NL-3.1d, passo 4a (G, ESTIMADO; o próximo run mede): +16 por distro. Quatro entradas novas de tst_prova_restauracao (descarteSemDropDatabase 2 linhas, descarteApagaAMarcaPorUltimo 2, restoComMarcaEParteDoCatalogoApagadoPorTabela 6, segundoNomeNasGuardasDoReservado 2): (linhas + 2) cada = 20. ehDdlDoTemporarioAceitaSoOsLiterais de 8 para 3 linhas = -5. Linha nova do CISO (resto_com_charset_diferente) em restoVazioComOpcaoDiferenteRecusado = +1. 20 - 5 + 1 = 16. Nativo 2395 -> 2411, Flatpak 2113 -> 2129.
+# NL-3.1d, passo 4b (G, ESTIMADO; o próximo run mede): +14 por distro. Conta por script (conta_pisos.py, na pasta do G): 2 entradas novas, segundoNomeSoComOPrimeiroPreso (5 linhas + 2 = 7) e descarteSemPreparoConfereOsLiterais (1 + 2 = 3); e o crescimento de tst_prova_restauracao, segundoNomeNasGuardasDoReservado 2 para 5 (+3) e restoVazioComOpcaoDiferenteRecusado 3 para 4 (+1). Nativo 2411 -> 2425 (4 distros), Flatpak 2129 -> 2143.
+# NL-3.1d, passo 5a (G, ESTIMADO; o próximo run mede): +13 por distro. tst_migracao_trava (entrada que já existia): posseSoComUmDoServidor 7 linhas e usoSoComZeroOuUmDoServidor 6 linhas. Conta por script (conta_pisos_5a.py, na pasta do G). Nativo 2425 -> 2438 (4 distros), Flatpak 2143 -> 2156 (o executável não tem guarda NL_FLATPAK_BUILD).
+# NL-3.1d, passo 5b (G, ESTIMADO; o próximo run mede): +28 por distro (tst_escrita_no_banco, 3 entradas novas, cada uma com linhas + 2: 6+2, 7+2, 9+2; conta por script, conta_pisos_5b.py na pasta do G). Nativo 2438 -> 2466 (4 distros), Flatpak 2156 -> 2184.
+# NL-3.1d, RAII da porta (G, ESTIMADO; o próximo run mede): +4 por distro (excecaoDoCorpoFazRollbackESoltaATrava, 1 entrada nova com 2 linhas: 2+2). Conta por script (conta_pisos_5b.py na pasta do G). Nativo 2466 -> 2470, Flatpak 2184 -> 2188.
+# NL-3.1d, passo 5c (G, ESTIMADO; o próximo run mede): +15 por distro (tst_transacao, entrada nova com dois slots: transacaoConduzidaPorCaminho 10 linhas e excecaoDoCorpoDesfazERepropaga 3 linhas, 13 + 2 = 15; conta por script, conta_pisos_5c.py na pasta do G). Os dois slots de integração do executor só somam no CI (slots: 73), não aqui. Nativo 2470 -> 2485 (4 distros), Flatpak 2188 -> 2203.
+# NL-3.1d, passo 6a1 (G, ESTIMADO; o próximo run mede): +7 por distro (tst_migracao_trava, entrada que já existia: respostaDaSolturaPorForma, 7 linhas). Conta por script (conta_pisos_6a1.py, na pasta do G). Nativo 2485 -> 2492 (4 distros), Flatpak 2203 -> 2210. Os dois slots de integração (travas e executor) só somam no CI (slots: 75), não aqui.
+fedora45 2492
+ubuntu26.04 2492
+manjaro 2492
+mint22.3 2492
+flatpak 2210

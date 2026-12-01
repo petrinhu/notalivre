@@ -112,15 +112,15 @@ ANTIGOS=(
     'if (quantidade < 0 || quantidade > corpoTamanho_ - consumido_) {'
     'if (ehNomeReservado(*real)) {'
     'if (!temTabelaDaMarca(*lido) || !soTabelasDaCopiaMaisAMarca(*lido, tabelasDaCopia)) {'
-    'static_cast<void>(descartarNosso(ops_.consulta, ops_.ddl, ops_.conexao));'
+    'static_cast<void>(descartarNosso(ops_.consulta, ops_.ddl, ops_.conexao, alvo_));'
     'if (!daCopia->has_value() || !linhasIguais(daTemp, **daCopia)) {'
     'if (conferido->sha256() != copia.sha256) {'
     'return std::unexpected(tabelaForaDoCatalogo());'
     'if (copia.size() > catalogo.size()) {'
-    'if (!ehNomeReservado(*banco)) {'
+    'if (QByteArrayView(*banco) != nomeDoBanco(alvo_.banco)) {'
     '!tabelasIguais(tabelaReal, **encontrada)'
     'return QByteArrayView(tabela.nome) == kNomeDaMigracao'
-    'static_cast<void>(descartarNosso(ops_.consulta, ops_.ddl, ops_.conexao));'
+    'static_cast<void>(descartarNosso(ops_.consulta, ops_.ddl, ops_.conexao, alvo_));'
     'if (conferido->sha256() != copia.sha256) {'
 )
 NOVOS=(
@@ -138,7 +138,7 @@ NOVOS=(
     'if (conferido->sha256() != copia.sha256 && false) {'
     'if (catalogo.empty()) { return std::unexpected(tabelaForaDoCatalogo()); } continue;'
     'if (copia.size() > catalogo.size() && false) {'
-    'if (!ehNomeReservado(*banco) && false) {'
+    'if (QByteArrayView(*banco) != nomeDoBanco(alvo_.banco) && false) {'
     '!tabelasIguais(tabelaReal, tabelaReal)'
     'return true || QByteArrayView(tabela.nome) == kNomeDaMigracao'
     'static_cast<void>(ops_.conexao.destravar(Trava::RestauroDoTemporario)); /* mutante: sem descarte na falha */'
@@ -222,7 +222,7 @@ FAILS=(
     'FAIL!  : TstProvaRestauracao::sessaoForaDoTemporarioNaoEscreve() Compared values are not the same'
     'FAIL!  : TstCopiaCatalogo::estruturaDivergenteRecusada(tipo) Compared values are not the same'
     'FAIL!  : TstProvaRestauracao::restoAlheioRecusadoSemApagar(marca com tabela fora do catalogo) Compared values are not the same'
-    "FAIL!  : TstProvaRestauracao::limpezaQueFalhaDevolveOErroPrimario(DROP que falha) 'mundo.ops.diario.contains(QStringLiteral(\"ddl:DROP DATABASE notalivre_restauro\"))' returned FALSE."
+    "FAIL!  : TstProvaRestauracao::limpezaQueFalhaDevolveOErroPrimario(DROP que falha) 'contagemDe(mundo.ops.diario, QStringLiteral(\"ddl:DROP TABLE notalivre_restauro.\")) > 0' returned FALSE."
     'FAIL!  : TstProvaRestauracao::arquivoTrocadoComCabecalhoRuimRecusadoPelaIdentidade() Compared values are not the same'
 )
 

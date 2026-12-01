@@ -47,7 +47,7 @@ void zerarTentativasDeConexao() noexcept;                     // conexao.cpp
 [[nodiscard]] std::expected<void, nl::base::Erro> aplicarModoAberto(MYSQL* conexao);     // modo_aberto.cpp
 [[nodiscard]] std::expected<void, nl::base::Erro> aplicarModoFixado(MYSQL* conexao, const QByteArray& impressao); // modo_fixado.cpp
 [[nodiscard]] std::expected<void, nl::base::Erro> reexecutarSemVinculo(MYSQL* conexao);  // preparado.cpp
-[[nodiscard]] std::expected<void, nl::base::Erro> executarTransacao(MYSQL* conexao, bool& emTransacao, Executor& executor, const std::function<std::expected<void, nl::base::Erro>(Executor&)>& corpo); // transacao.cpp
+[[nodiscard]] std::expected<void, nl::base::Erro> executarTransacao(Executor& executor, const std::function<std::expected<void, nl::base::Erro>(Executor&)>& corpo); // transacao_mysql.cpp
 
 [[nodiscard]] nl::base::Erro erroDeConexao(unsigned erro, const char* mensagem);   // erros.cpp
 [[nodiscard]] nl::base::Erro erroDePreparo(unsigned erro, const char* mensagem);   // erros.cpp

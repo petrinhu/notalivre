@@ -34,6 +34,9 @@ namespace nl::mid::persistencia {
 template <typename T>
 using Resultado = std::expected<T, nl::base::Erro>;
 
+/// Qual dos dois bancos reservados de trabalho (P6). O nome da Foundation colide com a classe BancoDeTrabalho do Mid.
+using BancoReservado = nl::foundation::sql::BancoDeTrabalho;
+
 class BancoDeTrabalho;
 
 /// Linhas por transação de inserção no temporário: uma transação por página (DA-3.1c.33).
@@ -111,8 +114,8 @@ public:
 class ConsultaDoTemporario {
 public:
     virtual ~ConsultaDoTemporario() = default;
-    [[nodiscard]] virtual Resultado<std::optional<TemporarioLido>> lerTemporario() = 0;
-    [[nodiscard]] virtual Resultado<std::unique_ptr<SessaoDeLeitura>> abrirSessaoDeLeitura() = 0;
+    [[nodiscard]] virtual Resultado<std::optional<TemporarioLido>> lerTemporario(BancoReservado banco) = 0;
+    [[nodiscard]] virtual Resultado<std::unique_ptr<SessaoDeLeitura>> abrirSessaoDeLeitura(BancoReservado banco) = 0;
 };
 
 /// Segunda conexão de escrita, presa ao banco reservado pela fábrica. Nenhuma escrita entra antes do nome conferido.
@@ -137,7 +140,7 @@ public:
     virtual ~DdlDoTemporario() = default;
     /// DDL literal pela conexão real: o CREATE e o DROP do reservado (banco_temporario.h), e mais nada.
     [[nodiscard]] virtual Resultado<void> executarDdl(const nl::foundation::sql::Ddl& ddl) = 0;
-    [[nodiscard]] virtual Resultado<std::unique_ptr<SessaoDeEscrita>> abrirSessaoDeEscrita() = 0;
+    [[nodiscard]] virtual Resultado<std::unique_ptr<SessaoDeEscrita>> abrirSessaoDeEscrita(BancoReservado banco) = 0;
 };
 
 /// Arquivo de cópia nova: as partes entram pelo dispositivo; publicar dá o nome final; sem publicar, descarta.

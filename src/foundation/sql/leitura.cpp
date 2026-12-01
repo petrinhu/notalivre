@@ -111,7 +111,7 @@ std::expected<Linhas, nl::base::Erro> lerLinhas(MYSQL_STMT* stmt)
                 continue;
             }
             const unsigned long lido = std::min(tamanhos[i], static_cast<unsigned long>(buffers[i].size()));
-            bytes[i] = buffers[i].left(static_cast<qsizetype>(lido));
+            bytes[i] = QByteArray(buffers[i].constData(), static_cast<qsizetype>(lido));
             if (erros[i] != 0) {
                 QByteArray real(static_cast<qsizetype>(tamanhos[i]), '\0');
                 MYSQL_BIND releitura = ligacoes[i];

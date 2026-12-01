@@ -74,9 +74,49 @@ foreach(nome IN ITEMS
     sessaoDeLeituraForaDoTemporarioRecusada
     mensagensSemCaminhoNomeOuValor
     conferenciaComLinhaAMaisOuAMenosReprova
-    marcaQueFalhaNoReaproveitamentoNaoApaga)
+    marcaQueFalhaNoReaproveitamentoNaoApaga
+    descarteSemDropDatabase
+    descarteApagaAMarcaPorUltimo
+    restoComMarcaEParteDoCatalogoApagadoPorTabela
+    segundoNomeNasGuardasDoReservado
+    segundoNomeSoComOPrimeiroPreso
+    descarteSemPreparoConfereOsLiterais)
     nl_registra_teste_qt(NAME mid.persistencia.prova.${nome} COMMAND tst_prova_restauracao ${nome})
     set_tests_properties(mid.persistencia.prova.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+endforeach()
+
+# Prazos de retenção (NL-3.1d, passo 3, DA-3.1d.9, .10 e .18): sem servidor, com relógio injetado. Um teste no CTest por
+# slot (mid.persistencia.retencao.<slot>), sem vírgula no nome (L-45).
+add_executable(tst_retencao tst_retencao.cpp)
+target_include_directories(tst_retencao PRIVATE ${CMAKE_SOURCE_DIR}/src/mid/persistencia)
+target_link_libraries(tst_retencao PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_warnings)
+
+foreach(nome IN ITEMS
+    anteriorGuardado48hComRelogioInjetado
+    copiaGuardada30DiasDepoisDoAnterior
+    anteriorRetidoNuncaSai
+    copiaSemAnteriorGuardada48hMais30Dias
+    relogioAtrasadoNaoRemove
+    limpezaBloqueadaComCofreAtrasado
+    copiaCitadaPelaMarcaNuncaSai
+    nomeForaDoPadraoNuncaSai)
+    nl_registra_teste_qt(NAME mid.persistencia.retencao.${nome} COMMAND tst_retencao ${nome})
+    set_tests_properties(mid.persistencia.retencao.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+endforeach()
+
+# Estado do banco e lugar da próxima troca (NL-3.1d, passo 3, DA-3.1d.7, .11 e .16, seção 2 do plano): sem servidor. Um teste
+# no CTest por slot (mid.persistencia.estado.<slot>), sem vírgula no nome (L-45).
+add_executable(tst_estado_migracao tst_estado_migracao.cpp)
+target_include_directories(tst_estado_migracao PRIVATE ${CMAKE_SOURCE_DIR}/src/mid/persistencia)
+target_link_libraries(tst_estado_migracao PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_warnings)
+
+foreach(nome IN ITEMS
+    estadoPelaVersaoEPelaMarca
+    anteriorAlheioRecusadoSemApagar
+    estadoInconsistenteRecusadoSemApagar
+    segundoAnteriorNoSegundoLugar)
+    nl_registra_teste_qt(NAME mid.persistencia.estado.${nome} COMMAND tst_estado_migracao ${nome})
+    set_tests_properties(mid.persistencia.estado.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
 
 # Adaptadores puros da cópia (NL-3.1c, passo 5, plano 5.2): semTextoDoServidor, ehDdlDoTemporario, primeirasEmbutidas e a
@@ -96,4 +136,17 @@ foreach(nome IN ITEMS
     familiaPelaVersao)
     nl_registra_teste_qt(NAME mid.persistencia.adaptadores.${nome} COMMAND tst_adaptadores_copia ${nome})
     set_tests_properties(mid.persistencia.adaptadores.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+endforeach()
+
+# Porta de escrita (NL-3.1d, passo 5b, DA-3.1d.3): sem servidor, com a frente falsa. Um teste no CTest por slot (mid.persistencia.escrita.<slot>), sem vírgula no nome (L-45).
+add_executable(tst_escrita_no_banco tst_escrita_no_banco.cpp)
+target_link_libraries(tst_escrita_no_banco PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_warnings)
+
+foreach(nome IN ITEMS
+    escritaDuranteMigracaoRecusada
+    escritaComSchemaDiferenteRecusada
+    escritaSoltaATravaEmTodoCaminho
+    excecaoDoCorpoFazRollbackESoltaATrava)
+    nl_registra_teste_qt(NAME mid.persistencia.escrita.${nome} COMMAND tst_escrita_no_banco ${nome})
+    set_tests_properties(mid.persistencia.escrita.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()

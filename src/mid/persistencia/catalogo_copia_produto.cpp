@@ -5,6 +5,8 @@
 
 #include "nl/mid/persistencia/catalogo_copia_produto.h"
 
+#include "banco_temporario.h"
+
 #include <utility>
 
 namespace nl::mid::persistencia {
@@ -16,6 +18,8 @@ CatalogoDeCopia catalogoDoProduto(QByteArray versaoDoApp)
         nl::foundation::sql::entradaMigracoes(),
         nl::foundation::sql::Consulta::de("SELECT COUNT(*) FROM nl_migracao"),
         true,
+        nl::foundation::sql::Ddl::de("DROP TABLE " NL_NOME_DO_TEMPORARIO ".nl_migracao"),
+        nl::foundation::sql::Ddl::de("DROP TABLE " NL_NOME_DO_TEMPORARIO2 ".nl_migracao"),
     });
     catalogo.versaoDoApp = std::move(versaoDoApp);
     return catalogo;

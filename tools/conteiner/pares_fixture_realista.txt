@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
+# Pares da fixture realista (NL-3.1d, passo 11, decisão 1 do CTO, resposta do líder à P3: "fixture grande em 2"). Formato de
+# matriz_banco.txt: distro e nome do servidor. Cada distro entra inteira nesta lista ou fica de fora (conferido pelo harness).
+ubuntu26.04 mysql84
+ubuntu26.04 mariadb118

@@ -22,8 +22,8 @@ foreach(slot IN ITEMS sessaoPadrao modoAberto modoFixadoImpressaoCerta modoFixad
                        TIMEOUT 120)  # teto explícito: um servidor travado não segura o par por 1500 s
 endforeach()
 
-# Executor SQL da Foundation sql (NL-3.1a, bloco I-R): 27 slots, um por comportamento, no mesmo label banco. Os quatro slots
-# acima são os do critério 4 de TLS; estes 27 são os do executor. Cada slot é um processo, com uma linha NL-CONECTOR e uma NL-TLS.
+# Executor SQL da Foundation sql (NL-3.1a, bloco I-R; 30 slots desde o NL-3.1d, passo 6a1): 30 slots, um por comportamento, no mesmo label banco. Os quatro slots
+# acima são os do critério 4 de TLS; estes 30 são os do executor. Cada slot é um processo, com uma linha NL-CONECTOR e uma NL-TLS.
 add_executable(tst_executor_banco tst_executor_banco.cpp)
 target_include_directories(tst_executor_banco PRIVATE ${NL_MARIADB_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/src/foundation/sql/privado)
 target_compile_definitions(tst_executor_banco PRIVATE "NL_MARIADB_PREFIXO_DO_BUILD=\"${NL_MARIADB_PREFIX}\"")
@@ -31,11 +31,12 @@ target_link_libraries(tst_executor_banco PRIVATE Qt6::Core Qt6::Test nl_foundati
 foreach(slot IN ITEMS
         conexaoNoModoDaFamilia conexaoLocalSemTls modoFixadoImpressaoCertaAbre modoFixadoImpressaoTrocadaRecusa
         impressaoTrocadaComVariavelDeAmbienteRecusa metodoForaDaListaRecusado modoFixadoAutenticaComCacheVazio
-        parametroComAspasNaoInjeta blobTodosOsBytesIdaEVolta textoComNulNoMeioIdaEVolta textoComTamanhoExatoDoBuffer
+        parametroComAspasNaoInjeta blobTodosOsBytesIdaEVolta valorDoTamanhoDoBufferNaoMudaComALinhaSeguinte
+        textoComNulNoMeioIdaEVolta textoComTamanhoExatoDoBuffer
         textoMaiorQueOBufferVoltaInteiro utf8mb4QuatroBytesIdaEVolta valorLongoRecusadoNoModoEstrito
         quantidadeDeParametrosDiferenteRecusada rePrepareSemNovoVinculoRecusado multiStatementsDesligado
         localInfileDesligado arquivoDeOpcoesIgnorado quedaDeConexaoViraErro transacaoComFalhaDesfaz
-        transacaoComSucessoGrava ddlEmTransacaoRecusado transacaoAninhadaRecusada senhaNaoApareceEmErroNemLog
+        transacaoComSucessoGrava transacaoComExcecaoDesfazERepropaga rollbackFalhoFechaASessao ddlEmTransacaoRecusado transacaoAninhadaRecusada senhaNaoApareceEmErroNemLog
         dataNaoMudaComFusoDaSessao senhaDoConectorZeradaDepoisDeConectar)
   nl_registra_teste_qt(NAME integracao.banco.executor.${slot} COMMAND tst_executor_banco ${slot})
   set_tests_properties(integracao.banco.executor.${slot} PROPERTIES
@@ -84,13 +85,29 @@ target_compile_definitions(tst_copia_banco PRIVATE "NL_MARIADB_PREFIXO_DO_BUILD=
 target_link_libraries(tst_copia_banco PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_foundation_cripto ${NL_MARIADB_LIB} nl_warnings)
 foreach(slot IN ITEMS
         tabelaForaDoCatalogoNaoGeraArquivo copiaEsperaATravaDaBase copiaSemTextoClaroDaFixture
-        copiaERestauracaoIgualLinhaALinha restauradoDecifraComAChaveDeSempre bancoRealIntactoDepoisDaProva
+        copiaERestauracaoIgualLinhaALinha restauradoDecifraComAChaveDeSempre bancoRealIntactoDepoisDaProva restoSemDropDatabase
         estruturaDivergenteRecusada restauracaoDivergenteReprova restoAlheioNaoEApagado
         restoDeTentativaAnteriorEApagado restoVazioReaproveitado restoVazioComOutraCollationRecusado
         bancoRealRecusadoAntesDeQualquerDdl provaEsperaATravaDoTemporario copiaDeSchemaMaisNovoRecusadaSemEscrita
         copiaGrandeMedida sessaoDoTemporarioConfereOBancoAoAbrir)
   nl_registra_teste_qt(NAME integracao.banco.copia.${slot} COMMAND tst_copia_banco ${slot})
   set_tests_properties(integracao.banco.copia.${slot} PROPERTIES
+                       LABELS banco
+                       TIMEOUT 120
+                       RESOURCE_LOCK notalivre_restauro)
+endforeach()
+
+# Travas no banco (NL-3.1d, passo 5, DA-3.1d.2 e .3): posse, reentrância e commit do DDL; a porta de escrita entra no 5b. Banco próprio, `notalivre_teste_travas`. RESOURCE_LOCK notalivre_restauro, pela regra 5.1 do plano: os slots dividem o banco e a trava dele.
+add_executable(tst_travas_banco tst_travas_banco.cpp)
+target_include_directories(tst_travas_banco PRIVATE ${NL_MARIADB_INCLUDE_DIR})
+target_compile_definitions(tst_travas_banco PRIVATE "NL_MARIADB_PREFIXO_DO_BUILD=\"${NL_MARIADB_PREFIX}\"")
+target_link_libraries(tst_travas_banco PRIVATE Qt6::Core Qt6::Test nl_foundation_sql nl_mid_persistencia ${NL_MARIADB_LIB} nl_warnings)
+foreach(slot IN ITEMS
+        travaDaBaseReentranteNasDuasFamilias posseDaTravaConferidaPeloServidor travaAtravessaOCommitDoDdl
+        travaDaMigracaoEmCursoVistaPorOutraSessao usoSemBancoNaConexaoNaoEhLivre escritaAlheiaEsperaATrava
+        solturaQueASessaoNaoSeguraRecusada)
+  nl_registra_teste_qt(NAME integracao.banco.travas.${slot} COMMAND tst_travas_banco ${slot})
+  set_tests_properties(integracao.banco.travas.${slot} PROPERTIES
                        LABELS banco
                        TIMEOUT 120
                        RESOURCE_LOCK notalivre_restauro)

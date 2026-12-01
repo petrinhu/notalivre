@@ -15,6 +15,7 @@ add_library(nl_foundation_sql STATIC
     preparado.cpp
     leitura.cpp
     transacao.cpp
+    transacao_mysql.cpp
     erros.cpp
     executor.cpp
     migracao_catalogo.cpp
@@ -25,11 +26,16 @@ add_library(nl_foundation_sql STATIC
     copia_escrita.cpp
     copia_leitura.cpp
     copia_catalogo.cpp
+    copia_versoes.cpp
+    copia_troca.cpp
+    copia_anterior.cpp
     copia_migracoes.cpp
     copia_isolamento.cpp
     copia_estrutura.cpp
     copia_geracao_banco.cpp
-    copia_restauracao_banco.cpp)
+    copia_restauracao_banco.cpp
+    copia_preservacao.cpp
+    copia_preservacao_nl_migracao.cpp)
 target_include_directories(nl_foundation_sql PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(nl_foundation_sql PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/privado ${NL_MARIADB_INCLUDE_DIR})
 target_link_libraries(nl_foundation_sql PUBLIC nl_foundation_base Qt6::Core)

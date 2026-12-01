@@ -312,9 +312,10 @@ Resultado<GeracaoPendente> geracaoNaTransacao(OperacoesDaGeracao& ops, const Cat
 // ---------------------------------------------------------------------------------------------------------------------
 // Descarte: só o caminho do banco que é nosso (plano 2.3)
 
-Resultado<void> descartarNosso(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, ConexaoDoBancoReal& conexao)
+Resultado<void> descartarNosso(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, ConexaoDoBancoReal& conexao,
+                               const AlvoDoDescarte& alvo)
 {
-    auto apagado = apagarTemporarioConferido(consulta, ddl);
+    auto apagado = apagarTabelasConferido(consulta, ddl, alvo);
     auto soltou = conexao.destravar(Trava::RestauroDoTemporario);
     if (!apagado) {
         return std::unexpected(apagado.error());
@@ -331,9 +332,11 @@ Resultado<void> descartarNosso(ConsultaDoTemporario& consulta, DdlDoTemporario& 
 class Restauracao {
 public:
     Restauracao(OperacoesDaRestauracao& ops, const CatalogoDeCopia& catalogo, const CopiaGerada& copia)
-        : ops_(ops), catalogo_(catalogo), copia_(copia)
+        : ops_(ops), catalogo_(catalogo), copia_(copia), alvo_{BancoReservado::Primeiro, catalogo.tabelas}
     {
     }
+
+    const AlvoDoDescarte& alvo() const { return alvo_; }
 
     // Em falha, descarta o que a restauração criou (só depois de o banco ser nosso) e solta a trava. A causa é o erro da
     // passada que falhou; o erro da limpeza não o substitui (DA-3.1c.39, ponto 5).
@@ -347,7 +350,7 @@ public:
             return {};
         }
         if (temporarioNosso_) {
-            static_cast<void>(descartarNosso(ops_.consulta, ops_.ddl, ops_.conexao));
+            static_cast<void>(descartarNosso(ops_.consulta, ops_.ddl, ops_.conexao, alvo_));
         } else {
             static_cast<void>(ops_.conexao.destravar(Trava::RestauroDoTemporario));
         }
@@ -361,11 +364,12 @@ private:
         if (!schema) {
             return std::unexpected(schema.error());
         }
-        auto criado = prepararTemporario(ops_.consulta, ops_.ddl, nomesDasTabelas(catalogo_));
+        auto criado = prepararTemporario(ops_.consulta, ops_.ddl, nomesDasTabelas(catalogo_), catalogo_.tabelas);
         if (!criado) {
             return std::unexpected(criado.error());
         }
-        temporarioNosso_ = *criado;   // reaproveitado: nosso só depois da marca (DA-3.1c.44)
+        alvo_.banco = criado->banco;
+        temporarioNosso_ = criado->criado;   // reaproveitado: nosso só depois da marca (DA-3.1c.44)
         return gravarNoTemporario(*schema);
     }
 
@@ -386,7 +390,7 @@ private:
     // (f), (g) e (h): segunda conexão, nome conferido antes de qualquer escrita, marca, migração e as seções.
     Resultado<void> gravarNoTemporario(const std::vector<nl::foundation::sql::Migracao>& schema)
     {
-        auto sessao = ops_.ddl.abrirSessaoDeEscrita();
+        auto sessao = ops_.ddl.abrirSessaoDeEscrita(alvo_.banco);
         if (!sessao) {
             return std::unexpected(sessao.error());
         }
@@ -394,7 +398,7 @@ private:
         if (!banco) {
             return std::unexpected(banco.error());
         }
-        if (!ehNomeReservado(*banco)) {
+        if (QByteArrayView(*banco) != nomeDoBanco(alvo_.banco)) {
             return std::unexpected(erroSessaoFora());
         }
         const QByteArray valor = ops_.tempo.aleatorio16();
@@ -516,6 +520,7 @@ private:
     OperacoesDaRestauracao& ops_;
     const CatalogoDeCopia& catalogo_;
     const CopiaGerada& copia_;
+    AlvoDoDescarte alvo_;
     bool temporarioNosso_ = false;
 };
 
@@ -614,16 +619,16 @@ Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao& operacoes, const Ca
         return std::unexpected(executada.error());
     }
     if (!soltou) {
-        static_cast<void>(descartarNosso(operacoes.consulta, operacoes.ddl, operacoes.conexao));
+        static_cast<void>(descartarNosso(operacoes.consulta, operacoes.ddl, operacoes.conexao, restauracao.alvo()));
         return std::unexpected(soltou.error());
     }
     return Resultado<BancoDeTrabalho>(std::in_place, BancoDeTrabalho::Chave{}, operacoes.consulta, operacoes.ddl,
-                                      operacoes.conexao);
+                                      operacoes.conexao, restauracao.alvo());
 }
 
 Resultado<void> descartar(BancoDeTrabalho&& banco)
 {
-    return descartarNosso(*banco.consulta_, *banco.ddl_, *banco.conexao_);
+    return descartarNosso(*banco.consulta_, *banco.ddl_, *banco.conexao_, banco.alvo_);
 }
 
 Resultado<void> comBancoDeTrabalho(OperacoesDaRestauracao& operacoes, const CatalogoDeCopia& catalogo,
@@ -645,14 +650,14 @@ Resultado<void> comBancoDeTrabalho(OperacoesDaRestauracao& operacoes, const Cata
     return {};
 }
 
-Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operacoes, const CatalogoDeCopia& catalogo,
+Resultado<void> conferir(const BancoDeTrabalho& banco, OperacoesDaConferencia& operacoes, const CatalogoDeCopia& catalogo,
                          const CopiaGerada& copia)
 {
     auto real = operacoes.origem.descreverOrigem();
     if (!real) {
         return std::unexpected(real.error());
     }
-    auto lido = operacoes.consulta.lerTemporario();
+    auto lido = operacoes.consulta.lerTemporario(banco.reservado());
     if (!lido) {
         return std::unexpected(lido.error());
     }
@@ -663,7 +668,7 @@ Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operaco
         !estrutura) {
         return std::unexpected(estrutura.error());
     }
-    auto sessao = operacoes.consulta.abrirSessaoDeLeitura();
+    auto sessao = operacoes.consulta.abrirSessaoDeLeitura(banco.reservado());
     if (!sessao) {
         return std::unexpected(sessao.error());
     }
@@ -671,7 +676,7 @@ Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operaco
     if (!nome) {
         return std::unexpected(nome.error());
     }
-    if (!ehNomeReservado(*nome)) {
+    if (QByteArrayView(*nome) != nomeDoBanco(banco.reservado())) {
         return std::unexpected(erroSessaoFora());
     }
     auto passagem = abrirPassagem(operacoes.arquivos, copia);

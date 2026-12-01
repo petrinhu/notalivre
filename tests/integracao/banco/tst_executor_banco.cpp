@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Testes de integração do executor SQL da Foundation sql (NL-3.1a, bloco I): 27 slots, um por comportamento, contra o
+// Testes de integração do executor SQL da Foundation sql (NL-3.1a, bloco I; 29 slots desde o NL-3.1d, passo 5c): 29 slots, um por comportamento, contra o
 // servidor do par. Cada slot abre a sessão pelo Executor, imprime a sua linha NL-TLS antes de qualquer asserção, e
 // afirma o resultado da classe do servidor (tabela 1.3 da ordem v1). No R, o Executor é stub: cada slot falha por
 // sql.nao_implementado. A sessão de teste por texto (API C, código de teste fora do portão S1) só prepara o cenário.
@@ -37,6 +37,7 @@
 #include <cstdlib>
 #include <expected>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <utility>
 #include <variant>
@@ -284,6 +285,7 @@ private slots:
     void modoFixadoAutenticaComCacheVazio();
     void parametroComAspasNaoInjeta();
     void blobTodosOsBytesIdaEVolta();
+    void valorDoTamanhoDoBufferNaoMudaComALinhaSeguinte();
     void textoComNulNoMeioIdaEVolta();
     void textoComTamanhoExatoDoBuffer();
     void textoMaiorQueOBufferVoltaInteiro();
@@ -297,6 +299,8 @@ private slots:
     void quedaDeConexaoViraErro();
     void transacaoComFalhaDesfaz();
     void transacaoComSucessoGrava();
+    void transacaoComExcecaoDesfazERepropaga();
+    void rollbackFalhoFechaASessao();
     void ddlEmTransacaoRecusado();
     void transacaoAninhadaRecusada();
     void senhaNaoApareceEmErroNemLog();
@@ -513,6 +517,56 @@ void TesteExecutorBanco::blobTodosOsBytesIdaEVolta()
     const auto linhas = executor.consultar(sql::Consulta::de("SELECT b FROM nl_blob ORDER BY b"), {});
     QVERIFY(linhas.has_value());
     QCOMPARE(linhas->size(), qsizetype(5));
+}
+
+// Valores em torno do tamanho do buffer inicial de leitura (kBufferInicialLeitura, 256): o valor lido de uma linha não pode
+// mudar quando a linha seguinte é lida (NL-3.1d, passo 6a1, S6). 255 prova que não há erro de um byte; 257 passa pela
+// releitura e sobrescreve o buffer do 256 anterior. Texto composto por valor: a letra, o tamanho e "!" quando algum byte
+// não é da letra. Esperado: "A255 B256 C257 D256 E10".
+void TesteExecutorBanco::valorDoTamanhoDoBufferNaoMudaComALinhaSeguinte()
+{
+    const auto a = arranjoDoSlot();
+    if (!a.falta.isEmpty()) {
+        recusaDePreparo("arranjo");
+    }
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    auto ab = abrir("valorDoTamanhoDoBufferNaoMudaComALinhaSeguinte", a, pluginsDaFamilia(a), modoDaFamilia(a));
+    QVERIFY2(ab.executor.has_value(), ab.codigo.constData());
+    auto &executor = *ab.executor;
+    {
+        const auto ddl = executor.executarDdl(sql::Ddl::de(
+            "CREATE TEMPORARY TABLE nl_buf (id INT PRIMARY KEY, v VARBINARY(300) NOT NULL)"));
+        QVERIFY2(ddl.has_value(), ddl.has_value() ? "" : textoDoErro(ddl.error(), a).constData());
+    }
+    const std::array<std::pair<qint64, QByteArray>, 5> valores{{
+        {1, QByteArray(255, 'A')}, {2, QByteArray(256, 'B')}, {3, QByteArray(257, 'C')}, {4, QByteArray(256, 'D')},
+        {5, QByteArray(10, 'E')}}};
+    for (const auto &[id, valor] : valores) {
+        QVERIFY(executor.executar(sql::Consulta::de("INSERT INTO nl_buf (id, v) VALUES (?, ?)"),
+                                  std::array{sql::Parametro::inteiro(id), sql::Parametro::bytes(valor)})
+                    .has_value());
+    }
+    const auto linhas = executor.consultar(sql::Consulta::de("SELECT v FROM nl_buf ORDER BY id"), {});
+    QVERIFY(linhas.has_value());
+    QList<QByteArray> partes;
+    for (const sql::Linha &linha : *linhas) {
+        const auto *bytes = linha.isEmpty() ? nullptr : std::get_if<QByteArray>(&linha.first());
+        if (bytes == nullptr || bytes->isEmpty()) {
+            partes.append(QByteArrayLiteral("nulo"));
+            continue;
+        }
+        bool mesmaLetra = true;
+        for (const char caractere : *bytes) {
+            mesmaLetra = mesmaLetra && caractere == bytes->at(0);
+        }
+        partes.append(bytes->left(1) + QByteArray::number(bytes->size()) + (mesmaLetra ? QByteArray() : QByteArrayLiteral("!")));
+    }
+    QByteArray texto;
+    for (const QByteArray &parte : partes) {
+        texto.append(texto.isEmpty() ? QByteArray() : QByteArrayLiteral(" "));
+        texto.append(parte);
+    }
+    QCOMPARE(texto, QByteArrayLiteral("A255 B256 C257 D256 E10"));
 }
 
 void TesteExecutorBanco::textoComNulNoMeioIdaEVolta()
@@ -768,6 +822,107 @@ void TesteExecutorBanco::transacaoComSucessoGrava()
     const auto linhas = executor.consultar(sql::Consulta::de("SELECT COUNT(*) FROM nl_tx2"), {});
     QVERIFY(linhas.has_value());
     QCOMPARE(primeiraColuna(*linhas), QByteArrayLiteral("1"));
+}
+
+void TesteExecutorBanco::transacaoComExcecaoDesfazERepropaga()
+{
+    const auto a = arranjoDoSlot();
+    if (!a.falta.isEmpty()) {
+        recusaDePreparo("arranjo");
+    }
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    auto ab = abrir("transacaoComExcecaoDesfazERepropaga", a, pluginsDaFamilia(a), modoDaFamilia(a));
+    QVERIFY2(ab.executor.has_value(), ab.codigo.constData());
+    auto &executor = *ab.executor;
+    {
+        const auto ddl = executor.executarDdl(sql::Ddl::de("CREATE TEMPORARY TABLE nl_tx4 (x INT)"));
+        QVERIFY2(ddl.has_value(), ddl.has_value() ? "" : textoDoErro(ddl.error(), a).constData());
+    }
+    bool lancou = false;
+    QByteArray mensagem;
+    try {
+        static_cast<void>(executor.transacao([](sql::Executor &e) -> std::expected<void, nl::base::Erro> {
+            if (!e.executar(sql::Consulta::de("INSERT INTO nl_tx4 (x) VALUES (1)"), {}).has_value()) {
+                return std::unexpected(nl::base::Erro("sql.execucao", std::nullopt, "falha de teste"));
+            }
+            throw std::runtime_error("corpo lançou de propósito");
+        }));
+    } catch (const std::runtime_error &excecao) {
+        lancou = true;
+        mensagem = QByteArray(excecao.what());
+    }
+    QVERIFY2(lancou, "a exceção do corpo não saiu do executor.transacao");
+    QCOMPARE(mensagem, QByteArrayLiteral("corpo lançou de propósito"));
+    const auto linhas = executor.consultar(sql::Consulta::de("SELECT COUNT(*) FROM nl_tx4"), {});
+    QVERIFY(linhas.has_value());
+    QCOMPARE(primeiraColuna(*linhas), QByteArrayLiteral("0"));
+    const auto autocommit = executor.consultar(sql::Consulta::de("SELECT @@autocommit"), {});
+    QVERIFY(autocommit.has_value());
+    QCOMPARE(primeiraColuna(*autocommit), QByteArrayLiteral("1"));
+    {
+        const auto outra = executor.executarDdl(sql::Ddl::de("CREATE TEMPORARY TABLE nl_tx5 (x INT)"));
+        QVERIFY2(outra.has_value(), outra.has_value() ? "" : textoDoErro(outra.error(), a).constData());
+    }
+    const auto depois = executor.transacao([](sql::Executor &e) -> std::expected<void, nl::base::Erro> {
+        if (!e.executar(sql::Consulta::de("INSERT INTO nl_tx4 (x) VALUES (2)"), {}).has_value()) {
+            return std::unexpected(nl::base::Erro("sql.execucao", std::nullopt, "falha de teste"));
+        }
+        return {};
+    });
+    QVERIFY(depois.has_value());
+    const auto gravadas = executor.consultar(sql::Consulta::de("SELECT COUNT(*) FROM nl_tx4"), {});
+    QVERIFY(gravadas.has_value());
+    QCOMPARE(primeiraColuna(*gravadas), QByteArrayLiteral("1"));
+}
+
+// O rollback falha porque a sessão foi morta pelo KILL de outra conexão, dentro do corpo; a sessão tem de fechar e
+// todas as entradas do executor devolvem sql.conexao_perdida, sem tocar o ponteiro (C4, C7, R3).
+void TesteExecutorBanco::rollbackFalhoFechaASessao()
+{
+    const auto a = arranjoDoSlot();
+    if (!a.falta.isEmpty()) {
+        recusaDePreparo("arranjo");
+    }
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    auto ab = abrir("rollbackFalhoFechaASessao", a, pluginsDaFamilia(a), modoDaFamilia(a));
+    QVERIFY2(ab.executor.has_value(), ab.codigo.constData());
+    auto &executor = *ab.executor;
+    auto sessao = sessaoDeTeste(a);
+    QVERIFY(sessao != nullptr);
+    bool lancou = false;
+    try {
+        static_cast<void>(executor.transacao([&sessao](sql::Executor &e) -> std::expected<void, nl::base::Erro> {
+            const auto id = e.consultar(sql::Consulta::de("SELECT CONNECTION_ID()"), {});
+            if (!id.has_value()) {
+                return std::unexpected(nl::base::Erro("sql.execucao", std::nullopt, "falha de teste"));
+            }
+            const QByteArray kill = QByteArrayLiteral("KILL ") + primeiraColuna(*id);
+            if (mysql_query(sessao.get(), kill.constData()) != 0) {
+                return std::unexpected(nl::base::Erro("sql.execucao", std::nullopt, "KILL pela sessão de teste falhou"));
+            }
+            throw std::runtime_error("corpo lançou de propósito");
+        }));
+    } catch (const std::runtime_error &) {
+        lancou = true;
+    }
+    QVERIFY2(lancou, "a exceção do corpo não saiu do executor.transacao");
+    const auto vazia = executor.transacao([](sql::Executor &) -> std::expected<void, nl::base::Erro> { return {}; });
+    QVERIFY(!vazia.has_value());
+    QCOMPARE(codigoDo(vazia.error()), QByteArrayLiteral("sql.conexao_perdida"));
+    const auto consulta = executor.consultar(sql::Consulta::de("SELECT 1"), {});
+    QVERIFY(!consulta.has_value());
+    QCOMPARE(codigoDo(consulta.error()), QByteArrayLiteral("sql.conexao_perdida"));
+    const auto executado = executor.executar(sql::Consulta::de("SELECT 1"), {});
+    QVERIFY(!executado.has_value());
+    QCOMPARE(codigoDo(executado.error()), QByteArrayLiteral("sql.conexao_perdida"));
+    const auto ddl = executor.executarDdl(sql::Ddl::de("CREATE TEMPORARY TABLE nl_tx6 (x INT)"));
+    QVERIFY(!ddl.has_value());
+    QCOMPARE(codigoDo(ddl.error()), QByteArrayLiteral("sql.conexao_perdida"));
+    QVERIFY(sql::costura::sessaoDoConector(executor) == nullptr);
+    QVERIFY(executor.cifraTlsDaSessao().isEmpty());
+    const auto reexecutado = sql::costura::reexecutarPreparadoSemVinculo(executor);
+    QVERIFY(!reexecutado.has_value());
+    QCOMPARE(codigoDo(reexecutado.error()), QByteArrayLiteral("sql.conexao_perdida"));
 }
 
 void TesteExecutorBanco::ddlEmTransacaoRecusado()

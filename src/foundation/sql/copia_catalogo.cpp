@@ -150,7 +150,8 @@ std::expected<TipoColunaCopia, Erro> tipoDaColuna(const ColunaBanco& coluna)
 }
 
 std::expected<std::vector<std::size_t>, Erro> conferirCompletude(std::span<const EntradaCatalogo> catalogo,
-                                                                 const BancoDescrito& banco)
+                                                                 const BancoDescrito& banco,
+                                                                 std::span<const QByteArray> anteriorConhecido)
 {
     if (banco.gatilhos > 0 || banco.rotinas > 0 || banco.eventos > 0) {
         return std::unexpected(objetoNaoSuportado());
@@ -159,6 +160,10 @@ std::expected<std::vector<std::size_t>, Erro> conferirCompletude(std::span<const
     for (const TabelaBanco& tabela : banco.tabelas) {
         if (tabela.visao || tabela.chaveEstrangeira || tabela.autoIncremento || chavePrimariaDo(tabela) == nullptr) {
             return std::unexpected(objetoNaoSuportado());
+        }
+        if (detalhe::contemNome(anteriorConhecido, detalhe::vista(tabela.nome))) {
+            // DA-3.1d.16: o anterior conhecido sai da conferência de catálogo e de colunas; a de objeto (acima) vale para ele.
+            continue;
         }
         const std::optional<std::size_t> posicao = posicaoNoCatalogo(catalogo, tabela.nome);
         if (!posicao) {

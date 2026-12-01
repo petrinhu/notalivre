@@ -17,8 +17,17 @@ namespace nl::foundation::sql::detalhe {
 /// Erros: migracao.trava_ocupada e migracao.trava_falhou (trava_migracao.h), e os de sql.*.
 [[nodiscard]] std::expected<void, nl::base::Erro> tomarTravaDaBase(Executor& executor);
 
-/// Solta a trava tomada pela mesma base. Só o erro de SQL conta; o valor devolvido pelo servidor não é lido.
+/// Solta a trava tomada pela mesma base. Só a resposta 1 é soltura (respostaDaSoltura); as outras viram migracao.trava_falhou.
 [[nodiscard]] std::expected<void, nl::base::Erro> soltarTravaDaBase(Executor& executor);
+
+/// IS_USED_LOCK da trava da base igual ao CONNECTION_ID() desta sessão (DA-3.1d.2, M-2).
+[[nodiscard]] std::expected<bool, nl::base::Erro> posseDaTravaDaBase(Executor& executor);
+/// GET_LOCK da trava da migração em curso, com a espera do migrador (DA-3.1d.3). Respostas: as de respostaDaTrava.
+[[nodiscard]] std::expected<void, nl::base::Erro> tomarTravaDaMigracaoEmCurso(Executor& executor);
+/// RELEASE_LOCK da trava da migração em curso. Só a resposta 1 é soltura (respostaDaSoltura).
+[[nodiscard]] std::expected<void, nl::base::Erro> soltarTravaDaMigracaoEmCurso(Executor& executor);
+/// A trava da migração em curso desta base está em uso por alguma sessão.
+[[nodiscard]] std::expected<bool, nl::base::Erro> migracaoEmCurso(Executor& executor);
 
 /// Solta a trava em todo caminho de volta, com sucesso ou com erro. Só solta o que tomou.
 class TravaDaBase {

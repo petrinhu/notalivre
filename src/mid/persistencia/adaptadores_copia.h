@@ -25,7 +25,8 @@ namespace nl::mid::persistencia {
 /// pt-br, por grupo de código. Código copia.* passa como está. Sem caminho, nome ou valor (NF-18).
 [[nodiscard]] nl::base::Erro semTextoDoServidor(const nl::base::Erro& erro);
 
-/// Verdadeiro só para o CREATE e o DROP literais do temporário (banco_temporario.h); qualquer outro DDL é recusado.
+/// Verdadeiro só para os dois CREATE literais e para o DROP TABLE qualificado de cada tabela nos dois nomes reservados
+/// (banco_temporario.h); apagar o banco inteiro e qualquer outro DDL são recusados.
 [[nodiscard]] bool ehDdlDoTemporario(const nl::foundation::sql::Ddl& ddl);
 
 /// As n primeiras migrações embutidas, para migrarAsPrimeiras. n além da lista recusa com copia.schema_mais_novo (um
@@ -52,12 +53,12 @@ public:
 /// Nome da trava de servidor da restauração (DA-3.1c.25), com o GET_LOCK e o RELEASE_LOCK da Foundation.
 inline constexpr QByteArrayView kNomeDaTravaDoRestauro = "nl_restauro";
 
-/// Consulta do banco reservado sobre a conexão do app. Só o nome kNomeDoTemporario chega à função de abrir conexão.
+/// Consulta do banco reservado sobre a conexão do app. Só os dois nomes reservados (o do BancoReservado escolhido) chegam à função de abrir conexão, e a sessão confere o nome exato ao abrir.
 class ConsultaSqlDoTemporario final : public ConsultaDoTemporario {
 public:
     ConsultaSqlDoTemporario(nl::foundation::sql::Executor& executor, AbrirConexaoPeloNome abrir);
-    [[nodiscard]] Resultado<std::optional<TemporarioLido>> lerTemporario() override;
-    [[nodiscard]] Resultado<std::unique_ptr<SessaoDeLeitura>> abrirSessaoDeLeitura() override;
+    [[nodiscard]] Resultado<std::optional<TemporarioLido>> lerTemporario(BancoReservado banco) override;
+    [[nodiscard]] Resultado<std::unique_ptr<SessaoDeLeitura>> abrirSessaoDeLeitura(BancoReservado banco) override;
 
 private:
     nl::foundation::sql::Executor& executor_;
@@ -76,13 +77,13 @@ private:
     nl::foundation::sql::Executor executor_;
 };
 
-/// DDL do temporário: só os dois literais de banco_temporario.h. Único caminho de DROP do app (DA-3.1c.18).
+/// DDL do temporário: só os literais de banco_temporario.h. Único caminho de DROP do app (DA-3.1d.8: o banco nunca é apagado inteiro).
 class DdlSqlDoTemporario final : public DdlDoTemporario {
 public:
     DdlSqlDoTemporario(nl::foundation::sql::Executor& executor, AbrirConexaoPeloNome abrir,
                        std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas);
     [[nodiscard]] Resultado<void> executarDdl(const nl::foundation::sql::Ddl& ddl) override;
-    [[nodiscard]] Resultado<std::unique_ptr<SessaoDeEscrita>> abrirSessaoDeEscrita() override;
+    [[nodiscard]] Resultado<std::unique_ptr<SessaoDeEscrita>> abrirSessaoDeEscrita(BancoReservado banco) override;
 
 private:
     nl::foundation::sql::Executor& executor_;
