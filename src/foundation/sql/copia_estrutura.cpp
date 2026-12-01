@@ -75,8 +75,10 @@ bool tabelasIguais(const TabelaBanco& real, const TabelaBanco& temporario)
 
 std::expected<void, Erro> compararEstrutura(const std::vector<TabelaBanco>& real,
                                             const std::vector<TabelaBanco>& temporario,
-                                            const QByteArray& tabelaMarca)
+                                            const QByteArray& tabelaMarca,
+                                            std::span<const QByteArray> anteriorConhecido)
 {
+    static_cast<void>(anteriorConhecido);   // DA-3.1d.16: ainda sem efeito, entra no G
     std::vector<const TabelaBanco*> restantes;
     for (const TabelaBanco& tabela : temporario) {
         if (tabela.nome != tabelaMarca) {

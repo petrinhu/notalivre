@@ -29,10 +29,12 @@ namespace nl::foundation::sql {
 struct ColunaCatalogo {
     QByteArrayView nome;
     TipoColunaCopia tipo;
+    bool cifrada = false;   // coluna de conteúdo cifrado: não pode sair com cofre atrasado (DA-3.1d.10)
 };
 
 /// Entrada fixa de uma tabela. Os SQL são literais (Consulta::de, conferidos na compilação, D4): a primeira página, a
 /// seguinte (que recebe o valor da chave da última linha, com um ? por coluna da chave) e o INSERT (um ? por coluna).
+/// A faixa de versões do schema em que a tabela existe é inclusiva nos dois lados (DA-3.1d.4).
 struct EntradaCatalogo {
     QByteArrayView tabela;
     std::span<const ColunaCatalogo> colunas;
@@ -40,7 +42,53 @@ struct EntradaCatalogo {
     Consulta primeiraPagina;
     Consulta proximaPagina;
     Consulta insercao;
+    int versaoInicial = 1;
+    int versaoFinal = 2147483647;
 };
+
+/// Lado do anterior no banco real: prefixo nl_ant_ (primeiro) ou nl_ant2_ (segundo lugar, P1).
+enum class LugarAnterior { Primeiro, Segundo };
+
+/// Banco de trabalho reservado: notalivre_restauro (primeiro) ou notalivre_restauro2 (segundo nome, P6).
+enum class BancoDeTrabalho { Primeiro, Segundo };
+
+/// Par de versões (k, N) que o catálogo declara para a troca (DA-3.1d.7).
+struct ParVersoes {
+    int versaoAnterior = 0;
+    int versaoNova = 0;
+};
+
+/// Catálogo da versão k: as entradas cuja faixa contém k, na ordem do catálogo (DA-3.1d.4). Função pura.
+/// Erros: "copia.versao_fora_do_catalogo" (k menor que 1 ou sem nenhuma entrada).
+[[nodiscard]] std::expected<std::vector<EntradaCatalogo>, nl::base::Erro> catalogoDaVersao(
+    std::span<const EntradaCatalogo> catalogo, int versao);
+
+/// Valida o catálogo: faixas da mesma tabela não podem se sobrepor, e coluna cifrada não pode sair entre k e k+1, nem
+/// com a tabela terminando em k (DA-3.1d.10). Erros: "copia.catalogo_invalido", "copia.coluna_cifrada_removida".
+[[nodiscard]] std::expected<void, nl::base::Erro> validarCatalogo(std::span<const EntradaCatalogo> catalogo);
+
+/// Literal do RENAME TABLE do par declarado (DA-3.1d.7): um por lugar do anterior e banco de trabalho. Os nomes vêm de
+/// macros juntadas na compilação; nenhum SQL é montado em execução. Erros: "copia.par_fora_do_catalogo".
+[[nodiscard]] std::expected<Consulta, nl::base::Erro> literalDaTroca(std::span<const ParVersoes> paresDeclarados,
+                                                                     ParVersoes par, LugarAnterior lugar,
+                                                                     BancoDeTrabalho banco);
+
+/// DROP TABLE literais do anterior da versão k: as tabelas do catálogo primeiro e a marca por último (DA-3.1d.8 e .9).
+/// Erros: "copia.versao_fora_do_catalogo".
+[[nodiscard]] std::expected<std::vector<Consulta>, nl::base::Erro> literaisDoDropDoAnterior(
+    std::span<const EntradaCatalogo> catalogo, int versao, LugarAnterior lugar);
+
+/// Conjunto explícito do anterior conhecido (DA-3.1d.16): as tabelas do catálogo da versão k com o prefixo do lugar,
+/// mais a marca. Só vale se a dona da marca for o banco da conexão e se as tabelas do banco forem exatamente esse
+/// conjunto. Nunca deduzido só pelo prefixo. Erros: "copia.estrutura_divergente".
+[[nodiscard]] std::expected<std::vector<QByteArray>, nl::base::Erro> conjuntoDoAnteriorConhecido(
+    QByteArrayView dona, QByteArrayView bancoDaConexao, int versao, LugarAnterior lugar,
+    std::span<const QByteArray> tabelasDoBanco, std::span<const EntradaCatalogo> catalogo);
+
+/// Recusa toda chave estrangeira no SQL das migrações: a palavra REFERENCES ou FOREIGN, por palavra inteira e sem
+/// distinção de maiúsculas, com ou sem nome (DA-3.1d.19). Comentário com a palavra também recusa. Função pura.
+/// Erros: "copia.chave_estrangeira_na_migracao".
+[[nodiscard]] std::expected<void, nl::base::Erro> recusarChaveEstrangeiraNaMigracao(std::span<const Migracao> migracoes);
 
 /// Coluna como o information_schema do banco real a descreve (lida pelo passo 5; aqui só o dado).
 struct ColunaBanco {
@@ -99,8 +147,10 @@ struct LinhaMigracaoBanco {
 /// Erros: "copia.objeto_nao_suportado" (visão, gatilho, rotina, evento, chave estrangeira, AUTO_INCREMENT, tabela sem
 /// chave primária), "copia.tabela_fora_do_catalogo", "copia.coluna_divergente", "copia.tipo_nao_suportado",
 /// "copia.estrutura_divergente" (entrada do catálogo ausente no banco).
+/// anteriorConhecido: nomes do anterior conhecido (DA-3.1d.16) a deixar fora da conferência; vazio é o comportamento de hoje.
 [[nodiscard]] std::expected<std::vector<std::size_t>, nl::base::Erro> conferirCompletude(
-    std::span<const EntradaCatalogo> catalogo, const BancoDescrito& banco);
+    std::span<const EntradaCatalogo> catalogo, const BancoDescrito& banco,
+    std::span<const QByteArray> anteriorConhecido = {});
 
 /// Schema do banco real a partir da nl_migracao: sem linhas recusa, linha com sucesso 0 recusa, e a sequência e os
 /// checksums passam pela mesma regra de conferirSchemaDaCopia.
@@ -128,7 +178,8 @@ struct LinhaMigracaoBanco {
 /// fora da comparação. Erros: "copia.estrutura_divergente".
 [[nodiscard]] std::expected<void, nl::base::Erro> compararEstrutura(const std::vector<TabelaBanco>& real,
                                                                     const std::vector<TabelaBanco>& temporario,
-                                                                    const QByteArray& tabelaMarca);
+                                                                    const QByteArray& tabelaMarca,
+                                                                    std::span<const QByteArray> anteriorConhecido = {});
 
 } // namespace nl::foundation::sql
 

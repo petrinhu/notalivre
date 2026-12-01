@@ -107,4 +107,10 @@ std::expected<std::vector<Migracao>, Erro> conferirSchemaDaCopia(const std::vect
     return std::vector<Migracao>(catalogo.begin(), catalogo.begin() + static_cast<std::ptrdiff_t>(n));
 }
 
+std::expected<void, Erro> recusarChaveEstrangeiraNaMigracao(std::span<const Migracao> migracoes)
+{
+    static_cast<void>(migracoes);   // DA-3.1d.19: o G busca REFERENCES e FOREIGN por palavra inteira
+    return std::unexpected(detalhe::erroCopia("copia.nao_implementado", "função da cópia ainda não implementada"));
+}
+
 } // namespace nl::foundation::sql

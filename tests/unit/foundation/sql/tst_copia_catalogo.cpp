@@ -17,6 +17,7 @@
 
 #include <cstddef>
 #include <expected>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -101,6 +102,34 @@ QByteArray checksumDoCatalogo(const std::vector<sql::Migracao>& catalogo, std::s
     return catalogo.at(indice).checksum;
 }
 
+// Colunas dos catálogos de teste com faixa de versões (NL-3.1d, passo 1). Os SQL são genéricos: o R só prova a forma.
+const sql::ColunaCatalogo kColunasSimples[] = {{"id", sql::TipoColunaCopia::Inteiro}};
+const sql::ColunaCatalogo kColunasComNome[] = {{"id", sql::TipoColunaCopia::Inteiro},
+                                               {"nome", sql::TipoColunaCopia::Texto}};
+const sql::ColunaCatalogo kColunasComCifrada[] = {{"id", sql::TipoColunaCopia::Inteiro},
+                                                  {"segredo", sql::TipoColunaCopia::Bytes, true}};
+const QByteArrayView kChaveTeste[] = {"id"};
+
+sql::EntradaCatalogo entradaDeTeste(QByteArrayView tabela, std::span<const sql::ColunaCatalogo> colunas, int inicio,
+                                    int fim)
+{
+    return sql::EntradaCatalogo{tabela,
+                                colunas,
+                                kChaveTeste,
+                                sql::Consulta::de("SELECT id FROM tabela_de_teste ORDER BY id LIMIT 3"),
+                                sql::Consulta::de("SELECT id FROM tabela_de_teste WHERE id > ? ORDER BY id LIMIT 3"),
+                                sql::Consulta::de("INSERT INTO tabela_de_teste (id) VALUES (?)"),
+                                inicio,
+                                fim};
+}
+
+// tabela_a nasce na 1; tabela_b nasce na 2; tabela_c, com coluna cifrada, termina na 2.
+std::vector<sql::EntradaCatalogo> catalogoDeTresVersoes()
+{
+    return {entradaDeTeste("tabela_a", kColunasSimples, 1, 3), entradaDeTeste("tabela_b", kColunasSimples, 2, 3),
+            entradaDeTeste("tabela_c", kColunasComCifrada, 1, 2)};
+}
+
 QString codigoDe(const std::expected<void, nl::base::Erro>& resultado)
 {
     return resultado.has_value() ? QStringLiteral("<ok>") : QString::fromStdString(resultado.error().codigo());
@@ -141,6 +170,19 @@ private slots:
     void estruturaDivergenteRecusada();
     void estruturaDivergenteRecusada_data();
     void tabelaMarcaForaDaComparacao();
+    void catalogoDaVersaoEscolheAFaixa();
+    void catalogoDaVersaoEscolheAFaixa_data();
+    void versaoForaDaFaixaRecusada();
+    void versaoForaDaFaixaRecusada_data();
+    void faixasSobrepostasDaMesmaTabelaRecusadas();
+    void literalDaTrocaDoParCobreAsDuasVersoes();
+    void literalDaTrocaDoParCobreAsDuasVersoes_data();
+    void colunaCifradaNaoSaiComCofreAtrasado();
+    void colunaCifradaNaoSaiComCofreAtrasado_data();
+    void anteriorConhecidoForaDaCompletude();
+    void anteriorConhecidoForaDaCompletude_data();
+    void chaveEstrangeiraRecusadaNaMigracao();
+    void chaveEstrangeiraRecusadaNaMigracao_data();
 };
 
 void TstCopiaCatalogo::catalogoQueCobreOBancoAceito()
@@ -169,9 +211,223 @@ void TstCopiaCatalogo::catalogoQueCobreOBancoAceito()
 void TstCopiaCatalogo::tabelaForaDoCatalogoRecusada()
 {
     const auto catalogo = catalogoDeTeste();
-    const auto indices = sql::conferirCompletude(catalogo, bancoCom({tabelaBanco("tabela_z", {colunaBanco("id", "int(11)")})}));
+    // NL-I.434 (M13): o banco leva a tabela do catálogo e a tabela_z. Assim a única saída é tabela_fora_do_catalogo, e
+    // o mutante que pula a conferência morre pelo caminho desenhado, não pela ausência de tabela_a.
+    const auto indices = sql::conferirCompletude(
+        catalogo, bancoCom({tabelaABanco(), tabelaBanco("tabela_z", {colunaBanco("id", "int(11)")})}));
     QVERIFY(!indices.has_value());
     QCOMPARE(codigoDeValor(indices), QStringLiteral("copia.tabela_fora_do_catalogo"));
+}
+
+void TstCopiaCatalogo::catalogoDaVersaoEscolheAFaixa_data()
+{
+    QTest::addColumn<int>("versao");
+    QTest::addColumn<QStringList>("esperado");
+    QTest::newRow("k1") << 1 << QStringList{"tabela_a", "tabela_c"};
+    QTest::newRow("k2") << 2 << QStringList{"tabela_a", "tabela_b", "tabela_c"};
+    QTest::newRow("k3") << 3 << QStringList{"tabela_a", "tabela_b"};
+}
+
+void TstCopiaCatalogo::catalogoDaVersaoEscolheAFaixa()
+{
+    QFETCH(int, versao);
+    QFETCH(QStringList, esperado);
+    const auto escolhido = sql::catalogoDaVersao(catalogoDeTresVersoes(), versao);
+    QVERIFY(escolhido.has_value());
+    QStringList nomes;
+    for (const auto& entrada : *escolhido) {
+        nomes << QString::fromLatin1(entrada.tabela.data(), static_cast<qsizetype>(entrada.tabela.size()));
+    }
+    QCOMPARE(nomes, esperado);
+}
+
+void TstCopiaCatalogo::versaoForaDaFaixaRecusada_data()
+{
+    QTest::addColumn<int>("versao");
+    QTest::newRow("zero") << 0;
+    QTest::newRow("negativa") << -1;
+    QTest::newRow("maiorQueAUltima") << 4;
+}
+
+void TstCopiaCatalogo::versaoForaDaFaixaRecusada()
+{
+    QFETCH(int, versao);
+    const auto escolhido = sql::catalogoDaVersao(catalogoDeTresVersoes(), versao);
+    QCOMPARE(codigoDeValor(escolhido), QStringLiteral("copia.versao_fora_do_catalogo"));
+}
+
+void TstCopiaCatalogo::faixasSobrepostasDaMesmaTabelaRecusadas()
+{
+    const std::vector<sql::EntradaCatalogo> sobrepostas{entradaDeTeste("tabela_a", kColunasSimples, 1, 2),
+                                                        entradaDeTeste("tabela_a", kColunasSimples, 2, 3)};
+    QCOMPARE(codigoDe(sql::validarCatalogo(sobrepostas)), QStringLiteral("copia.catalogo_invalido"));
+
+    const std::vector<sql::EntradaCatalogo> contiguas{entradaDeTeste("tabela_a", kColunasSimples, 1, 1),
+                                                      entradaDeTeste("tabela_a", kColunasSimples, 2, 3)};
+    QCOMPARE(codigoDe(sql::validarCatalogo(contiguas)), QStringLiteral("<ok>"));
+}
+
+void TstCopiaCatalogo::literalDaTrocaDoParCobreAsDuasVersoes_data()
+{
+    QTest::addColumn<int>("lugar");
+    QTest::addColumn<int>("banco");
+    QTest::addColumn<QString>("prefixo");
+    QTest::addColumn<QString>("bancoDeTrabalho");
+    QTest::newRow("primeiroComRestauro") << 0 << 0 << QStringLiteral("nl_ant_") << QStringLiteral("notalivre_restauro");
+    QTest::newRow("primeiroComRestauro2") << 0 << 1 << QStringLiteral("nl_ant_") << QStringLiteral("notalivre_restauro2");
+    QTest::newRow("segundoComRestauro") << 1 << 0 << QStringLiteral("nl_ant2_") << QStringLiteral("notalivre_restauro");
+    QTest::newRow("segundoComRestauro2") << 1 << 1 << QStringLiteral("nl_ant2_") << QStringLiteral("notalivre_restauro2");
+}
+
+void TstCopiaCatalogo::literalDaTrocaDoParCobreAsDuasVersoes()
+{
+    QFETCH(int, lugar);
+    QFETCH(int, banco);
+    QFETCH(QString, prefixo);
+    QFETCH(QString, bancoDeTrabalho);
+    const auto lugarDeTeste = lugar == 0 ? sql::LugarAnterior::Primeiro : sql::LugarAnterior::Segundo;
+    const auto bancoDeTeste = banco == 0 ? sql::BancoDeTrabalho::Primeiro : sql::BancoDeTrabalho::Segundo;
+    const std::vector<sql::ParVersoes> declarados{sql::ParVersoes{1, 2}};
+
+    // Par declarado: a tabela da versão k com o prefixo do lugar, a da versão N do banco de trabalho certo e a marca.
+    const auto literal = sql::literalDaTroca(declarados, sql::ParVersoes{1, 2}, lugarDeTeste, bancoDeTeste);
+    QVERIFY(literal.has_value());
+    const auto texto = literal->texto();
+    const QString sqlTexto = QString::fromLatin1(texto.data(), static_cast<qsizetype>(texto.size()));
+    QVERIFY(sqlTexto.contains(prefixo + QStringLiteral("tabela_a")));
+    QVERIFY(sqlTexto.contains(bancoDeTrabalho + QStringLiteral(".tabela_b")));
+    QVERIFY(sqlTexto.contains(prefixo + QStringLiteral("marca")));
+
+    // Par não declarado: recusa, sem literal.
+    const auto naoDeclarado = sql::literalDaTroca(declarados, sql::ParVersoes{5, 6}, lugarDeTeste, bancoDeTeste);
+    QCOMPARE(codigoDeValor(naoDeclarado), QStringLiteral("copia.par_fora_do_catalogo"));
+
+    // DROP TABLE do anterior: as tabelas primeiro e a marca por último.
+    const auto drops = sql::literaisDoDropDoAnterior(catalogoDeTresVersoes(), 1, lugarDeTeste);
+    QVERIFY(drops.has_value());
+    QVERIFY(drops->size() >= 2);
+    const auto marca = drops->back().texto();
+    QVERIFY(QString::fromLatin1(marca.data(), static_cast<qsizetype>(marca.size())).contains(QStringLiteral("marca")));
+    for (std::size_t i = 0; i + 1 < drops->size(); ++i) {
+        const auto t = (*drops)[i].texto();
+        QVERIFY(!QString::fromLatin1(t.data(), static_cast<qsizetype>(t.size())).contains(QStringLiteral("marca")));
+    }
+}
+
+void TstCopiaCatalogo::colunaCifradaNaoSaiComCofreAtrasado_data()
+{
+    QTest::addColumn<int>("caso");
+    QTest::addColumn<QString>("esperado");
+    QTest::newRow("cifradaRemovida") << 0 << QStringLiteral("copia.coluna_cifrada_removida");
+    QTest::newRow("tabelaCifradaTermina") << 1 << QStringLiteral("copia.coluna_cifrada_removida");
+    QTest::newRow("naoCifradaRemovida") << 2 << QStringLiteral("<ok>");
+    QTest::newRow("cifradaFica") << 3 << QStringLiteral("<ok>");
+}
+
+void TstCopiaCatalogo::colunaCifradaNaoSaiComCofreAtrasado()
+{
+    QFETCH(int, caso);
+    QFETCH(QString, esperado);
+    std::vector<sql::EntradaCatalogo> catalogo;
+    switch (caso) {
+    case 0:
+        catalogo = {entradaDeTeste("tabela_x", kColunasComCifrada, 1, 1), entradaDeTeste("tabela_x", kColunasSimples, 2, 2)};
+        break;
+    case 1:
+        catalogo = {entradaDeTeste("tabela_y", kColunasComCifrada, 1, 2)};
+        break;
+    case 2:
+        catalogo = {entradaDeTeste("tabela_w", kColunasComNome, 1, 1), entradaDeTeste("tabela_w", kColunasSimples, 2, 2)};
+        break;
+    default:
+        catalogo = {entradaDeTeste("tabela_v", kColunasComCifrada, 1, 1), entradaDeTeste("tabela_v", kColunasComCifrada, 2, 2)};
+        break;
+    }
+    QCOMPARE(codigoDe(sql::validarCatalogo(catalogo)), esperado);
+}
+
+void TstCopiaCatalogo::anteriorConhecidoForaDaCompletude_data()
+{
+    QTest::addColumn<QStringList>("tabelas");
+    QTest::addColumn<QString>("dona");
+    QTest::addColumn<bool>("semConjunto");
+    QTest::addColumn<QString>("esperado");
+    QTest::newRow("conhecido") << QStringList{"tabela_a", "nl_ant_tabela_a", "nl_ant_marca"} << QStringLiteral("notalivre")
+                               << false << QStringLiteral("<ok>");
+    QTest::newRow("outraDona") << QStringList{"tabela_a", "nl_ant_tabela_a", "nl_ant_marca"} << QStringLiteral("outro")
+                               << false << QStringLiteral("copia.estrutura_divergente");
+    QTest::newRow("tabelaAMais") << QStringList{"tabela_a", "nl_ant_tabela_a", "nl_ant_extra", "nl_ant_marca"}
+                                 << QStringLiteral("notalivre") << false << QStringLiteral("copia.estrutura_divergente");
+    QTest::newRow("tabelaAMenos") << QStringList{"tabela_a", "nl_ant_marca"} << QStringLiteral("notalivre") << false
+                                  << QStringLiteral("copia.estrutura_divergente");
+    QTest::newRow("semConjunto") << QStringList{"tabela_a", "nl_ant_x"} << QString() << true
+                                 << QStringLiteral("copia.tabela_fora_do_catalogo");
+}
+
+void TstCopiaCatalogo::anteriorConhecidoForaDaCompletude()
+{
+    QFETCH(QStringList, tabelas);
+    QFETCH(QString, dona);
+    QFETCH(bool, semConjunto);
+    QFETCH(QString, esperado);
+    std::vector<QByteArray> nomes;
+    for (const auto& nome : tabelas) {
+        nomes.push_back(nome.toUtf8());
+    }
+    std::vector<QByteArray> conjunto;
+    if (!semConjunto) {
+        const auto conhecido = sql::conjuntoDoAnteriorConhecido(dona.toUtf8(), "notalivre", 1,
+                                                                sql::LugarAnterior::Primeiro, nomes, catalogoDeTresVersoes());
+        if (!conhecido.has_value()) {
+            QCOMPARE(codigoDeValor(conhecido), esperado);
+            return;
+        }
+        conjunto = *conhecido;
+    }
+    std::vector<sql::TabelaBanco> tabelasDoBanco;
+    for (const auto& nome : nomes) {
+        tabelasDoBanco.push_back(tabelaBanco(nome.constData(), {colunaBanco("id", "int(11)")}));
+    }
+    const std::vector<sql::EntradaCatalogo> catalogo{entradaDeTeste("tabela_a", kColunasSimples, 1, 3)};
+    const auto completude = sql::conferirCompletude(catalogo, bancoCom(tabelasDoBanco), conjunto);
+    QCOMPARE(codigoDeValor(completude), esperado);
+}
+
+void TstCopiaCatalogo::chaveEstrangeiraRecusadaNaMigracao_data()
+{
+    QTest::addColumn<QByteArray>("primeira");
+    QTest::addColumn<QByteArray>("segunda");
+    QTest::addColumn<QString>("esperado");
+    const QString recusa = QStringLiteral("copia.chave_estrangeira_na_migracao");
+    const QString passa = QStringLiteral("<ok>");
+    QTest::newRow("com_nome") << QByteArray("CREATE TABLE a (id INT PRIMARY KEY, b INT, CONSTRAINT fk_a FOREIGN KEY (b) REFERENCES t (id))")
+                              << QByteArray() << recusa;
+    QTest::newRow("sem_nome") << QByteArray("CREATE TABLE a (id INT PRIMARY KEY, b INT, FOREIGN KEY (b) REFERENCES t (id))")
+                              << QByteArray() << recusa;
+    QTest::newRow("inline") << QByteArray("CREATE TABLE a (id INT PRIMARY KEY, b INT REFERENCES t (id))") << QByteArray() << recusa;
+    QTest::newRow("alter_table") << QByteArray("ALTER TABLE x ADD FOREIGN KEY (b) REFERENCES t (id)") << QByteArray() << recusa;
+    QTest::newRow("minusculas") << QByteArray("create table a (id int primary key, b int, foreign key (b) references t (id))")
+                                << QByteArray() << recusa;
+    QTest::newRow("na_segunda_migracao") << QByteArray("CREATE TABLE a (id INT PRIMARY KEY)")
+                                         << QByteArray("CREATE TABLE c (id INT PRIMARY KEY, d INT, FOREIGN KEY (d) REFERENCES a (id))")
+                                         << recusa;
+    QTest::newRow("sem_chave_estrangeira") << QByteArray("CREATE TABLE a (id INT PRIMARY KEY, b INT)") << QByteArray() << passa;
+    QTest::newRow("palavra_colada") << QByteArray("CREATE TABLE a (id INT PRIMARY KEY, referencesx INT, foreign_id INT)")
+                                    << QByteArray() << passa;
+}
+
+void TstCopiaCatalogo::chaveEstrangeiraRecusadaNaMigracao()
+{
+    QFETCH(QByteArray, primeira);
+    QFETCH(QByteArray, segunda);
+    QFETCH(QString, esperado);
+    std::vector<sql::ArquivoMigracao> arquivos{sql::ArquivoMigracao{QStringLiteral("V0001__a.sql"), primeira}};
+    if (!segunda.isEmpty()) {
+        arquivos.push_back(sql::ArquivoMigracao{QStringLiteral("V0002__c.sql"), segunda});
+    }
+    const auto catalogo = sql::catalogoDe(arquivos);
+    QVERIFY(catalogo.has_value());
+    QCOMPARE(codigoDe(sql::recusarChaveEstrangeiraNaMigracao(*catalogo)), esperado);
 }
 
 void TstCopiaCatalogo::tabelaDoCatalogoAusenteNoBancoRecusada()
