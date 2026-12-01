@@ -77,8 +77,9 @@
 #   tests/unit/foundation/sql/tst_copia_preservacao.cpp: 0 slots sem linha + 32 linhas + 2 = 34. Delta +34:
 #   migracao preservação, 8 slots com _data, 32 linhas. Nativo 2268 -> 2302 (4 distros), Flatpak 1986 -> 2020. A entrada nova
 #   do CTest entra no piso_suite (flatpak/piso_suite.txt, 485 -> 486).
-fedora45 2302
-ubuntu26.04 2302
-manjaro 2302
-mint22.3 2302
-flatpak 2020
+# NL-3.1d, passo 3 (G, ESTIMADO; o próximo run mede): +91 por distro (tst_retencao 33 linhas + 8 entradas x 2 = 49; tst_estado_migracao 34 linhas + 4 entradas x 2 = 42). Nativo 2302 -> 2393 (4 distros), Flatpak 2020 -> 2111.
+fedora45 2393
+ubuntu26.04 2393
+manjaro 2393
+mint22.3 2393
+flatpak 2111
