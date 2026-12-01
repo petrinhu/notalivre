@@ -301,7 +301,7 @@ void TesteTravasBanco::travaDaMigracaoEmCursoVistaPorOutraSessao()
     resultados.append(textoDe(sql::tomarTravaDaMigracaoEmCurso(*segunda)));
     resultados.append(textoDe(sql::soltarTravaDaMigracaoEmCurso(*primeira)));
     resultados.append(textoDe(sql::migracaoEmCurso(*segunda)));
-    QCOMPARE(juntar(resultados), QByteArrayLiteral("ok sim migracao.trava_ocupada ok nao"));
+    QCOMPARE(juntar(resultados), QByteArrayLiteral("ok sim sim migracao.trava_ocupada ok nao"));
 }
 
 // Uso sem banco: a conexão sem banco não tem DATABASE(), e a consulta de uso não pode dar "livre" (fail-closed).
