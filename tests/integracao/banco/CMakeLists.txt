@@ -84,7 +84,7 @@ target_compile_definitions(tst_copia_banco PRIVATE "NL_MARIADB_PREFIXO_DO_BUILD=
 target_link_libraries(tst_copia_banco PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_foundation_cripto ${NL_MARIADB_LIB} nl_warnings)
 foreach(slot IN ITEMS
         tabelaForaDoCatalogoNaoGeraArquivo copiaEsperaATravaDaBase copiaSemTextoClaroDaFixture
-        copiaERestauracaoIgualLinhaALinha restauradoDecifraComAChaveDeSempre bancoRealIntactoDepoisDaProva
+        copiaERestauracaoIgualLinhaALinha restauradoDecifraComAChaveDeSempre bancoRealIntactoDepoisDaProva restoSemDropDatabase
         estruturaDivergenteRecusada restauracaoDivergenteReprova restoAlheioNaoEApagado
         restoDeTentativaAnteriorEApagado restoVazioReaproveitado restoVazioComOutraCollationRecusado
         bancoRealRecusadoAntesDeQualquerDdl provaEsperaATravaDoTemporario copiaDeSchemaMaisNovoRecusadaSemEscrita

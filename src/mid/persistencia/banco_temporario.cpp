@@ -147,4 +147,19 @@ Resultado<void> apagarTemporarioConferido(ConsultaDoTemporario& consulta, DdlDoT
     return {};
 }
 
+const Ddl& ddlCriarTemporario(BancoReservado banco)
+{
+    static const Ddl primeiro = Ddl::de("CREATE DATABASE " NL_NOME_DO_TEMPORARIO " CHARACTER SET " NL_CHARSET_DO_TEMPORARIO
+                                        " COLLATE " NL_COLLATION_DO_TEMPORARIO);
+    static_cast<void>(banco);
+    return primeiro;
+}
+
+const Ddl& ddlApagarMarca(BancoReservado banco)
+{
+    static const Ddl ddl = Ddl::de("DROP TABLE nao_implementado");
+    static_cast<void>(banco);
+    return ddl;
+}
+
 } // namespace nl::mid::persistencia

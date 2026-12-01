@@ -34,6 +34,9 @@ namespace nl::mid::persistencia {
 template <typename T>
 using Resultado = std::expected<T, nl::base::Erro>;
 
+/// Qual dos dois bancos reservados de trabalho (P6). O nome da Foundation colide com a classe BancoDeTrabalho do Mid.
+using BancoReservado = nl::foundation::sql::BancoDeTrabalho;
+
 class BancoDeTrabalho;
 
 /// Linhas por transação de inserção no temporário: uma transação por página (DA-3.1c.33).

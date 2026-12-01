@@ -19,6 +19,7 @@
 // Literais de SQL: o CREATE, o DROP, o DDL da marca e a conferência usam estas macros, juntadas por concatenação de
 // literais na compilação (DA-3.1c.18). Constante `constexpr` não se junta a um literal, por isso macro.
 #define NL_NOME_DO_TEMPORARIO "notalivre_restauro"
+#define NL_NOME_DO_TEMPORARIO2 "notalivre_restauro2"
 #define NL_CHARSET_DO_TEMPORARIO "utf8mb4"
 #define NL_COLLATION_DO_TEMPORARIO "utf8mb4_bin"
 #define NL_TABELA_DA_MARCA "nl_restauro_marca"
@@ -30,6 +31,7 @@
 namespace nl::mid::persistencia {
 
 inline constexpr QByteArrayView kNomeDoTemporario = NL_NOME_DO_TEMPORARIO;
+inline constexpr QByteArrayView kNomeDoTemporario2 = NL_NOME_DO_TEMPORARIO2;
 inline constexpr QByteArrayView kCharsetDoTemporario = NL_CHARSET_DO_TEMPORARIO;
 inline constexpr QByteArrayView kCollationDoTemporario = NL_COLLATION_DO_TEMPORARIO;
 inline constexpr QByteArrayView kTabelaDaMarca = NL_TABELA_DA_MARCA;
@@ -51,6 +53,10 @@ enum class DecisaoDoResto : unsigned char {
 
 /// DDL do temporário, todos literais (D4, NF-34 (c)).
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlCriarTemporario();
+// Esboço do R (passo 4a): devolve o literal do primeiro para os dois nomes; o literal do segundo entra no G.
+[[nodiscard]] const nl::foundation::sql::Ddl& ddlCriarTemporario(BancoReservado banco);
+// Esboço do R (passo 4a): o DROP TABLE da marca ainda não existe.
+[[nodiscard]] const nl::foundation::sql::Ddl& ddlApagarMarca(BancoReservado banco);
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlApagarTemporario();
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlTabelaDaMarca();
 [[nodiscard]] const nl::foundation::sql::Consulta& consultaGravarMarca();

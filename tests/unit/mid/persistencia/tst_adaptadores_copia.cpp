@@ -193,45 +193,60 @@ void TstAdaptadoresCopia::semTextoDoServidorEmTodoCodigoDoBanco()
     }
 }
 
-void TstAdaptadoresCopia::ehDdlDoTemporarioAceitaSoOsLiterais_data()
+// Os 22 DDL do caso, escritos à mão (passo 4a da NL-3.1d): CREATE dos dois nomes, DROP TABLE qualificado e DROP DATABASE.
+const sql::Ddl& ddlDoCaso(int caso)
 {
-    QTest::addColumn<int>("caso");
-    QTest::addColumn<bool>("aceito");
-    QTest::newRow("CREATE literal do temporario") << 0 << true;
-    QTest::newRow("DROP literal do temporario") << 1 << true;
-    QTest::newRow("DROP de outro banco") << 2 << false;
-    QTest::newRow("CREATE com outra collation") << 3 << false;
-    QTest::newRow("CREATE da tabela-marca") << 4 << false;
-    QTest::newRow("outro DDL qualquer") << 5 << false;
-    QTest::newRow("DROP em minusculas") << 6 << false;
-    QTest::newRow("DROP com espaco a mais") << 7 << false;
+    static const sql::Ddl casos[] = {
+        sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"),
+        sql::Ddl::de("CREATE DATABASE notalivre_restauro2 CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"),
+        sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET latin1 COLLATE latin1_swedish_ci"),
+        sql::Ddl::de("CREATE TABLE nl_restauro_marca (id INT NOT NULL PRIMARY KEY, valor BINARY(16) NOT NULL) ENGINE=InnoDB"),
+        sql::Ddl::de("CREATE TABLE t (a INT)"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro.t_itens"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro2.nl_restauro_marca"),
+        sql::Ddl::de("DROP TABLE t_itens"),
+        sql::Ddl::de("DROP TABLE notalivre_produto.t_itens"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro3.t_itens"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro.a.b"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro.a, notalivre_produto.b"),
+        sql::Ddl::de("DROP TABLE  notalivre_restauro.a"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro."),
+        sql::Ddl::de("DROP TABLE IF EXISTS notalivre_restauro.a"),
+        sql::Ddl::de("drop table notalivre_restauro.a"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro.`a`"),
+        sql::Ddl::de("DROP DATABASE notalivre_restauro"),
+        sql::Ddl::de("DROP DATABASE notalivre_restauro2"),
+        sql::Ddl::de("DROP DATABASE notalivre_produto"),
+        sql::Ddl::de("drop database notalivre_restauro"),
+        sql::Ddl::de("DROP DATABASE  notalivre_restauro"),
+    };
+    return casos[caso];
 }
 
+void TstAdaptadoresCopia::ehDdlDoTemporarioAceitaSoOsLiterais_data()
+{
+    QTest::addColumn<QList<int>>("casos");
+    QTest::addColumn<QByteArray>("esperado");
+    QTest::newRow("create_dos_dois_nomes") << QList<int>{0, 1, 2, 3, 4} << QByteArray("sim sim nao nao nao");
+    QTest::newRow("drop_table_qualificado")
+        << QList<int>{5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+        << QByteArray("sim sim nao nao nao nao nao nao nao nao nao nao");
+    QTest::newRow("drop_database_recusado") << QList<int>{17, 18, 19, 20, 21} << QByteArray("nao nao nao nao nao");
+}
+
+// Uma só comparação por linha: a resposta de cada caso, `sim` ou `nao`, em ordem. Um caso isolado nasceria verde.
 void TstAdaptadoresCopia::ehDdlDoTemporarioAceitaSoOsLiterais()
 {
-    QFETCH(int, caso);
-    QFETCH(bool, aceito);
-    // Os literais são escritos à mão aqui: um sabotar das macros do produto não os acompanha.
-    static const sql::Ddl criacao = sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
-    static const sql::Ddl remocao = sql::Ddl::de("DROP DATABASE notalivre_restauro");
-    static const sql::Ddl outroBanco = sql::Ddl::de("DROP DATABASE notalivre_produto");
-    static const sql::Ddl outraCollation = sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET latin1 COLLATE latin1_swedish_ci");
-    static const sql::Ddl marca = sql::Ddl::de("CREATE TABLE nl_restauro_marca (id INT NOT NULL PRIMARY KEY, valor BINARY(16) NOT NULL) ENGINE=InnoDB");
-    static const sql::Ddl outro = sql::Ddl::de("CREATE TABLE t (a INT)");
-    static const sql::Ddl minusculas = sql::Ddl::de("drop database notalivre_restauro");
-    static const sql::Ddl espacoAMais = sql::Ddl::de("DROP DATABASE  notalivre_restauro");
-    const sql::Ddl* escolhido = &outro;
-    switch (caso) {
-    case 0: escolhido = &criacao; break;
-    case 1: escolhido = &remocao; break;
-    case 2: escolhido = &outroBanco; break;
-    case 3: escolhido = &outraCollation; break;
-    case 4: escolhido = &marca; break;
-    case 6: escolhido = &minusculas; break;
-    case 7: escolhido = &espacoAMais; break;
-    default: break;
+    QFETCH(QList<int>, casos);
+    QFETCH(QByteArray, esperado);
+    QByteArray resposta;
+    for (const int caso : casos) {
+        if (!resposta.isEmpty()) {
+            resposta.append(' ');
+        }
+        resposta.append(mid::ehDdlDoTemporario(ddlDoCaso(caso)) ? "sim" : "nao");
     }
-    QCOMPARE(mid::ehDdlDoTemporario(*escolhido), aceito);
+    QCOMPARE(resposta, esperado);
 }
 
 void TstAdaptadoresCopia::primeirasEmbutidasRecusaAlemDoSchema()

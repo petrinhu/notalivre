@@ -24,6 +24,9 @@ struct EntradaDeCopia {
     nl::foundation::sql::EntradaCatalogo catalogo;
     nl::foundation::sql::Consulta contagem;
     bool migracao = false;
+    /// DROP TABLE literal desta tabela no banco de trabalho, um por nome reservado (DA-3.1d.8, P6).
+    nl::foundation::sql::Ddl apagarNoPrimeiro;
+    nl::foundation::sql::Ddl apagarNoSegundo;
 };
 
 /// Catálogo inteiro: as tabelas em ordem de restauração, o schema deste binário (versões 1..N com checksum) e a versão do
