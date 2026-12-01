@@ -5,7 +5,9 @@
 # (ou da linha de resultado) que o harness precisa dar, e o rc. Um caso só passa com a saída e o rc que o harness deve dar.
 # Não sobe contêiner: o docker é um de mentira no PATH. O de mentira lê a entrada do exec -i (como o docker real) e
 # responde ao que o harness pede: portão de funções, servidor, prontidão, conta, plugin, versão, sonda e executor.
-# Casos (30; o 16b é o GRANT da conta do produto nas duas famílias, NL-3.1c passo 1; os 26, 27 e 28 são do H-R do NL-3.1a, vermelhos até o H-G): servidor ausente; zero testes banco; build sem NL_TESTES_BANCO; junitxml do par anterior; junitxml com
+# Casos (40; os 29 a 38 são do passo 11 da NL-3.1d, vermelhos no R e verdes no G: medida da cópia, linha de medida, fixture
+# realista, migração medida, lista da fixture, fase sem testes e diretório preso; o 16b é o GRANT da conta do produto nas duas
+# famílias, NL-3.1c passo 1; os 26, 27 e 28 são do H-R do NL-3.1a, vermelhos até o H-G): servidor ausente; zero testes banco; build sem NL_TESTES_BANCO; junitxml do par anterior; junitxml com
 # skipped; limpeza em falha; docker run sem o vetor da cota; par fora da matriz; arquivo de banco/ executado direto;
 # portão de funções sem linha; portão de funções com faltam; só três linhas NL-TLS; volume do Qt ausente; classe disco
 # sem PEM; controle verde; todos com dois pares; GRANT da conta de teste; só três linhas NL-CONECTOR; ruído e reimpressão
@@ -53,8 +55,21 @@ case "$1" in
     exec)
         entrada=""
         case " $* " in *" -i "*) entrada="$(cat)" ;; esac
+        # Passo 11: só estas linhas de SQL do stdin vão ao log (a senha da conta nunca entra no log), já normalizadas.
+        if [ -n "$entrada" ]; then
+            printf '%s\n' "$entrada" | sed -n \
+                -e 's/^DROP DATABASE IF EXISTS \(notalivre_restauro2\{0,1\}\).*$/sql DROP \1;/p' \
+                -e 's/^SELECT @@datadir.*$/sql SELECT @@datadir;/p' \
+                -e 's/^SHOW DATABASES.*$/sql SHOW DATABASES;/p' >> "${STUB_LOG:-/dev/null}"
+        fi
         case "$entrada" in
             *"SELECT plugin"*) echo "${STUB_PLUGIN:-$(stub_plugin_padrao "$*")}"; exit 0 ;;
+            *"SELECT @@datadir"*) echo /var/lib/mysql/; exit 0 ;;
+            *"SHOW DATABASES"*)
+                echo information_schema
+                echo notalivre_teste
+                if [ -n "${STUB_PRESO_VISIVEL:-}" ]; then echo notalivre_restauro; fi
+                exit 0 ;;
         esac
         case "$*" in
             *"SELECT VERSION"*) echo 9.7.4; exit 0 ;;
@@ -98,6 +113,27 @@ case "$1" in
                 for a in "$@"; do
                     case "$a" in *:/var/tmp/notalivre-build:z) jd="${a%%:*}/${NL_PRESET_BANCO:-banco}/junit" ;; esac
                 done
+                # Passo 11: rodada da fase presa (rótulo banco_preso_primeiro ou banco_preso_os_dois) escreve um junitxml,
+                # uma linha NL-TLS, uma NL-CONECTOR e uma NL-PIDS, e não repete a linha de rótulos (só a rodada normal a imprime).
+                fase=normal
+                case "$*" in
+                    *banco_preso_primeiro*) fase=primeiro ;;
+                    *banco_preso_os_dois*) fase=os_dois ;;
+                esac
+                if [ "$fase" != normal ]; then
+                    case "$fase" in primeiro) nome=presoPrimeiro ;; *) nome=presoOsDois ;; esac
+                    if [ -z "${STUB_SEM_JUNIT:-}" ]; then
+                        printf '%s\n' "<testsuite tests=\"1\"><testcase classname=\"integracao.banco\" name=\"$nome\"/></testsuite>" > "$jd/integracao.banco.$nome.xml"
+                    fi
+                    echo "521: QINFO  : TesteConexaoBanco::$nome() NL-TLS conexao=$nome resultado=tls cliente=TLS_AES_128_GCM_SHA256 servidor=TLS_AES_128_GCM_SHA256 versao=TLSv1.3 status=1 msg=nenhuma erro=0"
+                    echo "521: QINFO  : TesteConexaoBanco::initTestCase() NL-CONECTOR cabecalho=3.4.11 execucao=3.4.11 biblioteca=/usr/local/lib/mariadb/libmariadb.so.3 prefixo=/usr/local"
+                    echo "521: PASS   : TesteConexaoBanco::$nome()"
+                    echo "100% tests passed, 0 tests failed out of 1"
+                    if [ -z "${STUB_SEM_PIDS:-}" ]; then echo "${STUB_PIDS_LINHA:-NL-PIDS max=256 peak=12 eventos_max=0}"; fi
+                    exit "${STUB_EXEC_RC:-0}"
+                fi
+                # Passo 11: a rodada normal imprime a linha de rótulos (fixture, presos) antes do ctest.
+                echo "NL-BANCO-ROTULOS fixture=${STUB_FIXTURE:-0} preso_primeiro=${STUB_PRESO_PRIMEIRO:-0} preso_os_dois=${STUB_PRESO_OS_DOIS:-0}"
                 if [ -z "${STUB_SEM_JUNIT:-}" ]; then
                     for slot in sessaoPadrao modoAberto modoFixadoImpressaoCerta modoFixadoImpressaoTrocada; do
                         x="$jd/integracao.banco.$slot.xml"
@@ -125,6 +161,20 @@ case "$1" in
                     echo "$n: PASS   : TesteConexaoBanco::$slot()"
                     i=$((i + 1))
                 done
+                # Passo 11: medidas da cópia (uma por par, prefixo do ctest e do QTest; com linha de dados no slot, se pedido) e da
+                # migração (só se pedida). Os botões de defeito são STUB_SEM_COPIA_MEDIDA, STUB_MEDIDA_FORA e STUB_MIGRACAO.
+                if [ -z "${STUB_SEM_COPIA_MEDIDA:-}" ]; then
+                    if [ -n "${STUB_MEDIDA_FORA:-}" ]; then
+                        echo "517: QINFO  : TesteCopiaBanco::copiaCompleta() NL-COPIA-MEDIDA tempo_ms=12 bytes=4096 pico_kib=2048 caminho=/x"
+                    elif [ -n "${STUB_MEDIDA_COM_LINHA:-}" ]; then
+                        echo "517: QINFO  : TesteCopiaBanco::copiaCompleta(tamanhoPequeno) NL-COPIA-MEDIDA tempo_ms=12 bytes=4096 pico_kib=2048"
+                    else
+                        echo "517: QINFO  : TesteCopiaBanco::copiaCompleta() NL-COPIA-MEDIDA tempo_ms=12 bytes=4096 pico_kib=2048"
+                    fi
+                fi
+                if [ -n "${STUB_MIGRACAO:-}" ]; then
+                    echo "518: QINFO  : TesteMigracaoBanco::migracaoCompleta() NL-MIGRACAO-MEDIDA tempo_ms=34 bytes=8192 pico_kib=4096"
+                fi
                 if [ -n "${STUB_RUIDO:-}" ]; then
                     # Reimpressão sem número (a do --output-on-failure), linhas sem prefixo e ecos do harness: nada disso conta.
                     echo "QINFO  : TesteConexaoBanco::initTestCase() NL-CONECTOR cabecalho=3.4.11 execucao=3.4.11 biblioteca=/usr/local/lib/mariadb/libmariadb.so.3 prefixo=/usr/local"
@@ -172,7 +222,9 @@ novo_caso() {
     export NL_TMP_BASE STUB_LOG STUB_JUNIT_DIR TMPDIR="$CASO/tmp" NL_FATIA=NL-3.1h NL_SHA="$SHA_FIXO"
     unset STUB_SERVIDOR_AUSENTE STUB_VOLUME_AUSENTE STUB_JUNIT_XML STUB_SEM_JUNIT STUB_SEM_RESUMO STUB_LINHAS_TLS STUB_LINHAS_CONECTOR \
         STUB_RUIDO STUB_SEM_PIDS STUB_PIDS_LINHA STUB_RESUMO_CURTO \
-        STUB_EXEC_RC STUB_SRV_RC STUB_FUNCOES_AUSENTE STUB_FUNCOES_FALTA STUB_PLUGIN STUB_PEM STUB_PEM_VAZIO
+        STUB_EXEC_RC STUB_SRV_RC STUB_FUNCOES_AUSENTE STUB_FUNCOES_FALTA STUB_PLUGIN STUB_PEM STUB_PEM_VAZIO \
+        STUB_SEM_COPIA_MEDIDA STUB_MEDIDA_COM_LINHA STUB_MEDIDA_FORA STUB_MIGRACAO STUB_FIXTURE \
+        STUB_PRESO_PRIMEIRO STUB_PRESO_OS_DOIS STUB_PRESO_VISIVEL
     unset NL_PRESET_BANCO
     case ":$PATH:" in *":$BASE/bin:"*) ;; *) export PATH="$BASE/bin:$PATH" ;; esac
 }
@@ -201,6 +253,25 @@ executar_verde() {
     else
         falha "$nome: rc=$rc, esperado rc 0 e '$trecho_a' e '$trecho_b' na saída"
     fi
+}
+
+# Passo 11: auxiliares dos casos 29 a 38. Comparação por texto literal (index), nunca regex; a ordem sai dos números de linha.
+# nth_linha TEXTO N ARQUIVO: número da N-ésima linha que contém TEXTO (vazio se não existe).
+nth_linha() { awk -v p="$1" -v n="$2" 'index($0, p) { k++; if (k == n) { print NR; exit } }' "$3"; }
+# conta_linhas TEXTO ARQUIVO: quantas linhas contêm TEXTO.
+conta_linhas() { awk -v p="$1" 'index($0, p) { n++ } END { print n + 0 }' "$2"; }
+# seq_crescente N1 N2 ...: sai 0 só se todos existem e são estritamente crescentes.
+seq_crescente() {
+    local prev=0 v
+    for v in "$@"; do
+        [ -n "$v" ] && [ "$v" -gt "$prev" ] || return 1
+        prev=$v
+    done
+}
+# registrar NOME CONDICAO MOTIVO: um caso de checagem própria (CONDICAO 1 é verde; senão, vermelho com o motivo).
+registrar() {
+    TOTAL=$((TOTAL + 1))
+    if [ "$2" = 1 ]; then ok "$1"; else falha "$1: $3"; fi
 }
 
 # Caso 1: servidor ausente reprova (a imagem do servidor não está no host).
@@ -315,7 +386,7 @@ executar_caso "NL-PIDS com eventos_max reprova" "PARADA: linha NL-PIDS (par fedo
 novo_caso corpo_executor || { echo "ABORTA: caso 23"; exit 1; }
 TOTAL=$((TOTAL + 1))
 mkdir -p "$CASO/ctest_bin" "$CASO/cg"
-printf '#!/bin/sh\necho "517: QINFO  : TesteConexaoBanco::sessaoPadrao() NL-TLS conexao=sessaoPadrao"\nexit 7\n' > "$CASO/ctest_bin/ctest"
+printf '#!/bin/sh\ncase " $* " in *" -N "*) echo "Total Tests: 0"; exit 0 ;; esac\necho "517: QINFO  : TesteConexaoBanco::sessaoPadrao() NL-TLS conexao=sessaoPadrao"\nexit 7\n' > "$CASO/ctest_bin/ctest"
 chmod +x "$CASO/ctest_bin/ctest"
 printf '256\n' > "$CASO/cg/pids.max"
 printf '31\n' > "$CASO/cg/pids.peak"
@@ -429,9 +500,114 @@ else
     falha "chamada do executor com banco-asan: rc=$rc, sem '-e NL_PRESET_BANCO=banco-asan' ou com ajuste de ambiente ($n_ajustes)"
 fi
 
+# Casos 29 a 38 (passo 11 da NL-3.1d; os 10 itens da ordem, com a numeração do autoteste). Todos vermelhos no R: o harness
+# atual não produz o que cada um exige. O R não muda o harness (integracao_banco.sh e banco/*.sh) nem a lista da fixture.
+
+# Caso 29 (item 1): medida da cópia ausente reprova (o par sem NL-COPIA-MEDIDA, par <d>/<s>).
+novo_caso medida_copia_ausente || { echo "ABORTA: caso 29"; exit 1; }
+export STUB_SEM_COPIA_MEDIDA=1
+executar_caso "29 medida da cópia ausente reprova" "PARADA: medida da cópia ausente (par fedora45/mysql97)" \
+    bash "$CONTEINER/integracao_banco.sh" fedora45 mysql97
+
+# Caso 30 (item 2): medida de slot com linha de dados chega ao log como NL-BANCO-MEDIDA, com o formato da linha intacto.
+novo_caso medida_com_linha_de_dados || { echo "ABORTA: caso 30"; exit 1; }
+export STUB_MEDIDA_COM_LINHA=1
+executar_verde "30 medida de slot com linha de dados chega ao log" \
+    "NL-BANCO-MEDIDA par=fedora45/mysql97 NL-COPIA-MEDIDA tempo_ms=12 bytes=4096 pico_kib=2048" \
+    "NL-BANCO-RESUMO pares_esperados=1 executados=1 verdes=1 vermelhos=0 n_por_par=4" \
+    bash "$CONTEINER/integracao_banco.sh" fedora45 mysql97
+
+# Caso 31 (item 3): medida fora do formato reprova, e o texto do campo extra não aparece na saída.
+novo_caso medida_fora_do_formato || { echo "ABORTA: caso 31"; exit 1; }
+export STUB_MEDIDA_FORA=1
+saida="$(bash "$CONTEINER/integracao_banco.sh" fedora45 mysql97 2>&1)"; rc=$?
+cond=0
+if [ "$rc" -ne 0 ] && [[ "$saida" == *"PARADA: linha de medida fora do formato (par fedora45/mysql97)"* ]] \
+    && [[ "$saida" != *"caminho=/x"* ]]; then cond=1; fi
+registrar "31 medida fora do formato reprova e não vai ao log" "$cond" \
+    "rc=$rc; esperado rc diferente de 0, a PARADA de formato e 'caminho=/x' fora da saída"
+
+# Caso 32 (item 4): o par fora da lista leva a exclusão de banco_fixture_realista na rodada normal; o par da lista não leva.
+novo_caso par_fora_da_lista_exclui_fixture || { echo "ABORTA: caso 32"; exit 1; }
+bash "$CONTEINER/integracao_banco.sh" fedora45 mysql97 >/dev/null 2>&1; rc_fora=$?
+STUB_LOG="$CASO/docker_ubuntu.log" bash "$CONTEINER/integracao_banco.sh" ubuntu26.04 mysql84 >/dev/null 2>&1; rc_dentro=$?
+n_fora="$(awk 'index($0, "ctest_banco_no_conteiner.sh") && index($0, "banco_fixture_realista") { n++ } END { print n + 0 }' "$CASO/docker.log")"
+n_dentro="$(awk 'index($0, "ctest_banco_no_conteiner.sh") && index($0, "banco_fixture_realista") { n++ } END { print n + 0 }' "$CASO/docker_ubuntu.log")"
+cond=0
+if [ "$rc_fora" -eq 0 ] && [ "$rc_dentro" -eq 0 ] && [ "$n_fora" = 1 ] && [ "$n_dentro" = 0 ]; then cond=1; fi
+registrar "32 par fora da lista exclui a fixture, par da lista não exclui" "$cond" \
+    "rc=$rc_fora/$rc_dentro, exclusão fedora45/mysql97=$n_fora (esperado 1), ubuntu26.04/mysql84=$n_dentro (esperado 0)"
+
+# Caso 33 (item 5): migração medida em par fora da lista reprova.
+novo_caso migracao_fora_da_lista || { echo "ABORTA: caso 33"; exit 1; }
+export STUB_MIGRACAO=1
+executar_caso "33 migração medida fora da lista reprova" \
+    "PARADA: NL-MIGRACAO-MEDIDA fora da fixture (par fedora45/mysql97)" \
+    bash "$CONTEINER/integracao_banco.sh" fedora45 mysql97
+
+# Caso 34 (item 6): lista da fixture com par fora de matriz_banco.txt reprova (a lista entra por variável do autoteste).
+novo_caso lista_par_fora_da_matriz || { echo "ABORTA: caso 34"; exit 1; }
+printf 'ubuntu26.04 mysql97\n' > "$CASO/lista_fora.txt"
+executar_caso "34 lista com par fora da matriz reprova" \
+    "PARADA: lista da fixture: par ubuntu26.04/mysql97 fora de matriz_banco.txt" \
+    env NL_BANCO_FIXTURE_LISTA="$CASO/lista_fora.txt" bash "$CONTEINER/integracao_banco.sh" ubuntu26.04 todos
+
+# Caso 35 (item 7): lista da fixture que deixa só parte dos pares de uma distro reprova.
+novo_caso lista_divide_distro || { echo "ABORTA: caso 35"; exit 1; }
+printf 'ubuntu26.04 mysql84\n' > "$CASO/lista_divide.txt"
+executar_caso "35 lista que divide uma distro reprova" \
+    "PARADA: lista da fixture divide a distro ubuntu26.04 (1 de 2 pares)" \
+    env NL_BANCO_FIXTURE_LISTA="$CASO/lista_divide.txt" bash "$CONTEINER/integracao_banco.sh" ubuntu26.04 todos
+
+# Caso 36 (item 8): fase sem testes sai verde, com as duas linhas NL-BANCO-FASE de testes=0 e sem docker exec -u 0 no log.
+novo_caso fase_sem_testes || { echo "ABORTA: caso 36"; exit 1; }
+saida="$(bash "$CONTEINER/integracao_banco.sh" fedora45 mysql97 2>&1)"; rc=$?
+n_root="$(awk 'index($0, "docker exec -u 0") { n++ } END { print n + 0 }' "$CASO/docker.log")"
+cond=0
+if [ "$rc" -eq 0 ] && [ "$n_root" = 0 ] \
+    && [[ "$saida" == *"NL-BANCO-FASE par=fedora45/mysql97 fase=primeiro testes=0"* ]] \
+    && [[ "$saida" == *"NL-BANCO-FASE par=fedora45/mysql97 fase=os_dois testes=0"* ]]; then cond=1; fi
+registrar "36 fase sem testes não cria diretório e sai verde" "$cond" \
+    "rc=$rc, docker exec -u 0 no log=$n_root (esperado 0), NL-BANCO-FASE testes=0 ausente"
+
+# Caso 37 (item 9): preso_primeiro=1, a rodada do preso vem depois da normal: DROP, mkdir como root e o ctest do filtro.
+novo_caso preso_primeiro || { echo "ABORTA: caso 37"; exit 1; }
+export STUB_PRESO_PRIMEIRO=1 STUB_PRESO_VISIVEL=sim
+saida="$(bash "$CONTEINER/integracao_banco.sh" fedora45 mysql97 2>&1)"; rc=$?
+L="$CASO/docker.log"
+a="$(nth_linha "ctest_banco_no_conteiner.sh" 1 "$L")"
+b="$(nth_linha "sql DROP notalivre_restauro;" 1 "$L")"
+c="$(nth_linha "docker exec -u 0" 1 "$L")"
+d="$(nth_linha "banco_preso_primeiro" 1 "$L")"
+cond=0
+if [ "$rc" -eq 0 ] && seq_crescente "$a" "$b" "$c" "$d" \
+    && [[ "$saida" == *"NL-BANCO-PRESO par=fedora45/mysql97 fase=primeiro visivel_como_banco=sim"* ]] \
+    && [[ "$saida" == *"encontrados=5 analisados=5 pulados=0 falharam=0"* ]]; then cond=1; fi
+registrar "37 fase do preso roda depois da normal, com a soma de encontrados" "$cond" \
+    "rc=$rc, ordem normal/DROP/exec -u 0/filtro=$a/$b/$c/$d, NL-BANCO-PRESO ou encontrados=5 ausente"
+
+# Caso 38 (item 10): os dois presos: o segundo DROP e mkdir só depois do primeiro diretório, e o ctest do filtro os_dois por último.
+novo_caso preso_os_dois || { echo "ABORTA: caso 38"; exit 1; }
+export STUB_PRESO_PRIMEIRO=1 STUB_PRESO_OS_DOIS=1 STUB_PRESO_VISIVEL=sim
+saida="$(bash "$CONTEINER/integracao_banco.sh" fedora45 mysql97 2>&1)"; rc=$?
+L="$CASO/docker.log"
+a="$(nth_linha "ctest_banco_no_conteiner.sh" 1 "$L")"
+b1="$(nth_linha "sql DROP notalivre_restauro;" 1 "$L")"
+c1="$(nth_linha "docker exec -u 0" 1 "$L")"
+d1="$(nth_linha "banco_preso_primeiro" 1 "$L")"
+b2="$(nth_linha "sql DROP notalivre_restauro2;" 1 "$L")"
+c2="$(nth_linha "docker exec -u 0" 2 "$L")"
+d2="$(nth_linha "banco_preso_os_dois" 1 "$L")"
+cond=0
+if [ "$rc" -eq 0 ] && seq_crescente "$a" "$b1" "$c1" "$d1" "$b2" "$c2" "$d2" \
+    && [[ "$saida" == *"NL-BANCO-PRESO par=fedora45/mysql97 fase=os_dois visivel_como_banco=sim"* ]] \
+    && [[ "$saida" == *"encontrados=6 analisados=6 pulados=0 falharam=0"* ]]; then cond=1; fi
+registrar "38 os dois presos: o segundo diretório depois do primeiro" "$cond" \
+    "rc=$rc, ordem=$a/$b1/$c1/$d1/$b2/$c2/$d2, NL-BANCO-PRESO os_dois ou encontrados=6 ausente"
+
 echo "casos=$TOTAL falharam=$FALHAS"
-if [ "$TOTAL" -ne 30 ]; then
-    echo "AUTOTESTE INTEGRACAO BANCO: contagem de casos diferente de 30"
+if [ "$TOTAL" -ne 40 ]; then
+    echo "AUTOTESTE INTEGRACAO BANCO: contagem de casos diferente de 40"
     exit 1
 fi
 if [ "$FALHAS" -eq 0 ]; then
