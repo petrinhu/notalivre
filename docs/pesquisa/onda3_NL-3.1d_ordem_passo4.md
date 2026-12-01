@@ -310,7 +310,7 @@ Nunca há terceiro nome.
 
 Com o ponto de falha `temp:apagar`, todo DROP TABLE falha. Tabela que não existe dá `teste.sem_tabela`. Outro DDL dá `teste.ddl_desconhecido`, como hoje. O DROP DATABASE sai da falsa.
 
-### 4.2 Slots novos em `tst_prova_restauracao.cpp` (4, com 12 linhas)
+### 4.2 Slots novos em `tst_prova_restauracao.cpp` (4, com 13 linhas)
 
 1. **`descarteSemDropDatabase`**: a primeira `QCOMPARE` é a lista dos DROP. As duas linhas esperam `ddl:DROP TABLE notalivre_restauro.t_itens`, `ddl:DROP TABLE notalivre_restauro.nl_migracao` e `ddl:DROP TABLE notalivre_restauro.nl_restauro_marca`. Depois, zero `ddl:DROP DATABASE`, e o `temp` existe com zero tabelas.
    - `prova_completa`: `provarRestauracao` dá `<ok>`.
@@ -325,6 +325,7 @@ Com o ponto de falha `temp:apagar`, todo DROP TABLE falha. Tabela que não exist
    - `literal_de_outra_tabela`: sem resto; o `apagarNoPrimeiro` da `t_itens` é `DROP TABLE notalivre_restauro.nl_migracao`. Dá `copia.catalogo_invalido`, com zero entradas `ddl:`.
    - `literal_do_outro_nome`: sem resto; o `apagarNoPrimeiro` da `t_itens` é `DROP TABLE notalivre_restauro2.t_itens`. Dá `copia.catalogo_invalido`, com zero `ddl:`.
    - `tabela_sem_entrada`: o resto é a marca e `nl_migracao`, num catálogo só com a `t_itens`. Dá `copia.descarte_incompleto`, com zero `ddl:DROP`.
+   - `resto_com_charset_diferente`: o resto é a marca e `t_itens` com charset latin1, diferente do da criação. A primeira `QCOMPARE` é o código `copia.banco_temporario_ocupado`, com zero `ddl:` emitidos. Fica vermelha no R, porque o código de hoje tenta o `DROP DATABASE` e a falsa recusa.
 4. **`segundoNomeNasGuardasDoReservado`**:
    - `eh_nome_reservado`: a `QCOMPARE` de um texto composto, `ehNomeReservado` de `notalivre_restauro2`, `NOTALIVRE_RESTAURO2`, `notalivre_restauro3` e `notalivre_restauro`, juntados como `"sim sim nao sim"`.
    - `guarda_m8`: a conexão real se chama `notalivre_restauro2`. Dá `copia.nome_reservado`, com zero entradas `ddl:` e zero `trava:`.
@@ -420,7 +421,7 @@ Só as chamadas de `abrirSessaoDeEscrita` e `abrirSessaoDeLeitura` do slot `sess
 `ddlCriarTemporario()` sem argumento, `ddlApagarTemporario`, `apagarTemporarioConferido` e `prepararTemporario` ficam como hoje, ao lado dos esboços novos. `copia_seguranca.cpp`, `restauracao.h` e `mutante_copia.sh` não mudam no R. O G4a reescreve o `.h` inteiro de `banco_temporario` e tira as funções antigas.
 
 **Esperado no CI do R4a:**
-- As 12 linhas novas, os slots ajustados do item 4.3 e as 3 linhas do `ehDdl` ficam vermelhos, cada um pela primeira `QCOMPARE` (ou pela `QVERIFY2` de hoje, no `restoComMarcaApagado`).
+- As 13 linhas novas, os slots ajustados do item 4.3 e as 3 linhas do `ehDdl` ficam vermelhos, cada um pela primeira `QCOMPARE` (ou pela `QVERIFY2` de hoje, no `restoComMarcaApagado`).
 - **A falsa do R já não aceita DROP DATABASE** (item 4.1). Por isso, todo slot de hoje que passa pelo descarte também fica vermelho no R, por exemplo os `QVERIFY2(... "descarte aceito")` de `linhaDivergenteReprova`. Liste no relatório cada slot vermelho, com a asserção que caiu.
 - No job `banco`, nos 16 pares, `restoSemDropDatabase` e as 8 linhas reclassificadas ficam vermelhos.
 - O `mutante_copia.sh` dá PARADA pela linha de base vermelha.
@@ -454,14 +455,15 @@ Liste-a. A prova de vermelho dela segue a P5 (item 10).
 Pela regra do cabeçalho de `tests/funcoes_esperadas_por_distro.txt`: cada entrada de CTest que roda um slot soma as linhas dele (ou 1, sem linhas) mais 2. Slot que já existia soma só a diferença de linhas. Conte por script (Python, sobre os `_data` e o `foreach`), nunca à mão, e guarde o script na pasta do G.
 
 **G4a, ESTIMADO:**
-- 4 entradas novas: (2+2) + (2+2) + (6+2) + (2+2) = 20.
+- 4 entradas novas: (2+2) + (2+2) + (7+2) + (2+2) = 21.
 - O `ehDdl` passa de 8 para 3 linhas: menos 5.
-- Soma +15. Nativo 2395 para 2410 nas quatro distros; Flatpak 2113 para 2128, porque `tests/unit/mid/persistencia` não tem guarda `NL_FLATPAK_BUILD`.
+- Soma +16. Nativo 2395 para 2411 nas quatro distros; Flatpak 2113 para 2129, porque `tests/unit/mid/persistencia` não tem guarda `NL_FLATPAK_BUILD`.
 - `flatpak/piso_suite.txt`: 498 para 502.
 
 **G4b, ESTIMADO:**
 - 1 entrada nova (5 + 2 = 7) e mais 3 linhas num slot do 4a: +10.
-- Nativo 2410 para 2420; Flatpak 2128 para 2138; `piso_suite` 502 para 503.
+- Nativo 2411 para 2421; Flatpak 2129 para 2139; `piso_suite` 502 para 503.
+- Os pisos do G4b partem do G4a já com a revisão de 01/12/2026 (+16). O `piso_suite` conta entradas, não linhas: a linha nova do 4a não muda o 502 do G4a.
 
 **Regra dos arquivos (lição d):**
 - No `flatpak/piso_suite.txt`, **o número fica sempre na primeira linha, sozinho**, e o comentário novo vem logo abaixo dele.
@@ -558,6 +560,13 @@ Em cada G, confira por script que cada `ANTIGOS[i]` aparece **exatamente 1 vez**
 10. **No 4b, a conferência do nome da sessão de escrita passa a ser só a do nome exato do banco escolhido**, no lugar da linha do M15, e as âncoras do M15 andam junto. Motivo: com o segundo nome, "é um dos reservados" deixa passar calada a sessão no outro nome (lição h). Duas guardas, uma sob a outra, deixariam o M15 vivo. O M15 continua sendo o mesmo mutante (a sessão de escrita deixa de conferir o banco), morto no mesmo slot.
 
 Nenhuma delas reabre uma decisão do líder (P1 a P8). Nada desta ordem vai à fila do líder.
+
+**Revisão do CISO (01/12/2026).** Narciso (CISO) revisou esta ordem, e o main aceitou. Duas ressalvas e três decisões:
+- **Ressalva 1:** a linha `resto_com_charset_diferente` (item 4.2.3) cobre o resto com charset diferente do da criação. Por causa dela, a soma do G4a passa a +16 (item 7).
+- **Ressalva 2:** o resto deixado no `notalivre_restauro2` vai ao 6a (decisão 7). A pendência fica registrada no plano (seção 11) e no `TODO.md` antes do G4b.
+- **Decisão (a):** o código 3678 no MariaDB segue NÃO MEDIDO. O 8c mede na 11.8 antes de mapear pelo número.
+- **Decisão (b):** no 8c, `kCodigoDoDiretorioPreso` do Mid passa a usar a constante da Foundation, como fonte única.
+- **Decisão (c):** para o 6a e o 6c, só o resultado 1 libera o prazo do anterior; nulo, 2 ou outro valor seguram. Sem CHECK no DDL.
 
 ## 13. O que devolve
 
