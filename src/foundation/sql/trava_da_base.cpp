@@ -19,7 +19,7 @@ constexpr QByteArrayView kPrefixoDaTravaDaBase = "nl_mig_";
 
 // Trava da migração em curso (DA-3.1d.3): o prefixo de 12 caracteres e 52 dígitos do SHA-256 da base somam os 64 que o
 // MySQL aceita como nome de trava.
-constexpr QByteArrayView kPrefixoDaMigracaoEmCurso = "nl_migrando_";
+constexpr QByteArrayView kPrefixoDaMigracaoEmCurso = "nl_migrandx_";
 
 } // namespace
 
