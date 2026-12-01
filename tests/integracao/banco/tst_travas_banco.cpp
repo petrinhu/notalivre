@@ -166,6 +166,7 @@ private slots:
     void posseDaTravaConferidaPeloServidor();
     void travaAtravessaOCommitDoDdl();
     void travaDaMigracaoEmCursoVistaPorOutraSessao();
+    void usoSemBancoNaConexaoNaoEhLivre();
 };
 
 // Registro do Connector/C deste processo: uma linha NL-CONECTOR por processo, antes das asserções.
@@ -294,11 +295,37 @@ void TesteTravasBanco::travaDaMigracaoEmCursoVistaPorOutraSessao()
 
     QList<QByteArray> resultados;
     resultados.append(textoDe(sql::tomarTravaDaMigracaoEmCurso(*primeira)));
+    resultados.append(textoDe(sql::posseDaTravaNomeada(*primeira, QByteArrayLiteral(
+        "nl_migrando_4ea0323d4370648d3d3c67110e46981c6c988452e7db6f180b64"))));
     resultados.append(textoDe(sql::migracaoEmCurso(*segunda)));
     resultados.append(textoDe(sql::tomarTravaDaMigracaoEmCurso(*segunda)));
     resultados.append(textoDe(sql::soltarTravaDaMigracaoEmCurso(*primeira)));
     resultados.append(textoDe(sql::migracaoEmCurso(*segunda)));
     QCOMPARE(juntar(resultados), QByteArrayLiteral("ok sim migracao.trava_ocupada ok nao"));
+}
+
+// Uso sem banco: a conexão sem banco não tem DATABASE(), e a consulta de uso não pode dar "livre" (fail-closed).
+// A pré-condição (DATABASE() nulo na conexão) é conferida depois da primeira QCOMPARE, que é o texto composto.
+void TesteTravasBanco::usoSemBancoNaConexaoNaoEhLivre()
+{
+    const auto a = arranjoDoSlot("usoSemBancoNaConexaoNaoEhLivre");
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    auto setup = abrir(a, a.dados->base.toUtf8(), "usoSemBancoNaConexaoNaoEhLivre");
+    QVERIFY(setup.has_value());
+    QVERIFY(prepararBanco(*setup));
+    auto semBanco = abrirSemLinha(a, QByteArrayView(""));
+
+    QList<QByteArray> resultados;
+    if (!semBanco) {
+        resultados.append(QByteArrayLiteral("sem_conexao"));
+    } else {
+        resultados.append(textoDe(sql::migracaoEmCurso(*semBanco)));
+        resultados.append(textoDe(sql::posseDaTravaDaBase(*semBanco)));
+    }
+    QCOMPARE(juntar(resultados), QByteArrayLiteral("migracao.trava_falhou nao"));
+    QVERIFY(semBanco.has_value());
+    const auto banco = sql::bancoDaSessao(*semBanco);
+    QVERIFY2(banco.has_value() && !banco->has_value(), "DATABASE() não veio nulo na conexão sem banco (pré-condição)");
 }
 
 QTEST_GUILESS_MAIN(TesteTravasBanco)
