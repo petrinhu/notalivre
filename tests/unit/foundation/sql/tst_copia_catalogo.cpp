@@ -568,35 +568,38 @@ void TstCopiaCatalogo::anteriorConhecidoForaDaCompletude_data()
     QTest::addColumn<QString>("esperadoConjunto");  // só modo 0
     QTest::addColumn<QString>("esperadoCompletude");
     QTest::addColumn<QString>("esperadoComparacao");
+    QTest::addColumn<QStringList>("conjuntoEsperado");  // o que a função devolve, nesta ordem (só nas linhas que passam)
     const QString ok = QStringLiteral("<ok>");
     const QString divergente = QStringLiteral("copia.estrutura_divergente");
     const QString foraDoCatalogo = QStringLiteral("copia.tabela_fora_do_catalogo");
     const QString dona = QStringLiteral("notalivre");
     const QStringList conhecido{"tabela_a", "tabela_b", "nl_ant_tabela_a", "nl_ant_tabela_c", "nl_ant_marca"};
+    const QStringList conjuntoPrimeiro{"nl_ant_tabela_a", "nl_ant_tabela_c", "nl_ant_marca"};
+    const QStringList conjuntoSegundo{"nl_ant2_tabela_a", "nl_ant2_tabela_c", "nl_ant2_marca"};
 
-    QTest::newRow("conhecido") << conhecido << dona << 0 << 1 << 0 << QStringList() << ok << ok << ok;
+    QTest::newRow("conhecido") << conhecido << dona << 0 << 1 << 0 << QStringList() << ok << ok << ok << conjuntoPrimeiro;
     QTest::newRow("conhecido_segundo_lugar")
         << QStringList{"tabela_a", "tabela_b", "nl_ant2_tabela_a", "nl_ant2_tabela_c", "nl_ant2_marca"} << dona << 1 << 1 << 0
-        << QStringList() << ok << ok << ok;
+        << QStringList() << ok << ok << ok << conjuntoSegundo;
     QTest::newRow("outra_dona") << conhecido << QStringLiteral("outro") << 0 << 1 << 0 << QStringList() << divergente
-                                << QString() << QString();
+                                << QString() << QString() << QStringList();
     QTest::newRow("tabela_a_mais")
         << QStringList{"tabela_a", "tabela_b", "nl_ant_tabela_a", "nl_ant_tabela_c", "nl_ant_extra", "nl_ant_marca"} << dona
-        << 0 << 1 << 0 << QStringList() << divergente << QString() << QString();
+        << 0 << 1 << 0 << QStringList() << divergente << QString() << QString() << QStringList();
     QTest::newRow("tabela_a_menos")
         << QStringList{"tabela_a", "tabela_b", "nl_ant_tabela_a", "nl_ant_marca"} << dona << 0 << 1 << 0 << QStringList()
-        << divergente << QString() << QString();
+        << divergente << QString() << QString() << QStringList();
     QTest::newRow("sem_marca")
         << QStringList{"tabela_a", "tabela_b", "nl_ant_tabela_a", "nl_ant_tabela_c"} << dona << 0 << 1 << 0 << QStringList()
-        << divergente << QString() << QString();
+        << divergente << QString() << QString() << QStringList();
     QTest::newRow("versao_fora_do_catalogo") << conhecido << dona << 0 << 4 << 0 << QStringList() << divergente << QString()
-                                             << QString();
+                                             << QString() << QStringList();
     QTest::newRow("sem_conjunto") << QStringList{"tabela_a", "tabela_b", "nl_ant_x"} << dona << 0 << 1 << 1 << QStringList()
-                                  << QString() << foraDoCatalogo << divergente;
+                                  << QString() << foraDoCatalogo << divergente << QStringList();
     QTest::newRow("fora_do_conjunto")
         << QStringList{"tabela_a", "tabela_b", "nl_ant_tabela_a", "nl_ant_tabela_c", "nl_ant_marca", "nl_ant_x"} << dona << 0
         << 1 << 2 << QStringList{"nl_ant_tabela_a", "nl_ant_tabela_c", "nl_ant_marca"} << QString() << foraDoCatalogo
-        << divergente;
+        << divergente << QStringList();
 }
 
 void TstCopiaCatalogo::anteriorConhecidoForaDaCompletude()
@@ -610,6 +613,7 @@ void TstCopiaCatalogo::anteriorConhecidoForaDaCompletude()
     QFETCH(QString, esperadoConjunto);
     QFETCH(QString, esperadoCompletude);
     QFETCH(QString, esperadoComparacao);
+    QFETCH(QStringList, conjuntoEsperado);
     const auto lugarDeTeste = lugar == 0 ? sql::LugarAnterior::Primeiro : sql::LugarAnterior::Segundo;
     const std::vector<sql::EntradaCatalogo> catalogoDoTeste = catalogoDeTresVersoes();
 
@@ -627,6 +631,12 @@ void TstCopiaCatalogo::anteriorConhecidoForaDaCompletude()
         }
         QCOMPARE(QStringLiteral("<ok>"), esperadoConjunto);
         conjunto = *conhecido;
+        // O conjunto é comparado nome a nome, na ordem: um G que o deduzisse pelo prefixo não passaria aqui.
+        QStringList obtidoConjunto;
+        for (const QByteArray& nome : conjunto) {
+            obtidoConjunto << QString::fromUtf8(nome);
+        }
+        QCOMPARE(obtidoConjunto, conjuntoEsperado);
     } else if (modo == 2) {
         for (const auto& nome : conjuntoDireto) {
             conjunto.push_back(nome.toUtf8());
