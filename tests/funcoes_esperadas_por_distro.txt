@@ -72,8 +72,13 @@
 #   literalDaTrocaDoParCobreAsDuasVersoes 22, colunaCifradaNaoSaiComCofreAtrasado 7, anteriorConhecidoForaDaCompletude 9,
 #   chaveEstrangeiraRecusadaNaMigracao 8. Soma 53. Nativo 2215 -> 2268 (4 distros), Flatpak 1933 -> 1986. O piso_suite
 #   (flatpak/piso_suite.txt) não muda: o executável é uma entrada de CTest, que já existia.
-fedora45 2268
-ubuntu26.04 2268
-manjaro 2268
-mint22.3 2268
-flatpak 1986
+# NL-3.1d, passo 2 (G, ESTIMADO; o próximo run mede): tst_copia_preservacao, executável inteiro, sem guarda NL_FLATPAK_BUILD,
+#   entra no nativo e no Flatpak. Pela regra deste cabeçalho (funções sem linha + linhas + 2), contado por script no arquivo
+#   tests/unit/foundation/sql/tst_copia_preservacao.cpp: 0 slots sem linha + 32 linhas + 2 = 34. Delta +34:
+#   migracao preservação, 8 slots com _data, 32 linhas. Nativo 2268 -> 2302 (4 distros), Flatpak 1986 -> 2020. A entrada nova
+#   do CTest entra no piso_suite (flatpak/piso_suite.txt, 485 -> 486).
+fedora45 2302
+ubuntu26.04 2302
+manjaro 2302
+mint22.3 2302
+flatpak 2020

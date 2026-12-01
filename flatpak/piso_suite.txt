@@ -1,3 +1,4 @@
-485
+486
+# NL-3.1d, passo 2 (G, ESTIMADO; o próximo run mede): +1 entrada de CTest, tst_copia_preservacao (executável inteiro, sem guarda, roda no Flatpak): 485 -> 486.
 # NL-3.1c, medido no run 46252445438 (SHA 7e56a3b, verde): suite_flatpak piso=485 (base 485 + mais 0) encontrados=485.
 # Caminho medido: 477 (run 46194998859) -> 483 (run 46209023232, SHA 46c672b) -> 485 (run 46212548340, SHA 5a67a58).
