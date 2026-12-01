@@ -17,6 +17,10 @@ namespace {
 // bases no mesmo servidor não disputam a mesma trava.
 constexpr QByteArrayView kPrefixoDaTravaDaBase = "nl_mig_";
 
+// Trava da migração em curso (DA-3.1d.3): o prefixo de 12 caracteres e 52 dígitos do SHA-256 da base somam os 64 que o
+// MySQL aceita como nome de trava.
+constexpr QByteArrayView kPrefixoDaMigracaoEmCurso = "nl_migrando_";
+
 } // namespace
 
 std::expected<void, nl::base::Erro> tomarTravaDaBase(Executor& executor)
@@ -41,24 +45,48 @@ std::expected<void, nl::base::Erro> soltarTravaDaBase(Executor& executor)
     return {};
 }
 
-std::expected<bool, nl::base::Erro> posseDaTravaDaBase(Executor& /*executor*/)
+std::expected<bool, nl::base::Erro> posseDaTravaDaBase(Executor& executor)
 {
-    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+    const std::array parametros{Parametro::texto(kPrefixoDaTravaDaBase)};
+    const auto linhas = executor.consultar(
+        Consulta::de("SELECT IS_USED_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 56))) = CONNECTION_ID()"), parametros);
+    if (!linhas) {
+        return std::unexpected(linhas.error());
+    }
+    return respostaDaPosse(*linhas);
 }
 
-std::expected<void, nl::base::Erro> tomarTravaDaMigracaoEmCurso(Executor& /*executor*/)
+std::expected<void, nl::base::Erro> tomarTravaDaMigracaoEmCurso(Executor& executor)
 {
-    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+    const std::array parametros{Parametro::texto(kPrefixoDaMigracaoEmCurso), Parametro::inteiro(kEsperaDaTravaSegundos)};
+    const auto linhas = executor.consultar(
+        Consulta::de("SELECT GET_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 52)), ?)"), parametros);
+    if (!linhas) {
+        return std::unexpected(linhas.error());
+    }
+    return respostaDaTrava(*linhas);
 }
 
-std::expected<void, nl::base::Erro> soltarTravaDaMigracaoEmCurso(Executor& /*executor*/)
+std::expected<void, nl::base::Erro> soltarTravaDaMigracaoEmCurso(Executor& executor)
 {
-    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+    const std::array parametros{Parametro::texto(kPrefixoDaMigracaoEmCurso)};
+    const auto linhas = executor.consultar(
+        Consulta::de("SELECT RELEASE_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 52)))"), parametros);
+    if (!linhas) {
+        return std::unexpected(linhas.error());
+    }
+    return {};
 }
 
-std::expected<bool, nl::base::Erro> migracaoEmCurso(Executor& /*executor*/)
+std::expected<bool, nl::base::Erro> migracaoEmCurso(Executor& executor)
 {
-    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+    const std::array parametros{Parametro::texto(kPrefixoDaMigracaoEmCurso)};
+    const auto linhas = executor.consultar(
+        Consulta::de("SELECT IS_USED_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 52))) IS NOT NULL"), parametros);
+    if (!linhas) {
+        return std::unexpected(linhas.error());
+    }
+    return respostaDoUso(*linhas);
 }
 
 } // namespace nl::foundation::sql::detalhe

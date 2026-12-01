@@ -22,6 +22,17 @@ std::optional<qint64> inteiroUnico(const Linhas& linhas)
     return std::nullopt;
 }
 
+// Uma linha com uma coluna nula: o servidor devolveu NULL.
+bool ehNulo(const Linhas& linhas)
+{
+    return linhas.size() == 1 && linhas.front().size() == 1 && std::holds_alternative<Nulo>(linhas.front().front());
+}
+
+nl::base::Erro erroTravaFalhou()
+{
+    return nl::base::Erro{"migracao.trava_falhou", std::nullopt, "o servidor não deu a trava da migração"};
+}
+
 } // namespace
 
 std::expected<void, nl::base::Erro> respostaDaTrava(const Linhas& linhas)
@@ -37,14 +48,31 @@ std::expected<void, nl::base::Erro> respostaDaTrava(const Linhas& linhas)
     return {};
 }
 
-std::expected<bool, nl::base::Erro> respostaDaPosse(const Linhas& /*linhas*/)
+std::expected<bool, nl::base::Erro> respostaDaPosse(const Linhas& linhas)
 {
-    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+    if (ehNulo(linhas)) {
+        return false;
+    }
+    const std::optional<qint64> resposta = inteiroUnico(linhas);
+    if (resposta == qint64{0}) {
+        return false;
+    }
+    if (resposta == qint64{1}) {
+        return true;
+    }
+    return std::unexpected(erroTravaFalhou());
 }
 
-std::expected<bool, nl::base::Erro> respostaDoUso(const Linhas& /*linhas*/)
+std::expected<bool, nl::base::Erro> respostaDoUso(const Linhas& linhas)
 {
-    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+    const std::optional<qint64> resposta = inteiroUnico(linhas);
+    if (resposta == qint64{0}) {
+        return false;
+    }
+    if (resposta == qint64{1}) {
+        return true;
+    }
+    return std::unexpected(erroTravaFalhou());
 }
 
 } // namespace nl::foundation::sql::detalhe

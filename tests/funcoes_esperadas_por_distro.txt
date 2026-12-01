@@ -81,8 +81,9 @@
 # NL-3.1d, passo 3, ressalva A (G, ESTIMADO; o próximo run mede): +2 por distro (2 linhas novas no buraco do horário de verão em tst_retencao, 33 para 35). Nativo 2393 -> 2395, Flatpak 2111 -> 2113.
 # NL-3.1d, passo 4a (G, ESTIMADO; o próximo run mede): +16 por distro. Quatro entradas novas de tst_prova_restauracao (descarteSemDropDatabase 2 linhas, descarteApagaAMarcaPorUltimo 2, restoComMarcaEParteDoCatalogoApagadoPorTabela 6, segundoNomeNasGuardasDoReservado 2): (linhas + 2) cada = 20. ehDdlDoTemporarioAceitaSoOsLiterais de 8 para 3 linhas = -5. Linha nova do CISO (resto_com_charset_diferente) em restoVazioComOpcaoDiferenteRecusado = +1. 20 - 5 + 1 = 16. Nativo 2395 -> 2411, Flatpak 2113 -> 2129.
 # NL-3.1d, passo 4b (G, ESTIMADO; o próximo run mede): +14 por distro. Conta por script (conta_pisos.py, na pasta do G): 2 entradas novas, segundoNomeSoComOPrimeiroPreso (5 linhas + 2 = 7) e descarteSemPreparoConfereOsLiterais (1 + 2 = 3); e o crescimento de tst_prova_restauracao, segundoNomeNasGuardasDoReservado 2 para 5 (+3) e restoVazioComOpcaoDiferenteRecusado 3 para 4 (+1). Nativo 2411 -> 2425 (4 distros), Flatpak 2129 -> 2143.
-fedora45 2425
-ubuntu26.04 2425
-manjaro 2425
-mint22.3 2425
-flatpak 2143
+# NL-3.1d, passo 5a (G, ESTIMADO; o próximo run mede): +13 por distro. tst_migracao_trava (entrada que já existia): posseSoComUmDoServidor 7 linhas e usoSoComZeroOuUmDoServidor 6 linhas. Conta por script (conta_pisos_5a.py, na pasta do G). Nativo 2425 -> 2438 (4 distros), Flatpak 2143 -> 2156 (o executável não tem guarda NL_FLATPAK_BUILD).
+fedora45 2438
+ubuntu26.04 2438
+manjaro 2438
+mint22.3 2438
+flatpak 2156

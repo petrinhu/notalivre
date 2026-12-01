@@ -142,9 +142,15 @@ std::expected<void, Erro> soltarTravaNomeada(Executor& executor, QByteArrayView 
     return {};
 }
 
-std::expected<bool, Erro> posseDaTravaNomeada(Executor& /*executor*/, QByteArrayView /*nome*/)
+// IS_USED_LOCK da trava nomeada igual ao CONNECTION_ID() desta sessão; a resposta passa por respostaDaPosse.
+std::expected<bool, Erro> posseDaTravaNomeada(Executor& executor, QByteArrayView nome)
 {
-    return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+    const std::array parametros{Parametro::texto(nome)};
+    const auto linhas = executor.consultar(Consulta::de("SELECT IS_USED_LOCK(?) = CONNECTION_ID()"), parametros);
+    if (!linhas) {
+        return std::unexpected(linhas.error());
+    }
+    return detalhe::respostaDaPosse(*linhas);
 }
 
 } // namespace nl::foundation::sql

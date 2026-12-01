@@ -2,6 +2,12 @@
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
 // Resposta do GET_LOCK do migrador (NL-3.1b, parte b2; parecer do CISO, I-a). Função pura, sem chamada do conector: o
 // teste de unidade cobre cada forma de resposta, inclusive a nula, que nenhum servidor de teste devolve.
+//
+// Ordem das travas da cópia (NL-3.1d, passo 5, emenda do CISO): a trava da base vem primeiro, depois a nl_migrando_ da
+// migração em curso e por último a nl_restauro, sempre a mais de dentro. Solta-se na ordem inversa. Contrato de quem
+// chama (o 6a): ninguém toma a nl_migrando_ sem segurar a trava da base. As primitivas da Foundation não impõem essa
+// regra em código; o slot travaDaMigracaoEmCursoVistaPorOutraSessao toma a nl_migrando_ direto. Respostas: a posse trata o nulo como "não segura" (false); o uso trata o
+// nulo como "migracao.trava_falhou" (fail-closed), porque IS_USED_LOCK nunca devolve nulo quando a consulta é IS NOT NULL.
 
 #ifndef NL_FOUNDATION_SQL_PRIVADO_TRAVA_MIGRACAO_H
 #define NL_FOUNDATION_SQL_PRIVADO_TRAVA_MIGRACAO_H
