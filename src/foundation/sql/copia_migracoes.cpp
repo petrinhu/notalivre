@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <expected>
+#include <string_view>
 #include <vector>
 
 namespace nl::foundation::sql {
@@ -34,6 +35,53 @@ Erro schemaMaisNovo()
 Erro catalogoDivergente()
 {
     return detalhe::erroCopia("copia.catalogo_divergente", "schema do banco diverge do catálogo deste app");
+}
+
+Erro chaveEstrangeiraNaMigracao()
+{
+    return detalhe::erroCopia("copia.chave_estrangeira_na_migracao", "migração com chave estrangeira, que a cópia não leva");
+}
+
+// Caractere de palavra SQL: letra ASCII, dígito ou sublinhado.
+bool ehCaractereDePalavra(char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+char maiusculo(char c)
+{
+    return (c >= 'a' && c <= 'z') ? static_cast<char>(c - ('a' - 'A')) : c;
+}
+
+// Compara o trecho com a palavra sem distinguir maiúsculas. Os dois têm o mesmo tamanho.
+bool iguaisSemCaixa(std::string_view trecho, std::string_view palavra)
+{
+    for (std::size_t i = 0; i < palavra.size(); ++i) {
+        if (maiusculo(trecho[i]) != maiusculo(palavra[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Verdadeiro se a palavra aparece inteira no texto: a borda antes e a depois não são caractere de palavra.
+bool contemPalavra(std::string_view texto, std::string_view palavra)
+{
+    if (palavra.size() > texto.size()) {
+        return false;
+    }
+    for (std::size_t inicio = 0; inicio + palavra.size() <= texto.size(); ++inicio) {
+        if (!iguaisSemCaixa(texto.substr(inicio, palavra.size()), palavra)) {
+            continue;
+        }
+        const std::size_t fim = inicio + palavra.size();
+        const bool bordaAntes = inicio == 0 || !ehCaractereDePalavra(texto[inicio - 1]);
+        const bool bordaDepois = fim == texto.size() || !ehCaractereDePalavra(texto[fim]);
+        if (bordaAntes && bordaDepois) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -107,10 +155,18 @@ std::expected<std::vector<Migracao>, Erro> conferirSchemaDaCopia(const std::vect
     return std::vector<Migracao>(catalogo.begin(), catalogo.begin() + static_cast<std::ptrdiff_t>(n));
 }
 
+// Recusa toda chave estrangeira no SQL das migrações (DA-3.1d.19). A busca é por palavra inteira, sem distinguir maiúsculas,
+// e uma palavra só conta como inteira quando a borda dela não é letra ASCII, dígito nem sublinhado. Byte fora do ASCII
+// não é borda: a palavra colada a ele recusa (lado seguro). Comentário com a palavra também recusa, porque a busca não
+// entende SQL; o caso é deliberado e fica declarado aqui.
 std::expected<void, Erro> recusarChaveEstrangeiraNaMigracao(std::span<const Migracao> migracoes)
 {
-    static_cast<void>(migracoes);   // DA-3.1d.19: o G busca REFERENCES e FOREIGN por palavra inteira
-    return std::unexpected(detalhe::erroCopia("copia.nao_implementado", "função da cópia ainda não implementada"));
+    for (const Migracao& migracao : migracoes) {
+        if (contemPalavra(detalhe::vista(migracao.sql), "REFERENCES") || contemPalavra(detalhe::vista(migracao.sql), "FOREIGN")) {
+            return std::unexpected(chaveEstrangeiraNaMigracao());
+        }
+    }
+    return {};
 }
 
 } // namespace nl::foundation::sql

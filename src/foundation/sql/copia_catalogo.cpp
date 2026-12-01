@@ -21,12 +21,6 @@ namespace {
 
 using nl::base::Erro;
 
-// Esboço do R: toda função nova recusa com este código até o G. Código estável, sem nome nem valor (NF-18).
-Erro naoImplementado()
-{
-    return detalhe::erroCopia("copia.nao_implementado", "função da cópia ainda não implementada");
-}
-
 Erro objetoNaoSuportado()
 {
     return detalhe::erroCopia("copia.objeto_nao_suportado", "objeto do banco que a cópia não sabe levar");
@@ -159,7 +153,6 @@ std::expected<std::vector<std::size_t>, Erro> conferirCompletude(std::span<const
                                                                  const BancoDescrito& banco,
                                                                  std::span<const QByteArray> anteriorConhecido)
 {
-    static_cast<void>(anteriorConhecido);   // DA-3.1d.16: ainda sem efeito, entra no G
     if (banco.gatilhos > 0 || banco.rotinas > 0 || banco.eventos > 0) {
         return std::unexpected(objetoNaoSuportado());
     }
@@ -167,6 +160,10 @@ std::expected<std::vector<std::size_t>, Erro> conferirCompletude(std::span<const
     for (const TabelaBanco& tabela : banco.tabelas) {
         if (tabela.visao || tabela.chaveEstrangeira || tabela.autoIncremento || chavePrimariaDo(tabela) == nullptr) {
             return std::unexpected(objetoNaoSuportado());
+        }
+        if (detalhe::contemNome(anteriorConhecido, detalhe::vista(tabela.nome))) {
+            // DA-3.1d.16: o anterior conhecido sai da conferência de catálogo e de colunas; a de objeto (acima) vale para ele.
+            continue;
         }
         const std::optional<std::size_t> posicao = posicaoNoCatalogo(catalogo, tabela.nome);
         if (!posicao) {
@@ -187,65 +184,6 @@ std::expected<std::vector<std::size_t>, Erro> conferirCompletude(std::span<const
     // Ordem do catálogo, que é a da restauração, e não a ordem em que o banco devolveu as tabelas.
     std::sort(posicoes.begin(), posicoes.end());
     return posicoes;
-}
-
-std::expected<std::vector<EntradaCatalogo>, Erro> catalogoDaVersao(std::span<const EntradaCatalogo> catalogo, int versao)
-{
-    static_cast<void>(catalogo);
-    static_cast<void>(versao);
-    return std::unexpected(naoImplementado());
-}
-
-std::expected<void, Erro> validarCatalogo(std::span<const EntradaCatalogo> catalogo)
-{
-    static_cast<void>(catalogo);
-    return std::unexpected(naoImplementado());
-}
-
-std::expected<Ddl, Erro> literalDaTroca(std::span<const LiteralDaTroca> literais, ParVersoes par, LugarAnterior lugar,
-                                        BancoDeTrabalho banco)
-{
-    static_cast<void>(literais);
-    static_cast<void>(par);
-    static_cast<void>(lugar);
-    static_cast<void>(banco);
-    return std::unexpected(naoImplementado());
-}
-
-std::expected<std::span<const Ddl>, Erro> literaisDoDropDoAnterior(std::span<const LiteraisDoAnterior> literais,
-                                                                   int versao, LugarAnterior lugar)
-{
-    static_cast<void>(literais);
-    static_cast<void>(versao);
-    static_cast<void>(lugar);
-    return std::unexpected(naoImplementado());
-}
-
-std::expected<void, Erro> conferirLiteraisDaTroca(std::span<const EntradaCatalogo> catalogo,
-                                                  std::span<const LiteralDaTroca> trocas,
-                                                  std::span<const LiteraisDoAnterior> drops,
-                                                  const NomesDoTrabalho& nomes)
-{
-    static_cast<void>(catalogo);
-    static_cast<void>(trocas);
-    static_cast<void>(drops);
-    static_cast<void>(nomes);
-    return std::unexpected(naoImplementado());
-}
-
-std::expected<std::vector<QByteArray>, Erro> conjuntoDoAnteriorConhecido(QByteArrayView dona,
-                                                                         QByteArrayView bancoDaConexao, int versao,
-                                                                         LugarAnterior lugar,
-                                                                         std::span<const QByteArray> tabelasDoBanco,
-                                                                         std::span<const EntradaCatalogo> catalogo)
-{
-    static_cast<void>(dona);
-    static_cast<void>(bancoDaConexao);
-    static_cast<void>(versao);
-    static_cast<void>(lugar);
-    static_cast<void>(tabelasDoBanco);
-    static_cast<void>(catalogo);
-    return std::unexpected(naoImplementado());
 }
 
 } // namespace nl::foundation::sql

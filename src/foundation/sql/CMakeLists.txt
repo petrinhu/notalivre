@@ -25,6 +25,9 @@ add_library(nl_foundation_sql STATIC
     copia_escrita.cpp
     copia_leitura.cpp
     copia_catalogo.cpp
+    copia_versoes.cpp
+    copia_troca.cpp
+    copia_anterior.cpp
     copia_migracoes.cpp
     copia_isolamento.cpp
     copia_estrutura.cpp

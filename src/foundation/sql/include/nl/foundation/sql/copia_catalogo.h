@@ -21,9 +21,40 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace nl::foundation::sql {
+
+namespace detalhe {
+
+// Vista de texto para comparar nomes e SQL por igualdade exata, byte a byte. Não monta texto nenhum.
+inline std::string_view vista(QByteArrayView texto) noexcept
+{
+    return std::string_view(texto.data(), static_cast<std::size_t>(texto.size()));
+}
+
+// Resto do texto depois do prefixo, ou vazio se o texto não começa por ele.
+inline std::optional<std::string_view> depoisDe(std::string_view texto, std::string_view prefixo) noexcept
+{
+    if (texto.size() < prefixo.size() || texto.substr(0, prefixo.size()) != prefixo) {
+        return std::nullopt;
+    }
+    return texto.substr(prefixo.size());
+}
+
+// Verdadeiro se o nome está na lista, por igualdade exata.
+inline bool contemNome(std::span<const QByteArray> nomes, std::string_view nome) noexcept
+{
+    for (const QByteArray& candidato : nomes) {
+        if (vista(candidato) == nome) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace detalhe
 
 /// Coluna esperada pelo catálogo, na ordem da tabela. O nome é literal do binário.
 struct ColunaCatalogo {
