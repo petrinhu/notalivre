@@ -32,16 +32,6 @@ Erro parForaDoCatalogo()
     return detalhe::erroCopia("copia.par_fora_do_catalogo", "par de versões sem literal de troca no catálogo de cópia");
 }
 
-Erro versaoSemDrop()
-{
-    return detalhe::erroCopia("copia.versao_fora_do_catalogo", "versão sem DROP TABLE do anterior no catálogo de cópia");
-}
-
-Erro catalogoInvalido()
-{
-    return detalhe::erroCopia("copia.catalogo_invalido", "literal da troca diverge do catálogo de cópia");
-}
-
 std::string_view prefixoDo(LugarAnterior lugar)
 {
     return lugar == LugarAnterior::Primeiro ? kPrefixoPrimeiro : kPrefixoSegundo;
@@ -274,7 +264,7 @@ std::expected<std::span<const Ddl>, Erro> literaisDoDropDoAnterior(std::span<con
             return registro.apagar;
         }
     }
-    return std::unexpected(versaoSemDrop());
+    return std::unexpected(detalhe::versaoForaDoCatalogo());
 }
 
 std::expected<void, Erro> conferirLiteraisDaTroca(std::span<const EntradaCatalogo> catalogo,
@@ -285,13 +275,13 @@ std::expected<void, Erro> conferirLiteraisDaTroca(std::span<const EntradaCatalog
     const std::vector<ParVersoes> pares = paresDeclarados(trocas);
     for (const ParVersoes& par : pares) {
         if (!conferirPar(catalogo, trocas, drops, nomes, par)) {
-            return std::unexpected(catalogoInvalido());
+            return std::unexpected(detalhe::catalogoInvalido());
         }
     }
     // Lista fechada: um registro de drops cuja versão não é o k de nenhum par declarado recusa.
     for (const LiteraisDoAnterior& registro : drops) {
         if (!versaoDeclarada(pares, registro.versao)) {
-            return std::unexpected(catalogoInvalido());
+            return std::unexpected(detalhe::catalogoInvalido());
         }
     }
     return {};

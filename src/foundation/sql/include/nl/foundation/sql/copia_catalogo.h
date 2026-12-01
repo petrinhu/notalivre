@@ -54,6 +54,17 @@ inline bool contemNome(std::span<const QByteArray> nomes, std::string_view nome)
     return false;
 }
 
+// Erros comuns de catálogo, um texto por código (NF-18): usados por copia_catalogo, copia_versoes e copia_troca.
+inline nl::base::Erro versaoForaDoCatalogo()
+{
+    return erroCopia("copia.versao_fora_do_catalogo", "versão do schema sem entrada no catálogo de cópia");
+}
+
+inline nl::base::Erro catalogoInvalido()
+{
+    return erroCopia("copia.catalogo_invalido", "catálogo de cópia inválido, fora de uma regra de faixa ou de literal");
+}
+
 } // namespace detalhe
 
 /// Coluna esperada pelo catálogo, na ordem da tabela. O nome é literal do binário.
