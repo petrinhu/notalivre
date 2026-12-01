@@ -513,6 +513,26 @@ std::expected<void, Erro> soltarTravaDaBase(Executor& executor)
     return detalhe::soltarTravaDaBase(executor);
 }
 
+std::expected<bool, Erro> posseDaTravaDaBase(Executor& executor)
+{
+    return detalhe::posseDaTravaDaBase(executor);
+}
+
+std::expected<void, Erro> tomarTravaDaMigracaoEmCurso(Executor& executor)
+{
+    return detalhe::tomarTravaDaMigracaoEmCurso(executor);
+}
+
+std::expected<void, Erro> soltarTravaDaMigracaoEmCurso(Executor& executor)
+{
+    return detalhe::soltarTravaDaMigracaoEmCurso(executor);
+}
+
+std::expected<bool, Erro> migracaoEmCurso(Executor& executor)
+{
+    return detalhe::migracaoEmCurso(executor);
+}
+
 namespace detalhe {
 
 std::expected<Parametro, nl::base::Erro> parametroDoValor(const Valor& valor, TipoColunaCopia tipo)

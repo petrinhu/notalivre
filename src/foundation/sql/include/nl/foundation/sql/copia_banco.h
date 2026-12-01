@@ -75,6 +75,14 @@ namespace detalhe {
 [[nodiscard]] std::expected<void, nl::base::Erro> soltarTravaDaBase(Executor& executor);
 [[nodiscard]] std::expected<void, nl::base::Erro> tomarTravaNomeada(Executor& executor, QByteArrayView nome);
 [[nodiscard]] std::expected<void, nl::base::Erro> soltarTravaNomeada(Executor& executor, QByteArrayView nome);
+// A posse pergunta ao servidor se esta sessão segura a trava (DA-3.1d.2); a trava da migração em curso é a segunda trava
+// da DA-3.1d.3, com o nome `nl_migrando_` e 52 dígitos do hash da base. Contrato para o 6a (DA-3.1d.3, decisão 5): quem
+// migra toma a trava da base e depois a da migração em curso, e solta na ordem inversa.
+[[nodiscard]] std::expected<bool, nl::base::Erro> posseDaTravaDaBase(Executor& executor);
+[[nodiscard]] std::expected<bool, nl::base::Erro> posseDaTravaNomeada(Executor& executor, QByteArrayView nome);
+[[nodiscard]] std::expected<void, nl::base::Erro> tomarTravaDaMigracaoEmCurso(Executor& executor);
+[[nodiscard]] std::expected<void, nl::base::Erro> soltarTravaDaMigracaoEmCurso(Executor& executor);
+[[nodiscard]] std::expected<bool, nl::base::Erro> migracaoEmCurso(Executor& executor);
 
 } // namespace nl::foundation::sql
 

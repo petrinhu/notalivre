@@ -142,4 +142,9 @@ std::expected<void, Erro> soltarTravaNomeada(Executor& executor, QByteArrayView 
     return {};
 }
 
+std::expected<bool, Erro> posseDaTravaNomeada(Executor& /*executor*/, QByteArrayView /*nome*/)
+{
+    return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+}
+
 } // namespace nl::foundation::sql

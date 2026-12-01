@@ -95,3 +95,18 @@ foreach(slot IN ITEMS
                        TIMEOUT 120
                        RESOURCE_LOCK notalivre_restauro)
 endforeach()
+
+# Travas no banco (NL-3.1d, passo 5, DA-3.1d.2 e .3): posse, reentrância e commit do DDL; a porta de escrita entra no 5b. Banco próprio, `notalivre_teste_travas`. RESOURCE_LOCK notalivre_restauro, pela regra 5.1 do plano: os slots dividem o banco e a trava dele.
+add_executable(tst_travas_banco tst_travas_banco.cpp)
+target_include_directories(tst_travas_banco PRIVATE ${NL_MARIADB_INCLUDE_DIR})
+target_compile_definitions(tst_travas_banco PRIVATE "NL_MARIADB_PREFIXO_DO_BUILD=\"${NL_MARIADB_PREFIX}\"")
+target_link_libraries(tst_travas_banco PRIVATE Qt6::Core Qt6::Test nl_foundation_sql ${NL_MARIADB_LIB} nl_warnings)
+foreach(slot IN ITEMS
+        travaDaBaseReentranteNasDuasFamilias posseDaTravaConferidaPeloServidor travaAtravessaOCommitDoDdl
+        travaDaMigracaoEmCursoVistaPorOutraSessao)
+  nl_registra_teste_qt(NAME integracao.banco.travas.${slot} COMMAND tst_travas_banco ${slot})
+  set_tests_properties(integracao.banco.travas.${slot} PROPERTIES
+                       LABELS banco
+                       TIMEOUT 120
+                       RESOURCE_LOCK notalivre_restauro)
+endforeach()

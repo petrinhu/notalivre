@@ -37,4 +37,14 @@ std::expected<void, nl::base::Erro> respostaDaTrava(const Linhas& linhas)
     return {};
 }
 
+std::expected<bool, nl::base::Erro> respostaDaPosse(const Linhas& /*linhas*/)
+{
+    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+}
+
+std::expected<bool, nl::base::Erro> respostaDoUso(const Linhas& /*linhas*/)
+{
+    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+}
+
 } // namespace nl::foundation::sql::detalhe

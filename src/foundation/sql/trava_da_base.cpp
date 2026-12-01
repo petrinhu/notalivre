@@ -41,4 +41,24 @@ std::expected<void, nl::base::Erro> soltarTravaDaBase(Executor& executor)
     return {};
 }
 
+std::expected<bool, nl::base::Erro> posseDaTravaDaBase(Executor& /*executor*/)
+{
+    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+}
+
+std::expected<void, nl::base::Erro> tomarTravaDaMigracaoEmCurso(Executor& /*executor*/)
+{
+    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+}
+
+std::expected<void, nl::base::Erro> soltarTravaDaMigracaoEmCurso(Executor& /*executor*/)
+{
+    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+}
+
+std::expected<bool, nl::base::Erro> migracaoEmCurso(Executor& /*executor*/)
+{
+    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+}
+
 } // namespace nl::foundation::sql::detalhe
