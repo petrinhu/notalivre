@@ -70,7 +70,7 @@ namespace detalhe {
 
 // Travas (DA-3.1c.58). A da base é a do migrador, com o mesmo nome e a mesma espera (kEsperaDaTravaSegundos, migrador.h).
 // A nomeada usa GET_LOCK(?, ?) e RELEASE_LOCK(?), com o nome por parâmetro. Respostas: "migracao.trava_ocupada" (0) e
-// "migracao.trava_falhou" (fora da forma). Do RELEASE_LOCK, só o erro de SQL vira falha.
+// "migracao.trava_falhou" (fora da forma). Do RELEASE_LOCK, só a resposta 1 é soltura; as outras viram "migracao.trava_falhou".
 [[nodiscard]] std::expected<void, nl::base::Erro> tomarTravaDaBase(Executor& executor);
 [[nodiscard]] std::expected<void, nl::base::Erro> soltarTravaDaBase(Executor& executor);
 [[nodiscard]] std::expected<void, nl::base::Erro> tomarTravaNomeada(Executor& executor, QByteArrayView nome);

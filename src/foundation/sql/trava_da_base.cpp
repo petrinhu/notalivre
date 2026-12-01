@@ -38,11 +38,12 @@ std::expected<void, nl::base::Erro> soltarTravaDaBase(Executor& executor)
 {
     const std::array parametros{Parametro::texto(kPrefixoDaTravaDaBase)};
     const auto linhas = executor.consultar(
-        Consulta::de("SELECT RELEASE_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 56)))"), parametros);
+        Consulta::de("SELECT IF(DATABASE() IS NULL, NULL, RELEASE_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 56))))"),
+        parametros);
     if (!linhas) {
         return std::unexpected(linhas.error());
     }
-    return {};
+    return respostaDaSoltura(*linhas);
 }
 
 std::expected<bool, nl::base::Erro> posseDaTravaDaBase(Executor& executor)
@@ -71,11 +72,12 @@ std::expected<void, nl::base::Erro> soltarTravaDaMigracaoEmCurso(Executor& execu
 {
     const std::array parametros{Parametro::texto(kPrefixoDaMigracaoEmCurso)};
     const auto linhas = executor.consultar(
-        Consulta::de("SELECT RELEASE_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 52)))"), parametros);
+        Consulta::de("SELECT IF(DATABASE() IS NULL, NULL, RELEASE_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 52))))"),
+        parametros);
     if (!linhas) {
         return std::unexpected(linhas.error());
     }
-    return {};
+    return respostaDaSoltura(*linhas);
 }
 
 std::expected<bool, nl::base::Erro> migracaoEmCurso(Executor& executor)
