@@ -72,7 +72,7 @@ Caetano (CTO), 01/12/2026, 08:58 UTC. Plano: `docs/pesquisa/onda3_NL-3.1d_plano.
 - `src/foundation/sql/copia_restauracao_banco.cpp`: só `posseDaTravaNomeada`, logo depois de `soltarTravaNomeada`.
 - `tests/unit/foundation/sql/tst_migracao_trava.cpp`: 2 slots novos. O CMake dele não muda (o executável inteiro é uma entrada de CTest).
 - `tests/integracao/banco/tst_travas_banco.cpp` (novo) e `tests/integracao/banco/CMakeLists.txt` (o bloco novo do item 4.3, no fim do arquivo).
-- `.github/workflows/ci.yml`: só as quatro linhas `slots: 65`, que viram `slots: 68`, no R.
+- `.github/workflows/ci.yml`: só as quatro linhas `slots: 65`, que viram `slots: 69`, no R (passo 5a: 4 slots de integração).
 - No G, só no fim: `tests/funcoes_esperadas_por_distro.txt` (item 7). O `flatpak/piso_suite.txt` não muda no 5a.
 
 ### 1.2 Metade 5b (Mid)
@@ -85,12 +85,12 @@ Caetano (CTO), 01/12/2026, 08:58 UTC. Plano: `docs/pesquisa/onda3_NL-3.1d_plano.
 - `tests/unit/mid/persistencia/tst_escrita_no_banco.cpp` (novo) e `tests/unit/mid/persistencia/CMakeLists.txt` (o bloco novo do item 5.2, no fim do arquivo).
 - `tests/integracao/banco/tst_travas_banco.cpp`: só o slot `escritaAlheiaEsperaATrava`, o `#include` do cabeçalho do Mid e o que ele usa.
 - `tests/integracao/banco/CMakeLists.txt`: no bloco do `tst_travas_banco`, o nome do slot novo no `foreach` e `nl_mid_persistencia` no `target_link_libraries`.
-- `.github/workflows/ci.yml`: só as quatro linhas `slots: 68`, que viram `slots: 69`, no R.
+- `.github/workflows/ci.yml`: só as quatro linhas `slots: 69`, que viram `slots: 70`, no R (passo 5b: 1 slot de integração).
 - No G, só no fim: `tests/funcoes_esperadas_por_distro.txt` e `flatpak/piso_suite.txt` (item 7).
 
 ### 1.3 Não pode tocar (as duas metades)
 
-- `src/mid/persistencia/operacoes_copia_banco.cpp` e `src/mid/include/nl/mid/persistencia/operacoes_copia_banco.h`. A linha do plano cita o `operacoes_copia_banco.cpp`; este passo não o toca (decisões 6 e 7).
+- `src/mid/persistencia/operacoes_copia_banco.cpp` e `src/mid/include/nl/mid/persistencia/operacoes_copia_banco.h`. A linha 5 do plano já não cita o `operacoes_copia_banco.cpp` (alinhada na revisão do CISO, seção 12); este passo não o toca (decisões 6 e 7).
 - `src/mid/include/nl/mid/persistencia/copia_seguranca.h`: o enum `Trava` e a interface `ConexaoDoBancoReal` não mudam (decisão 7).
 - `executor.h`, `executor.cpp`, `leitura.cpp`, `conexao.cpp`, `opcoes_sessao.cpp`, `vinculos.cpp`, `erros.cpp`; `src/foundation/cripto`, `src/mid/cofre`, `src/foundation/pkcs12`, `src/mid/composicao`, `apps/`.
 - `src/foundation/sql/CMakeLists.txt`: nenhum `.cpp` novo na Foundation.
@@ -176,7 +176,7 @@ No bloco "Travas", depois de `soltarTravaNomeada`, e com o comentário do bloco 
 
 Os 4 que não são da nomeada ganham, em `copia_geracao_banco.cpp`, invólucros que chamam `detalhe::` **de forma qualificada**, como os dois de hoje (o comentário das linhas 7 e 8 do arquivo explica a ambiguidade por ADL).
 
-**Contrato para o 6a (decisão 5), no comentário do bloco:** quem migra toma a trava da base e depois a da migração em curso, e solta na ordem inversa (primeiro a da migração em curso, depois a da base).
+**Ordem das travas (contrato para o 6a, decisão 5), no comentário do bloco:** base, depois `nl_migrando_`, depois `nl_restauro`, que é sempre a mais de dentro. Solta-se na ordem inversa: primeiro a `nl_restauro`, depois a `nl_migrando_`, por último a base. Ninguém toma a `nl_migrando_` sem segurar a base.
 
 ## 3. Comportamento da metade 5b
 
@@ -205,7 +205,7 @@ public:
 /// migracao.em_curso se a trava da migração em curso estiver em uso, ou escrita.ocupada se não. Com a trava, confere a
 /// versão do schema do real contra a do binário (migracao.schema_diferente) e roda o corpo numa transação. Solta a trava
 /// em todo caminho em que a tomou, inclusive com erro. O erro do corpo sai primeiro; corpo gravado com trava que não
-/// saiu: escrita.trava_nao_solta. O corpo escreve pela mesma conexão da frente.
+/// saiu: escrita.trava_nao_solta. Quem recebe escrita.trava_nao_solta não repete o corpo e fecha a conexão: o servidor solta as travas da sessão, e a reconexão automática está desligada (opcoes_sessao.cpp:21). O corpo escreve pela mesma conexão da frente.
 [[nodiscard]] std::expected<void, nl::base::Erro> comEscritaNoBanco(
     ConexaoDaEscrita& conexao, int versaoDoBinario, const std::function<std::expected<void, nl::base::Erro>()>& corpo);
 
@@ -224,6 +224,8 @@ Códigos e mensagens fixas (NF-18), escritos à mão:
 | `migracao.schema_diferente` | "o banco está numa versão diferente da deste app" |
 | `escrita.trava_nao_solta` | "a gravação foi feita, mas a trava do banco não foi solta" |
 
+Quem recebe `escrita.trava_nao_solta` não repete o corpo e fecha a conexão (R3 da revisão do CISO, seção 12; ver o comentário de 3.1).
+
 **Átomos:**
 
 1. **`versaoDoReal(const std::vector<LinhaMigracaoBanco>& linhas)`** devolve `std::expected<int, Erro>`. Regra: não vazio, e cada linha `i` (a partir de 0) com `versao == i + 1` e `sucesso == 1`; devolve `linhas.size()`. Qualquer outro caso, `migracao.schema_diferente` (fail-closed: vazio, sucesso 0, buraco ou repetição na sequência).
@@ -240,11 +242,12 @@ Códigos e mensagens fixas (NF-18), escritos à mão:
    auto tomada = conexao.tomarTravaDaBase();
    ```
    Sem a trava, devolve `recusaDaTrava(conexao, tomada.error())`, **sem soltar** (só solta o que tomou).
-2. `auto resultado = escreverComTrava(...)`.
-3. `auto soltada = conexao.soltarTravaDaBase();`, sempre, depois do passo 2.
-4. Se `resultado` tem erro, devolve o erro dele (o primário), mesmo que a soltura também tenha falhado.
-5. Se a soltura falhou, devolve `escrita.trava_nao_solta` (decisão 4).
-6. Senão, sucesso.
+2. Logo depois de tomar a base (R4 da revisão do CISO, seção 12): `migracaoEmCurso()`. Se der verdadeiro, solta a base e devolve `migracao.em_curso`, porque o `GET_LOCK` é reentrante e uma escrita na mesma conexão que migra passaria. Se der falso, segue. Se a consulta falhar, o caminho está em aberto (seção 12, pendência 1).
+3. `auto resultado = escreverComTrava(...)`.
+4. `auto soltada = conexao.soltarTravaDaBase();`, sempre, depois do passo 3.
+5. Se `resultado` tem erro, devolve o erro dele (o primário), mesmo que a soltura também tenha falhado.
+6. Se a soltura falhou, devolve `escrita.trava_nao_solta` (decisão 4).
+7. Senão, sucesso.
 
 Sem relógio, sem fuso, sem `sleep`: a espera é a do `GET_LOCK` no servidor.
 
@@ -295,9 +298,11 @@ Sessões: `A` e `B`, duas conexões ao `notalivre_teste_travas`. Nome de trava n
 2. **`posseDaTravaConferidaPeloServidor`**: A toma a da base; posse da base em A; posse da base em B; A toma a nomeada `nl_teste_travas`; posse da nomeada em A; posse da nomeada em B; A solta a nomeada; posse da nomeada em A; A solta a da base; posse da base em A. Esperado: `ok sim nao ok sim nao ok nao ok nao`.
 3. **`travaAtravessaOCommitDoDdl`**: A toma a da base; A executa `CREATE TABLE nl_teste_travas_ddl (id INT NOT NULL PRIMARY KEY) ENGINE=InnoDB` (o DDL confirma a transação implícita); A roda uma transação com `INSERT INTO nl_teste_travas_ddl (id) VALUES (?)`, `id` 1; posse da base em A; B tenta tomar; A solta; B toma; B solta. Esperado: `ok ok ok sim migracao.trava_ocupada ok ok ok`.
 
-Cada tentativa recusada espera os 5 s do servidor: o slot 1 tem 2, o 3 tem 1. Nenhum limite de tempo nestes três.
+4. **`travaDaMigracaoEmCursoVistaPorOutraSessao`** (R1 da revisão do CISO, seção 12): A toma a trava da migração em curso (`nl_migrando_` mais 52 dígitos do hash da base, 64 caracteres no total); B lê o uso (`sql::migracaoEmCurso`); B tenta tomar a mesma trava; A solta; B lê de novo. Esperado: `ok sim migracao.trava_ocupada ok nao`. O nome tem 64 caracteres, então o slot mede o limite de nome no MariaDB (NÃO MEDIDO até este slot rodar). O slot mede o primitivo sozinho: não toma a base, e por isso não prova a ordem do item 2.4.
 
-**Cor no R (decisão 9):** os três ficam vermelhos pela primeira `QCOMPARE`, porque a posse é esboço no R e põe `migracao.nao_implementado` no lugar de `sim` e `nao`. Nenhum nasce verde.
+Cada tentativa recusada espera os 5 s do servidor: o slot 1 tem 2, o 3 tem 1 e o 4 tem 1. Nenhum limite de tempo nestes quatro.
+
+**Cor no R (decisão 9):** os quatro ficam vermelhos pela primeira `QCOMPARE`, porque a posse é esboço no R e põe `migracao.nao_implementado` no lugar de `sim` e `nao`. Nenhum nasce verde.
 
 ### 4.3 `tests/integracao/banco/CMakeLists.txt`, bloco novo no fim
 
@@ -306,7 +311,7 @@ No molde exato do bloco do `tst_copia_sql_banco`, com:
 - `add_executable(tst_travas_banco tst_travas_banco.cpp)`, os mesmos `target_include_directories` e `target_compile_definitions`, e `target_link_libraries(... Qt6::Core Qt6::Test nl_foundation_sql ${NL_MARIADB_LIB} nl_warnings)`;
 - `foreach(slot IN ITEMS travaDaBaseReentranteNasDuasFamilias posseDaTravaConferidaPeloServidor travaAtravessaOCommitDoDdl)`, nome `integracao.banco.travas.${slot}`, `LABELS banco`, `TIMEOUT 120` e `RESOURCE_LOCK notalivre_restauro`.
 
-São +3 slots de integração: `slots:` de 65 para 68 nas quatro distros, no R.
+São +4 slots de integração: `slots:` de 65 para 69 nas quatro distros, no R.
 
 ## 5. Testes da metade 5b
 
@@ -345,7 +350,7 @@ Cada linha: **primeira `QCOMPARE` é o código**; a segunda é o diário. A linh
 | `uso_falha` | ocupada | falha | `teste.falha.uso` | `trava:tomar uso:ler` |
 | `trava_falhou` | falhou | sim | `migracao.trava_falhou` | `trava:tomar` |
 
-**2. `escritaComSchemaDiferenteRecusada`** (D9). Colunas: `QByteArray versoes`, `codigo`, `diario`. `versoes` é uma lista `versao:sucesso` separada por espaço; vazio é nenhuma linha; `falha` é `erroDasMigracoes`. Seja `C` = `trava:tomar migracoes:ler transacao:abrir corpo transacao:fim trava:soltar` e `R` = `trava:tomar migracoes:ler trava:soltar`.
+**2. `escritaComSchemaDiferenteRecusada`** (D9). Colunas: `QByteArray versoes`, `codigo`, `diario`. `versoes` é uma lista `versao:sucesso` separada por espaço; vazio é nenhuma linha; `falha` é `erroDasMigracoes`. Seja `C` = `trava:tomar uso:ler migracoes:ler transacao:abrir corpo transacao:fim trava:soltar` e `R` = `trava:tomar uso:ler migracoes:ler trava:soltar`.
 
 | Linha | versoes | codigo | diario |
 |---|---|---|---|
@@ -363,7 +368,7 @@ Cada linha: **primeira `QCOMPARE` é o código**; a segunda é o diário. A linh
 |---|---|---|---|
 | `corpo_ok` | (vazio) | `<ok>` | C |
 | `corpo_falha` | `corpo` | `teste.falha.corpo` | C |
-| `transacao_falha` | `transacao` | `teste.falha.transacao` | `trava:tomar migracoes:ler transacao:abrir trava:soltar` |
+| `transacao_falha` | `transacao` | `teste.falha.transacao` | `trava:tomar uso:ler migracoes:ler transacao:abrir trava:soltar` |
 | `schema_diferente` | `versao` | `migracao.schema_diferente` | R |
 | `soltar_falha_depois_da_gravacao` | `soltar` | `escrita.trava_nao_solta` | C |
 | `soltar_falha_depois_do_erro` | `corpo soltar` | `teste.falha.corpo` | C |
@@ -390,7 +395,7 @@ Em ordem:
 
 Primeira `QCOMPARE`, o texto composto de 9 resultados, nesta ordem (o passo 3 não entra; o passo 2 dá dois): (1) `migrar`, (2) A toma a da base, (3) A toma a da migração em curso, (4) a primeira porta, (5) A solta a da migração em curso, (6) a segunda porta, (7) A solta a da base, (8) a terceira porta, (9) a contagem. Esperado: `ok ok ok migracao.em_curso ok escrita.ocupada ok ok 1`. O `textoDe` cobre também `std::expected<ResultadoMigracao, Erro>` (dá `ok` ou o código) e `std::expected<qint64, Erro>` (dá o número ou o código). Depois, `QVERIFY2(espera1 >= 4000 && espera2 >= 4000, "a porta não esperou a trava")`: limite só de baixo, contra os 5 s do servidor (decisão 9).
 
-No CMake: o nome no `foreach` do bloco do `tst_travas_banco` e `nl_mid_persistencia` no `target_link_libraries`. +1 slot: `slots:` de 68 para 69, no R.
+No CMake: o nome no `foreach` do bloco do `tst_travas_banco` e `nl_mid_persistencia` no `target_link_libraries`. +1 slot: `slots:` de 69 para 70, no R.
 
 **Cor no R:** vermelho pela primeira `QCOMPARE`, porque `comEscritaNoBanco` é esboço e a fábrica devolve uma frente esboço.
 
@@ -398,11 +403,11 @@ No CMake: o nome no `foreach` do bloco do `tst_travas_banco` e `nl_mid_persisten
 
 ### 6.1 R5a
 
-**O que entra:** os testes do item 4 completos; as 5 declarações públicas e as 4 de `detalhe`, com esboços que devolvem `migracao.nao_implementado` com o texto fixo "não implementado"; as 2 respostas puras como esboço com o mesmo código; o bloco do CMake da integração; `slots: 68`. Nos esboços, o parâmetro sem uso fica sem nome na definição (por exemplo `Executor& /*executor*/`), para o `-Werror` não recusar; o mesmo vale nos esboços do R5b.
+**O que entra:** os testes do item 4 completos; as 5 declarações públicas e as 4 de `detalhe`, com esboços que devolvem `migracao.nao_implementado` com o texto fixo "não implementado"; as 2 respostas puras como esboço com o mesmo código; o bloco do CMake da integração; `slots: 69`. Nos esboços, o parâmetro sem uso fica sem nome na definição (por exemplo `Executor& /*executor*/`), para o `-Werror` não recusar; o mesmo vale nos esboços do R5b.
 
 **Esperado no CI do R5a:**
 - `tst_migracao_trava` vermelho, com as 13 linhas novas vermelhas pela primeira `QCOMPARE`; os 6 slots de hoje verdes.
-- No job `banco`, nos 16 pares, os 3 slots novos vermelhos pela primeira `QCOMPARE`.
+- No job `banco`, nos 16 pares, os 4 slots novos da integração do 5a vermelhos pela primeira `QCOMPARE`.
 - O `mutante_copia` dá PARADA pela linha de base vermelha.
 - O portão de funções por distro fica vermelho, porque o número só muda no G.
 - Tudo isso é o esperado e vai no relatório, slot por slot, com a asserção que caiu.
@@ -413,7 +418,7 @@ O código do item 2, com tudo verde, e os 19 pares da cópia mortos no run do G.
 
 ### 6.3 R5b
 
-**O que entra:** os testes do item 5 completos; o `escrita_no_banco.h` completo; `comEscritaNoBanco` como esboço que devolve `migracao.nao_implementado` **sem chamar a frente**; a fábrica devolvendo uma `ConexaoSqlDaEscrita` cujos 5 métodos devolvem `migracao.nao_implementado`; os dois `.cpp` no `add_library`; o bloco do CMake da unidade; o slot e o link da integração; `slots: 69`.
+**O que entra:** os testes do item 5 completos; o `escrita_no_banco.h` completo; `comEscritaNoBanco` como esboço que devolve `migracao.nao_implementado` **sem chamar a frente**; a fábrica devolvendo uma `ConexaoSqlDaEscrita` cujos 5 métodos devolvem `migracao.nao_implementado`; os dois `.cpp` no `add_library`; o bloco do CMake da unidade; o slot e o link da integração; `slots: 70`.
 
 **Esperado no CI do R5b:** as 18 linhas da unidade vermelhas pela primeira `QCOMPARE`; o slot novo da integração vermelho nos 16 pares; `mutante_copia` em PARADA; os portões de contagem (funções e `piso_suite`) vermelhos.
 
@@ -495,8 +500,23 @@ Nenhuma muda: nenhum arquivo deste passo é mutado por ele. Em cada G, confira p
 6. **O adaptador real da porta mora num arquivo novo, `escrita_no_banco_sql.cpp`, e não no `operacoes_copia_banco.cpp`** que a linha do plano cita. Motivo: NF-32 (a porta de escrita é outro assunto que a cópia) e o link de host do teste de unidade, que fica só com a lógica pura. A fábrica `conexaoDaEscritaSobre` sai no cabeçalho novo, e o `operacoes_copia_banco.h` não muda.
 7. **A posse e a trava da migração em curso não entram no Mid da cópia neste passo.** A `ConexaoDoBancoReal` já tem os 5 métodos do teto (DA-3.1c.36), e o `ConexaoSqlDoApp::travar` trata todo valor que não é `BaseDoMigrador` como a `nl_restauro`, num `else`: um terceiro valor no enum `Trava` cairia, calado, na trava errada (fail-open). **Pendência para as ordens do 6a e do 6c:** o 6a, que toma a trava da migração em curso, troca esse `else` por uma escolha explícita que recusa valor desconhecido antes de acrescentar o valor novo; o 6c decide por qual frente a pré-troca lê a posse. As funções da Foundation deste passo são o que eles chamam.
 8. **`semTextoDoServidor` na porta:** os quatro métodos de trava e de leitura passam por ele, como hoje em `ConexaoSqlDoApp`; a transação passa só os códigos `sql.`. Motivo: o `mensagemDoGrupo` dá "falha interna da cópia" a todo prefixo que não conhece, e a mensagem própria do corpo (NL-3.5 e NL-3.7) se perderia. Os quatro códigos da porta nascem na própria porta, fora do adaptador, com mensagem própria.
-9. **Integração:** o slot da porta mede só um limite de baixo, 4000 ms contra os 5 s do `GET_LOCK`, e não é medida de massa (L-43): é o comportamento "espera" do nome do slot. Os slots de reentrância e de commit do DDL nascem vermelhos porque a posse entra no primeiro texto composto; sem ela, repetiriam o `travasTomadasEsperadasESoltas` de hoje e nasceriam verdes. As 3 esperas de 5 s do 5a e as 2 do 5b somam perto de 25 s por par.
+9. **Integração:** o slot da porta mede só um limite de baixo, 4000 ms contra os 5 s do `GET_LOCK`, e não é medida de massa (L-43): é o comportamento "espera" do nome do slot. Os slots de reentrância e de commit do DDL nascem vermelhos porque a posse entra no primeiro texto composto; sem ela, repetiriam o `travasTomadasEsperadasESoltas` de hoje e nasceriam verdes. As 4 esperas de 5 s do 5a e as 2 do 5b somam perto de 30 s por par (a conta de 25 s anterior não contava o slot novo).
 10. **`RESOURCE_LOCK notalivre_restauro` nos slots novos, com o banco próprio `notalivre_teste_travas`.** Motivo: a regra 5.1 do plano, e os slots dividem o banco e a trava dele, que dois slots ao mesmo tempo disputariam.
+
+**Revisão do CISO (01/12/2026).** Narciso (CISO) revisou esta ordem e aprovou com ressalvas. O main aceitou as cinco, e o texto acima já as incorpora:
+- **R1:** slot novo `travaDaMigracaoEmCursoVistaPorOutraSessao` (item 4.2). A sessão A toma a trava da migração em curso, B lê o uso, B tenta tomar, A solta e B lê de novo; esperado `ok sim migracao.trava_ocupada ok nao`. Com 64 caracteres, o slot mede o limite de nome no MariaDB. Os slots passam a 69 no 5a e a 70 no 5b.
+- **R2:** no 6a, `travar` e `destravar` de `ConexaoSqlDoApp` (`src/mid/persistencia/operacoes_copia_banco.cpp:82-112`) trocam o `if` por `switch` sem `default`, antes de existir valor novo no enum `Trava` (plano, seção 11, item (p)).
+- **R3:** quem recebe `escrita.trava_nao_solta` não repete o corpo e fecha a conexão (item 3.1).
+- **R4 (decisão do CISO):** a porta chama `migracaoEmCurso()` logo depois de tomar a base; se der verdadeiro, solta a base e devolve `migracao.em_curso` (item 3.2, passo 2). O `uso:ler` entra nos diários C e R do item 5.2; a linha do D8 fica como está.
+- **R5:** teste-guarda estrutural de `INSERT`, `UPDATE`, `DELETE` e `REPLACE` em `Consulta::de`, só nos arquivos listados, porque a porta `comEscritaNoBanco` hoje é só convenção (plano, seção 11, item (s)).
+- **Ordem das travas:** base, `nl_migrando_`, `nl_restauro`; soltar na ordem inversa (item 2.4).
+
+O plano foi alinhado a estas decisões: a linha 5 do plano sai de `operacoes_copia_banco.cpp`, e a DA-3.1d.3 passa a 52 dígitos. As decisões 2 e 6 acima ficam como foram ditas; a conta de slots e de esperas acima já usa 69 e 70.
+
+Pendências, sem decisão deste texto (o CTO decide antes do R5b):
+1. O caminho em que `migracaoEmCurso()` falha depois de tomar a base (passo 2 do item 3.2).
+2. A soltura que falha nesse mesmo caminho, sem gravação: a revisão do CISO não cobre se ela vira `escrita.trava_nao_solta`.
+3. O caminho `migracao.em_curso` com a trava tomada não tem linha na tabela do item 5.2 (a revisão mandou só os diários), então nenhum teste unitário prova esse ramo.
 
 Nenhuma delas reabre uma decisão do líder (P1 a P8). Nada desta ordem vai à fila do líder: não há lei, permissão, gasto nem GPU em jogo.
 
