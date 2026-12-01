@@ -119,8 +119,16 @@ nl_fase_presa() {
         primeiro) rotulo='^banco_preso_primeiro$' ;;
         *) rotulo='^banco_preso_os_dois$' ;;
     esac
-    if ! visivel="$(nl_banco_preparar_preso "$cont" "$fam" "$fase")"; then
-        echo "PARADA: diretório da fase $fase não criado no par $distro/$nome"; PRESO_RC=1
+    visivel="$(nl_banco_preparar_preso "$cont" "$fam" "$fase")"
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        case "$rc" in
+            1) echo "PARADA: DROP DATABASE falhou na fase $fase (par $distro/$nome)" ;;
+            2) echo "PARADA: @@datadir ilegível na fase $fase (par $distro/$nome)" ;;
+            3) echo "PARADA: diretório da fase $fase não criado (par $distro/$nome)" ;;
+            *) echo "PARADA: SHOW DATABASES falhou na fase $fase (par $distro/$nome)" ;;
+        esac
+        PRESO_RC=1
         return 1
     fi
     nl_banco_linha_preso "$distro" "$nome" "$fase" "$visivel"
@@ -195,18 +203,23 @@ executar_par() {
             fi
             # Medidas (NL-3.1d, passo 11): só as linhas no formato vão ao log público; uma fora do formato reprova.
             nl_banco_medidas "$log_par" "$distro/$nome" "$cred/medidas.txt"
-            read -r copia migracao ruim < "$cred/medidas.txt"
-            if [ "$ruim" -gt 0 ]; then
-                echo "PARADA: linha de medida fora do formato (par $distro/$nome)"; ok=0
-            elif [ "$copia" -eq 0 ]; then
-                echo "PARADA: medida da cópia ausente (par $distro/$nome)"; ok=0
-            fi
-            if [ "$na_lista" = 1 ]; then
-                if [ "$migracao" != "$fixture" ]; then
-                    echo "PARADA: NL-MIGRACAO-MEDIDA (par $distro/$nome: $migracao, esperadas $fixture)"; ok=0
+            # Revisão de segurança (5c): sem o resumo lido (arquivo ausente, pasta ou campo vazio), é PARADA, nunca passagem calada.
+            if ! read -r copia migracao ruim < "$cred/medidas.txt" 2>/dev/null \
+                || ! [ -n "$copia" ] || ! [ -n "$migracao" ] || ! [ -n "$ruim" ]; then
+                echo "PARADA: resumo das medidas ilegível (par $distro/$nome)"; ok=0
+            else
+                if [ "$ruim" -gt 0 ]; then
+                    echo "PARADA: linha de medida fora do formato (par $distro/$nome)"; ok=0
+                elif [ "$copia" -eq 0 ]; then
+                    echo "PARADA: medida da cópia ausente (par $distro/$nome)"; ok=0
                 fi
-            elif [ "$migracao" -gt 0 ]; then
-                echo "PARADA: NL-MIGRACAO-MEDIDA fora da fixture (par $distro/$nome)"; ok=0
+                if [ "$na_lista" = 1 ]; then
+                    if [ "$migracao" != "$fixture" ]; then
+                        echo "PARADA: NL-MIGRACAO-MEDIDA (par $distro/$nome: $migracao, esperadas $fixture)"; ok=0
+                    fi
+                elif [ "$migracao" -gt 0 ]; then
+                    echo "PARADA: NL-MIGRACAO-MEDIDA fora da fixture (par $distro/$nome)"; ok=0
+                fi
             fi
             if [ "$rc_exec" -ne 0 ] || [ "$pulados" -ne 0 ] || [ "$falharam" -ne 0 ] || [ "$analisados" -eq 0 ] \
                 || [ "$enc" != "$analisados" ] || [ "$plugin" != "$metodo" ]; then

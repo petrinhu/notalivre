@@ -72,7 +72,10 @@ case "$1" in
                 if [ -n "${STUB_SHOW_FALHA:-}" ]; then exit 1; fi
                 echo information_schema
                 echo notalivre_teste
-                if [ -n "${STUB_PRESO_VISIVEL:-}" ]; then echo notalivre_restauro; echo notalivre_restauro2; fi
+                # Visibilidade separada (revisão de segurança, 6): STUB_PRESO_VISIVEL mostra só notalivre_restauro, e
+                # STUB_VISIVEL_RESTAURO2 mostra notalivre_restauro2 (STUB_PRESO_OS_DOIS é o contador de rótulo, não serve aqui).
+                if [ -n "${STUB_PRESO_VISIVEL:-}" ]; then echo notalivre_restauro; fi
+                if [ -n "${STUB_VISIVEL_RESTAURO2:-}" ]; then echo notalivre_restauro2; fi
                 exit 0 ;;
         esac
         case "$*" in
@@ -598,7 +601,7 @@ registrar "37 fase do preso roda depois da normal, com a soma de encontrados" "$
 
 # Caso 38 (item 10): os dois presos: o segundo DROP e mkdir só depois do primeiro diretório, e o ctest do filtro os_dois por último.
 novo_caso preso_os_dois || { echo "ABORTA: caso 38"; exit 1; }
-export STUB_PRESO_PRIMEIRO=1 STUB_PRESO_OS_DOIS=1 STUB_PRESO_VISIVEL=sim
+export STUB_PRESO_PRIMEIRO=1 STUB_PRESO_OS_DOIS=1 STUB_PRESO_VISIVEL=sim STUB_VISIVEL_RESTAURO2=sim
 saida="$(bash "$CONTEINER/integracao_banco.sh" fedora45 mysql97 2>&1)"; rc=$?
 L="$CASO/docker.log"
 a="$(nth_linha "ctest_banco_no_conteiner.sh" 1 "$L")"
