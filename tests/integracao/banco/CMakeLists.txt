@@ -100,10 +100,10 @@ endforeach()
 add_executable(tst_travas_banco tst_travas_banco.cpp)
 target_include_directories(tst_travas_banco PRIVATE ${NL_MARIADB_INCLUDE_DIR})
 target_compile_definitions(tst_travas_banco PRIVATE "NL_MARIADB_PREFIXO_DO_BUILD=\"${NL_MARIADB_PREFIX}\"")
-target_link_libraries(tst_travas_banco PRIVATE Qt6::Core Qt6::Test nl_foundation_sql ${NL_MARIADB_LIB} nl_warnings)
+target_link_libraries(tst_travas_banco PRIVATE Qt6::Core Qt6::Test nl_foundation_sql nl_mid_persistencia ${NL_MARIADB_LIB} nl_warnings)
 foreach(slot IN ITEMS
         travaDaBaseReentranteNasDuasFamilias posseDaTravaConferidaPeloServidor travaAtravessaOCommitDoDdl
-        travaDaMigracaoEmCursoVistaPorOutraSessao usoSemBancoNaConexaoNaoEhLivre)
+        travaDaMigracaoEmCursoVistaPorOutraSessao usoSemBancoNaConexaoNaoEhLivre escritaAlheiaEsperaATrava)
   nl_registra_teste_qt(NAME integracao.banco.travas.${slot} COMMAND tst_travas_banco ${slot})
   set_tests_properties(integracao.banco.travas.${slot} PROPERTIES
                        LABELS banco

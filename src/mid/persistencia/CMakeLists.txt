@@ -16,7 +16,9 @@ add_library(nl_mid_persistencia STATIC
     retencao.cpp
     retencao_nome.cpp
     estado_migracao.cpp
-    lugar_da_troca.cpp)
+    lugar_da_troca.cpp
+    escrita_no_banco.cpp
+    escrita_no_banco_sql.cpp)
 target_include_directories(nl_mid_persistencia PUBLIC ${CMAKE_SOURCE_DIR}/src/mid/include)
 target_link_libraries(nl_mid_persistencia PUBLIC nl_foundation_base nl_foundation_sql nl_foundation_pkcs12)
 target_link_libraries(nl_mid_persistencia PRIVATE nl_warnings)

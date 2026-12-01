@@ -137,3 +137,15 @@ foreach(nome IN ITEMS
     nl_registra_teste_qt(NAME mid.persistencia.adaptadores.${nome} COMMAND tst_adaptadores_copia ${nome})
     set_tests_properties(mid.persistencia.adaptadores.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
+
+# Porta de escrita (NL-3.1d, passo 5b, DA-3.1d.3): sem servidor, com a frente falsa. Um teste no CTest por slot (mid.persistencia.escrita.<slot>), sem vírgula no nome (L-45).
+add_executable(tst_escrita_no_banco tst_escrita_no_banco.cpp)
+target_link_libraries(tst_escrita_no_banco PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_warnings)
+
+foreach(nome IN ITEMS
+    escritaDuranteMigracaoRecusada
+    escritaComSchemaDiferenteRecusada
+    escritaSoltaATravaEmTodoCaminho)
+    nl_registra_teste_qt(NAME mid.persistencia.escrita.${nome} COMMAND tst_escrita_no_banco ${nome})
+    set_tests_properties(mid.persistencia.escrita.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+endforeach()

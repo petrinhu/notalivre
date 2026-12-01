@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Testes de integração das travas no banco (NL-3.1d, passo 5, metade 5a, DA-3.1d.2 e .3): 4 slots, um por comportamento,
+// Testes de integração das travas no banco (NL-3.1d, passo 5, metades 5a e 5b, DA-3.1d.2 e .3): um slot por comportamento,
 // contra o servidor do par. Todo slot conecta pela conta do produto (8 privilégios) e cria e apaga o banco
 // notalivre_teste_travas. A primeira conexão de cada slot imprime uma linha NL-TLS antes de qualquer asserção; as outras
 // conexões do slot não imprimem. Os slots dividem o banco e a trava notalivre_restauro (RESOURCE_LOCK). As esperas do
@@ -16,11 +16,14 @@
 #include <nl/foundation/sql/copia_banco.h>
 #include <nl/foundation/sql/dados_conexao.h>
 #include <nl/foundation/sql/executor.h>
+#include <nl/foundation/sql/migrador.h>
 #include <nl/foundation/sql/parametro.h>
+#include <nl/mid/persistencia/escrita_no_banco.h>
 
 #include <mysql.h>
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QList>
 #include <QString>
 #include <QtTest>
@@ -28,6 +31,7 @@
 #include <array>
 #include <expected>
 #include <optional>
+#include <vector>
 
 namespace sql = nl::foundation::sql;
 
@@ -35,6 +39,10 @@ namespace {
 
 constexpr QByteArrayView kBancoDeTeste = "notalivre_teste_travas";
 constexpr QByteArrayView kNomeDaTravaNomeada = "nl_teste_travas";
+
+constexpr std::array<sql::MigracaoEmbutida, 1> kItensV1{{
+    {"V0001__cria_itens.sql", sql::Ddl::de("CREATE TABLE nl_teste_travas_itens (id INT NOT NULL PRIMARY KEY) ENGINE=InnoDB")},
+}};
 
 struct Arranjo {
     std::optional<DadosBanco> dados;
@@ -140,6 +148,18 @@ QByteArray textoDe(const std::expected<bool, nl::base::Erro>& resultado)
     return *resultado ? QByteArrayLiteral("sim") : QByteArrayLiteral("nao");
 }
 
+// Texto do resultado da migração: "ok" ou o código do erro.
+QByteArray textoDe(const std::expected<sql::ResultadoMigracao, nl::base::Erro>& resultado)
+{
+    return resultado ? QByteArrayLiteral("ok") : QByteArray::fromStdString(resultado.error().codigo());
+}
+
+// Texto de uma contagem: o número, ou o código do erro.
+QByteArray textoDe(const std::expected<qint64, nl::base::Erro>& resultado)
+{
+    return resultado ? QByteArray::number(*resultado) : QByteArray::fromStdString(resultado.error().codigo());
+}
+
 // Os textos dos resultados, separados por um espaço, na ordem em que o slot os obteve.
 QByteArray juntar(const QList<QByteArray>& partes)
 {
@@ -167,6 +187,7 @@ private slots:
     void travaAtravessaOCommitDoDdl();
     void travaDaMigracaoEmCursoVistaPorOutraSessao();
     void usoSemBancoNaConexaoNaoEhLivre();
+    void escritaAlheiaEsperaATrava();
 };
 
 // Registro do Connector/C deste processo: uma linha NL-CONECTOR por processo, antes das asserções.
@@ -326,6 +347,53 @@ void TesteTravasBanco::usoSemBancoNaConexaoNaoEhLivre()
     QVERIFY(semBanco.has_value());
     const auto banco = sql::bancoDaSessao(*semBanco);
     QVERIFY2(banco.has_value() && !banco->has_value(), "DATABASE() não veio nulo na conexão sem banco (pré-condição)");
+}
+
+// Escritor alheio: com a migração em curso, a porta de escrita espera a trava da base pelo servidor e devolve
+// migracao.em_curso; sem ela, escrita.ocupada. Liberadas as duas, a gravação entra (DA-3.1d.3, D8).
+void TesteTravasBanco::escritaAlheiaEsperaATrava()
+{
+    const auto a = arranjoDoSlot("escritaAlheiaEsperaATrava");
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    auto setup = abrir(a, a.dados->base.toUtf8(), "escritaAlheiaEsperaATrava");
+    QVERIFY(setup.has_value());
+    QVERIFY(prepararBanco(*setup));
+    auto primeira = abrirSemLinha(a, kBancoDeTeste);
+    auto segunda = abrirSemLinha(a, kBancoDeTeste);
+    QVERIFY(primeira.has_value());
+    QVERIFY(segunda.has_value());
+
+    QList<QByteArray> resultados;
+    resultados.append(textoDe(sql::migrar(*primeira, kItensV1)));
+    resultados.append(textoDe(sql::tomarTravaDaBase(*primeira)));
+    resultados.append(textoDe(sql::tomarTravaDaMigracaoEmCurso(*primeira)));
+
+    auto porta = nl::mid::persistencia::conexaoDaEscritaSobre(*segunda);
+    const auto corpo = [&segunda]() -> std::expected<void, nl::base::Erro> {
+        const std::array parametros{sql::Parametro::inteiro(qint64{1})};
+        const auto inseridas = segunda->executar(
+            sql::Consulta::de("INSERT INTO nl_teste_travas_itens (id) VALUES (?)"), parametros);
+        if (!inseridas) {
+            return std::unexpected(inseridas.error());
+        }
+        return {};
+    };
+
+    QElapsedTimer relogio;
+    relogio.start();
+    resultados.append(textoDe(nl::mid::persistencia::comEscritaNoBanco(*porta, 1, corpo)));
+    const qint64 espera1 = relogio.elapsed();
+    resultados.append(textoDe(sql::soltarTravaDaMigracaoEmCurso(*primeira)));
+
+    relogio.restart();
+    resultados.append(textoDe(nl::mid::persistencia::comEscritaNoBanco(*porta, 1, corpo)));
+    const qint64 espera2 = relogio.elapsed();
+    resultados.append(textoDe(sql::soltarTravaDaBase(*primeira)));
+
+    resultados.append(textoDe(nl::mid::persistencia::comEscritaNoBanco(*porta, 1, corpo)));
+    resultados.append(textoDe(sql::contarLinhas(*segunda, sql::Consulta::de("SELECT COUNT(*) FROM nl_teste_travas_itens"))));
+    QCOMPARE(juntar(resultados), QByteArrayLiteral("ok ok ok migracao.em_curso ok escrita.ocupada ok ok 1"));
+    QVERIFY2(espera1 >= 4000 && espera2 >= 4000, "a porta não esperou a trava");
 }
 
 QTEST_GUILESS_MAIN(TesteTravasBanco)
