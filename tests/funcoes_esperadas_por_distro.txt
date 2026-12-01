@@ -78,8 +78,9 @@
 #   migracao preservação, 8 slots com _data, 32 linhas. Nativo 2268 -> 2302 (4 distros), Flatpak 1986 -> 2020. A entrada nova
 #   do CTest entra no piso_suite (flatpak/piso_suite.txt, 485 -> 486).
 # NL-3.1d, passo 3 (G, ESTIMADO; o próximo run mede): +91 por distro (tst_retencao 33 linhas + 8 entradas x 2 = 49; tst_estado_migracao 34 linhas + 4 entradas x 2 = 42). Nativo 2302 -> 2393 (4 distros), Flatpak 2020 -> 2111.
-fedora45 2393
-ubuntu26.04 2393
-manjaro 2393
-mint22.3 2393
-flatpak 2111
+# NL-3.1d, passo 3, ressalva A (G, ESTIMADO; o próximo run mede): +2 por distro (2 linhas novas no buraco do horário de verão em tst_retencao, 33 para 35). Nativo 2393 -> 2395, Flatpak 2111 -> 2113.
+fedora45 2395
+ubuntu26.04 2395
+manjaro 2395
+mint22.3 2395
+flatpak 2113

@@ -5,8 +5,10 @@
 
 #include "retencao.h"
 
+#include <QDate>
 #include <QDateTime>
 #include <QString>
+#include <QTime>
 #include <QTimeZone>
 
 namespace nl::mid::persistencia {
@@ -19,20 +21,25 @@ constexpr QByteArrayView kSeparadorDeR{"-R"};
 constexpr qsizetype kTamanhoDoInstante = 16;   // AAAAMMDDTHHMMSSZ
 constexpr qsizetype kTamanhoDoHex = 16;
 constexpr qsizetype kMiolo = kTamanhoDoInstante + 1 + kTamanhoDoHex;   // geração, "-", hex
-constexpr QLatin1StringView kFormato{"yyyyMMdd'T'HHmmss'Z'"};
 
-// Instante AAAAMMDDTHHMMSSZ: só data e hora válidas em UTC, e escrito de volta no mesmo formato dá o mesmo texto.
+// Instante AAAAMMDDTHHMMSSZ: data e hora lidas separadas, sem fuso (QDate e QTime não conhecem o fuso da máquina, ressalva A).
+// Só data e hora válidas, e escritas de volta no mesmo formato dão o mesmo texto. Monta-se o QDateTime já em UTC.
 std::optional<InstanteLocal> lerInstante(QByteArrayView texto)
 {
-    const QString lido = QString::fromLatin1(texto);
-    const QDateTime data = QDateTime::fromString(lido, QString(kFormato));
-    if (!data.isValid()) {
+    if (texto.size() != kTamanhoDoInstante || texto[8] != 'T' || texto[15] != 'Z') {
         return std::nullopt;
     }
-    const QDateTime utc(data.date(), data.time(), QTimeZone::utc());
-    if (utc.toString(QString(kFormato)) != lido) {
+    const QString dataTexto = QString::fromLatin1(texto.first(8));
+    const QString horaTexto = QString::fromLatin1(texto.sliced(9, 6));
+    const QDate dia = QDate::fromString(dataTexto, QStringLiteral("yyyyMMdd"));
+    const QTime momento = QTime::fromString(horaTexto, QStringLiteral("HHmmss"));
+    if (!dia.isValid() || !momento.isValid()) {
         return std::nullopt;
     }
+    if (dia.toString(QStringLiteral("yyyyMMdd")) != dataTexto || momento.toString(QStringLiteral("HHmmss")) != horaTexto) {
+        return std::nullopt;
+    }
+    const QDateTime utc(dia, momento, QTimeZone::utc());
     return InstanteLocal{utc.toSecsSinceEpoch()};
 }
 

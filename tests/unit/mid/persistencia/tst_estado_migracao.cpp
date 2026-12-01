@@ -5,8 +5,10 @@
 // tabela_d de 4 a 4). Cada linha fixa o código como primeira asserção; depois, cada campo do resultado.
 
 #include <QByteArray>
+#include <QDate>
 #include <QDateTime>
 #include <QString>
+#include <QTime>
 #include <QTimeZone>
 #include <QtTest>
 
@@ -34,10 +36,13 @@ constexpr const char kTextoT2[] = "20270110T130000Z";
 
 using R = mid::ResultadoPosTroca;
 
+// Data e hora separadas, em UTC: o helper não passa pelo fuso local (o mesmo padrão de retencao_nome.cpp).
 QDateTime instanteDoTexto(const char* texto)
 {
-    const QDateTime lido = QDateTime::fromString(QString::fromLatin1(texto), QStringLiteral("yyyyMMdd'T'HHmmss'Z'"));
-    return QDateTime(lido.date(), lido.time(), QTimeZone::utc());
+    const QString lido = QString::fromLatin1(texto);
+    const QDate dia = QDate::fromString(lido.first(8), QStringLiteral("yyyyMMdd"));
+    const QTime momento = QTime::fromString(lido.sliced(9, 6), QStringLiteral("HHmmss"));
+    return QDateTime(dia, momento, QTimeZone::utc());
 }
 
 qint64 segundosDoTexto(const char* texto)

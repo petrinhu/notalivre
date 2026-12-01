@@ -5,8 +5,10 @@
 // Cada linha fixa a decisão (sai) como primeira asserção, depois o vencimento como texto (<sem> ou segundos UTC).
 
 #include <QByteArray>
+#include <QDate>
 #include <QDateTime>
 #include <QString>
+#include <QTime>
 #include <QTimeZone>
 #include <QtCore/qtenvironmentvariables.h>
 #include <QtTest>
@@ -41,16 +43,20 @@ constexpr const char kTextoR[] = "20270125T080000Z";
 constexpr const char kTextoNoBuraco[] = "20181104T003000Z";
 
 // Fuso com transição, fixado antes do main: a leitura do nome não pode depender do fuso da máquina (ressalva A).
+// Fuso com transição, fixado antes do main: a leitura do nome não pode depender do fuso da máquina (ressalva A).
 [[maybe_unused]] const bool kFusoComTransicao = [] {
     qputenv("TZ", "America/Sao_Paulo");
     tzset();
     return true;
 }();
 
+// Data e hora separadas, em UTC: o helper não passa pelo fuso local (o mesmo padrão de retencao_nome.cpp).
 QDateTime instanteDoTexto(const char* texto)
 {
-    const QDateTime lido = QDateTime::fromString(QString::fromLatin1(texto), QStringLiteral("yyyyMMdd'T'HHmmss'Z'"));
-    return QDateTime(lido.date(), lido.time(), QTimeZone::utc());
+    const QString lido = QString::fromLatin1(texto);
+    const QDate dia = QDate::fromString(lido.first(8), QStringLiteral("yyyyMMdd"));
+    const QTime momento = QTime::fromString(lido.sliced(9, 6), QStringLiteral("HHmmss"));
+    return QDateTime(dia, momento, QTimeZone::utc());
 }
 
 QDateTime referencia(const QByteArray& nome)
