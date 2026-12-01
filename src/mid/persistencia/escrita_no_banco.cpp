@@ -92,6 +92,32 @@ std::expected<void, nl::base::Erro> escreverComTrava(ConexaoDaEscrita& conexao, 
     return conexao.transacao(corpo);
 }
 
+// Guarda da trava da base (RAII): solta a base no destrutor se a porta saiu sem soltá-la, seja por recusa, por erro ou
+// por exceção do corpo. A soltura que a porta quer ver (a do caminho normal) passa por soltar(), que a marca como feita.
+class TravaDaBaseTomada {
+public:
+    explicit TravaDaBaseTomada(ConexaoDaEscrita& conexao) : conexao_(conexao) {}
+    TravaDaBaseTomada(const TravaDaBaseTomada&) = delete;
+    TravaDaBaseTomada& operator=(const TravaDaBaseTomada&) = delete;
+
+    ~TravaDaBaseTomada()
+    {
+        if (!soltada_) {
+            static_cast<void>(conexao_.soltarTravaDaBase());
+        }
+    }
+
+    std::expected<void, nl::base::Erro> soltar()
+    {
+        soltada_ = true;
+        return conexao_.soltarTravaDaBase();
+    }
+
+private:
+    ConexaoDaEscrita& conexao_;
+    bool soltada_ = false;
+};
+
 } // namespace
 
 std::expected<void, nl::base::Erro> comEscritaNoBanco(ConexaoDaEscrita& conexao, int versaoDoBinario, const Corpo& corpo)
@@ -100,21 +126,21 @@ std::expected<void, nl::base::Erro> comEscritaNoBanco(ConexaoDaEscrita& conexao,
     if (!tomada) {
         return std::unexpected(recusaDaTrava(conexao, tomada.error()));
     }
+    // A partir daqui a base sai em todo caminho, inclusive com exceção do corpo (a guarda solta no destrutor).
+    TravaDaBaseTomada trava(conexao);
 
-    // R4 da revisão do CISO: a migração em curso se confere com a base já tomada. A soltura que falha aqui não vira
-    // escrita.trava_nao_solta, porque nada foi gravado (pendência 2 do CTO): o erro primário é o que sai.
+    // R4 da revisão do CISO: a migração em curso se confere com a base já tomada. Erro da consulta e migração em curso
+    // saem como primários; a soltura da guarda não muda o erro que sai (pendência 2 do CTO).
     const auto emCurso = conexao.migracaoEmCurso();
     if (!emCurso) {
-        static_cast<void>(conexao.soltarTravaDaBase());
         return std::unexpected(emCurso.error());
     }
     if (*emCurso) {
-        static_cast<void>(conexao.soltarTravaDaBase());
         return std::unexpected(migracaoEmCursoErro());
     }
 
     auto resultado = escreverComTrava(conexao, versaoDoBinario, corpo);
-    const auto soltada = conexao.soltarTravaDaBase();
+    const auto soltada = trava.soltar();
     if (!resultado) {
         return std::unexpected(resultado.error());
     }

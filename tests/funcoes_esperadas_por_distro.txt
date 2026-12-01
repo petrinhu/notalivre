@@ -83,8 +83,9 @@
 # NL-3.1d, passo 4b (G, ESTIMADO; o próximo run mede): +14 por distro. Conta por script (conta_pisos.py, na pasta do G): 2 entradas novas, segundoNomeSoComOPrimeiroPreso (5 linhas + 2 = 7) e descarteSemPreparoConfereOsLiterais (1 + 2 = 3); e o crescimento de tst_prova_restauracao, segundoNomeNasGuardasDoReservado 2 para 5 (+3) e restoVazioComOpcaoDiferenteRecusado 3 para 4 (+1). Nativo 2411 -> 2425 (4 distros), Flatpak 2129 -> 2143.
 # NL-3.1d, passo 5a (G, ESTIMADO; o próximo run mede): +13 por distro. tst_migracao_trava (entrada que já existia): posseSoComUmDoServidor 7 linhas e usoSoComZeroOuUmDoServidor 6 linhas. Conta por script (conta_pisos_5a.py, na pasta do G). Nativo 2425 -> 2438 (4 distros), Flatpak 2143 -> 2156 (o executável não tem guarda NL_FLATPAK_BUILD).
 # NL-3.1d, passo 5b (G, ESTIMADO; o próximo run mede): +28 por distro (tst_escrita_no_banco, 3 entradas novas, cada uma com linhas + 2: 6+2, 7+2, 9+2; conta por script, conta_pisos_5b.py na pasta do G). Nativo 2438 -> 2466 (4 distros), Flatpak 2156 -> 2184.
-fedora45 2466
-ubuntu26.04 2466
-manjaro 2466
-mint22.3 2466
-flatpak 2184
+# NL-3.1d, RAII da porta (G, ESTIMADO; o próximo run mede): +4 por distro (excecaoDoCorpoFazRollbackESoltaATrava, 1 entrada nova com 2 linhas: 2+2). Conta por script (conta_pisos_5b.py na pasta do G). Nativo 2466 -> 2470, Flatpak 2184 -> 2188.
+fedora45 2470
+ubuntu26.04 2470
+manjaro 2470
+mint22.3 2470
+flatpak 2188
