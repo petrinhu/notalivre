@@ -364,11 +364,12 @@ private:
         if (!schema) {
             return std::unexpected(schema.error());
         }
-        auto criado = prepararTemporario(ops_.consulta, ops_.ddl, nomesDasTabelas(catalogo_), alvo_);
+        auto criado = prepararTemporario(ops_.consulta, ops_.ddl, nomesDasTabelas(catalogo_), catalogo_.tabelas);
         if (!criado) {
             return std::unexpected(criado.error());
         }
-        temporarioNosso_ = *criado;   // reaproveitado: nosso só depois da marca (DA-3.1c.44)
+        alvo_.banco = criado->banco;
+        temporarioNosso_ = criado->criado;   // reaproveitado: nosso só depois da marca (DA-3.1c.44)
         return gravarNoTemporario(*schema);
     }
 
@@ -389,7 +390,7 @@ private:
     // (f), (g) e (h): segunda conexão, nome conferido antes de qualquer escrita, marca, migração e as seções.
     Resultado<void> gravarNoTemporario(const std::vector<nl::foundation::sql::Migracao>& schema)
     {
-        auto sessao = ops_.ddl.abrirSessaoDeEscrita(BancoReservado::Primeiro);
+        auto sessao = ops_.ddl.abrirSessaoDeEscrita(alvo_.banco);
         if (!sessao) {
             return std::unexpected(sessao.error());
         }
@@ -397,7 +398,7 @@ private:
         if (!banco) {
             return std::unexpected(banco.error());
         }
-        if (!ehNomeReservado(*banco)) {
+        if (QByteArrayView(*banco) != nomeDoBanco(alvo_.banco)) {
             return std::unexpected(erroSessaoFora());
         }
         const QByteArray valor = ops_.tempo.aleatorio16();
@@ -649,14 +650,14 @@ Resultado<void> comBancoDeTrabalho(OperacoesDaRestauracao& operacoes, const Cata
     return {};
 }
 
-Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operacoes, const CatalogoDeCopia& catalogo,
+Resultado<void> conferir(const BancoDeTrabalho& banco, OperacoesDaConferencia& operacoes, const CatalogoDeCopia& catalogo,
                          const CopiaGerada& copia)
 {
     auto real = operacoes.origem.descreverOrigem();
     if (!real) {
         return std::unexpected(real.error());
     }
-    auto lido = operacoes.consulta.lerTemporario(BancoReservado::Primeiro);
+    auto lido = operacoes.consulta.lerTemporario(banco.reservado());
     if (!lido) {
         return std::unexpected(lido.error());
     }
@@ -667,7 +668,7 @@ Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operaco
         !estrutura) {
         return std::unexpected(estrutura.error());
     }
-    auto sessao = operacoes.consulta.abrirSessaoDeLeitura(BancoReservado::Primeiro);
+    auto sessao = operacoes.consulta.abrirSessaoDeLeitura(banco.reservado());
     if (!sessao) {
         return std::unexpected(sessao.error());
     }
@@ -675,7 +676,7 @@ Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operaco
     if (!nome) {
         return std::unexpected(nome.error());
     }
-    if (!ehNomeReservado(*nome)) {
+    if (QByteArrayView(*nome) != nomeDoBanco(banco.reservado())) {
         return std::unexpected(erroSessaoFora());
     }
     auto passagem = abrirPassagem(operacoes.arquivos, copia);

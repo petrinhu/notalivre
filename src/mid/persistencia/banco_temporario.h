@@ -47,6 +47,8 @@ enum class DecisaoDoResto : unsigned char {
 };
 
 /// Alvo do descarte: o banco reservado e as entradas do catálogo, com o DROP literal de cada tabela (DA-3.1d.8).
+/// Pré-condição (emenda e do main, 01/12/2026): `tabelas` é um span sobre o catálogo da restauração, que tem de viver
+/// até o fim do escopo comBancoDeTrabalho. O alvo só é usado dentro desse escopo; levá-lo para fora é erro.
 struct AlvoDoDescarte {
     BancoReservado banco = BancoReservado::Primeiro;
     std::span<const EntradaDeCopia> tabelas;
@@ -64,8 +66,6 @@ struct AlvoDoDescarte {
 
 /// DDL do temporário, todos literais (D4, NF-34 (c)).
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlCriarTemporario(BancoReservado banco);
-/// Atalho do primeiro nome: as faixas de teste que comparam o CREATE usam este.
-[[nodiscard]] const nl::foundation::sql::Ddl& ddlCriarTemporario();
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlApagarMarca(BancoReservado banco);
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlTabelaDaMarca();
 [[nodiscard]] const nl::foundation::sql::Consulta& consultaGravarMarca();
@@ -79,12 +79,19 @@ struct AlvoDoDescarte {
 [[nodiscard]] Resultado<std::vector<nl::foundation::sql::Ddl>> dropsDoResto(const TemporarioLido& lido,
                                                                            const AlvoDoDescarte& alvo);
 
-/// Prepara o banco reservado: confere os literais, decide o resto e emite o CREATE quando for o caso. Devolve true quando
-/// o banco foi criado agora (já é nosso) e false quando reaproveitou o vazio ou esvaziou as tabelas do resto (ainda não é
-/// nosso até a marca passar, DA-3.1c.44). Erro: copia.banco_temporario_ocupado para resto alheio;
-/// copia.descarte_incompleto quando o resto a apagar não some.
-[[nodiscard]] Resultado<bool> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
-                                                 const std::vector<QByteArray>& tabelasDaCopia, const AlvoDoDescarte& alvo);
+/// Banco escolhido e se foi criado agora.
+struct TrabalhoPreparado {
+    BancoReservado banco = BancoReservado::Primeiro;
+    bool criado = false;
+};
+
+/// Prepara o banco reservado: confere os literais, decide o resto e cria o banco quando for o caso. Começa no primeiro
+/// nome e salta ao segundo só com o diretório preso (P6); nunca há terceiro. `criado` true: o banco é nosso agora.
+/// `criado` false: reaproveitado ou esvaziado, nosso só depois da marca (DA-3.1c.44). Erro: copia.banco_temporario_ocupado
+/// para resto alheio; copia.descarte_incompleto quando o resto a apagar não some; copia.banco_de_trabalho_preso.
+[[nodiscard]] Resultado<TrabalhoPreparado> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
+                                                              const std::vector<QByteArray>& tabelasDaCopia,
+                                                              std::span<const EntradaDeCopia> tabelas);
 
 /// DROP de cada tabela do resto pelo literal do alvo, com a marca por último, e conferência de que o banco ficou vazio.
 /// Qualquer falha: copia.descarte_incompleto.
@@ -94,7 +101,8 @@ struct AlvoDoDescarte {
 /// Código que a Foundation dará ao ER_SCHEMA_DIR_EXISTS (MySQL, erro 3678) a partir do passo 8c (decisão 6).
 inline constexpr std::string_view kCodigoDoDiretorioPreso = "sql.diretorio_do_banco_existe";
 
-/// Salto ao segundo nome (P6). Esboço do passo 4b: ainda não decide; devolve copia.nao_implementado.
+/// Depois de um CREATE que falhou no banco `tentado`: devolve o segundo nome só se o erro for o do diretório preso e o
+/// tentado for o primeiro. Com o segundo também preso: copia.banco_de_trabalho_preso. Qualquer outro erro sai como veio.
 [[nodiscard]] std::expected<BancoReservado, nl::base::Erro> nomeDoBancoDeTrabalho(BancoReservado tentado,
                                                                                   const nl::base::Erro& erroDoCreate);
 

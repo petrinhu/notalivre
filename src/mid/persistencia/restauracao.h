@@ -37,6 +37,9 @@ public:
     {
     }
 
+    /// Banco reservado que a restauração escolheu (P6): o primeiro, ou o segundo com o diretório preso.
+    [[nodiscard]] BancoReservado reservado() const noexcept { return alvo_.banco; }
+
 private:
 
     ConsultaDoTemporario* consulta_;

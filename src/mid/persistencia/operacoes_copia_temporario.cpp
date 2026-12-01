@@ -149,12 +149,11 @@ Resultado<QByteArray> bancoDaSessaoComoTexto(nl::foundation::sql::Executor& exec
 // Conferência ao abrir (DA-3.1c.63, B1 e B4): nulo ou nome que não é o reservado recusa antes de devolver a sessão.
 Resultado<void> conferirBancoDaSessao(nl::foundation::sql::Executor& executor, BancoReservado reservado)
 {
-    static_cast<void>(reservado);
     auto nome = bancoDaSessaoComoTexto(executor);
     if (!nome) {
         return std::unexpected(nome.error());
     }
-    if (!ehNomeReservado(*nome)) {
+    if (QByteArrayView(*nome) != nomeDoBanco(reservado)) {
         return std::unexpected(erroSessaoForaDoTemporario());
     }
     return {};

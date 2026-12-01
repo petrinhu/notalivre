@@ -99,11 +99,6 @@ const Ddl& ddlCriarTemporario(BancoReservado banco)
     return banco == BancoReservado::Segundo ? segundo : primeiro;
 }
 
-const Ddl& ddlCriarTemporario()
-{
-    return ddlCriarTemporario(BancoReservado::Primeiro);
-}
-
 const Ddl& ddlApagarMarca(BancoReservado banco)
 {
     static const Ddl primeiro = Ddl::de("DROP TABLE " NL_NOME_DO_TEMPORARIO "." NL_TABELA_DA_MARCA);
@@ -177,43 +172,63 @@ Resultado<std::vector<Ddl>> dropsDoResto(const TemporarioLido& lido, const AlvoD
 std::expected<BancoReservado, nl::base::Erro> nomeDoBancoDeTrabalho(BancoReservado tentado,
                                                                   const nl::base::Erro& erroDoCreate)
 {
-    static_cast<void>(tentado);
-    static_cast<void>(erroDoCreate);
-    return std::unexpected(nl::base::Erro{"copia.nao_implementado", std::nullopt,
-                                          "o salto ao segundo nome ainda não está implementado"});
+    if (erroDoCreate.codigo() != kCodigoDoDiretorioPreso) {
+        return std::unexpected(erroDoCreate);
+    }
+    if (tentado == BancoReservado::Primeiro) {
+        return BancoReservado::Segundo;
+    }
+    return std::unexpected(nl::base::Erro{"copia.banco_de_trabalho_preso", std::nullopt,
+                                          "os dois bancos reservados de trabalho estão presos no servidor; "
+                                          "a linha de reparo do script de instalação resolve"});
 }
 
-Resultado<bool> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
-                                   const std::vector<QByteArray>& tabelasDaCopia, const AlvoDoDescarte& alvo)
+Resultado<TrabalhoPreparado> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
+                                                const std::vector<QByteArray>& tabelasDaCopia,
+                                                std::span<const EntradaDeCopia> tabelas)
 {
-    if (auto conferidos = conferirLiteraisDoDescarte(alvo.tabelas); !conferidos) {
-        return std::unexpected(conferidos.error());
-    }
-    auto lido = consulta.lerTemporario(alvo.banco);
-    if (!lido) {
-        return std::unexpected(lido.error());
-    }
-    switch (decidirResto(*lido, tabelasDaCopia)) {
-    case DecisaoDoResto::Recusar:
-        return std::unexpected(erroBancoOcupado());
-    case DecisaoDoResto::ReaproveitarVazio:
-        return false;
-    case DecisaoDoResto::CriarNovo:
-        if (auto criado = ddl.executarDdl(ddlCriarTemporario(alvo.banco)); !criado) {
-            return std::unexpected(nomeDoBancoDeTrabalho(alvo.banco, criado.error()).error());
+    // No máximo dois nomes reservados (P6): o salto ao segundo só acontece com o diretório preso, e o segundo nunca salta.
+    BancoReservado banco = BancoReservado::Primeiro;
+    for (;;) {
+        const AlvoDoDescarte alvo{banco, tabelas};
+        if (auto conferidos = conferirLiteraisDoDescarte(tabelas); !conferidos) {
+            return std::unexpected(conferidos.error());
         }
-        return true;
-    case DecisaoDoResto::ApagarTabelas:
-        if (auto apagado = apagarTabelasConferido(consulta, ddl, alvo); !apagado) {
-            return std::unexpected(apagado.error());
+        auto lido = consulta.lerTemporario(banco);
+        if (!lido) {
+            return std::unexpected(lido.error());
         }
-        return false;
+        switch (decidirResto(*lido, tabelasDaCopia)) {
+        case DecisaoDoResto::Recusar:
+            return std::unexpected(erroBancoOcupado());
+        case DecisaoDoResto::ReaproveitarVazio:
+            return TrabalhoPreparado{banco, false};
+        case DecisaoDoResto::ApagarTabelas:
+            if (auto apagado = apagarTabelasConferido(consulta, ddl, alvo); !apagado) {
+                return std::unexpected(apagado.error());
+            }
+            return TrabalhoPreparado{banco, false};
+        case DecisaoDoResto::CriarNovo:
+            break;
+        }
+        auto criado = ddl.executarDdl(ddlCriarTemporario(banco));
+        if (criado) {
+            return TrabalhoPreparado{banco, true};
+        }
+        auto proximo = nomeDoBancoDeTrabalho(banco, criado.error());
+        if (!proximo) {
+            return std::unexpected(proximo.error());
+        }
+        banco = *proximo;   // o segundo nome: volta ao passo de decisão com ele
     }
-    return std::unexpected(erroBancoOcupado());
 }
 
 Resultado<void> apagarTabelasConferido(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, const AlvoDoDescarte& alvo)
 {
+    // Emenda (a): a conferência dos literais é o primeiro passo, também para um descarte sem o preparo.
+    if (auto conferidos = conferirLiteraisDoDescarte(alvo.tabelas); !conferidos) {
+        return std::unexpected(conferidos.error());
+    }
     auto lido = consulta.lerTemporario(alvo.banco);
     if (!lido || !lido->has_value()) {
         return std::unexpected(erroDescarteIncompleto());
