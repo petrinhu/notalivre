@@ -57,8 +57,8 @@ inline constexpr QByteArrayView kNomeDaTravaDoRestauro = "nl_restauro";
 class ConsultaSqlDoTemporario final : public ConsultaDoTemporario {
 public:
     ConsultaSqlDoTemporario(nl::foundation::sql::Executor& executor, AbrirConexaoPeloNome abrir);
-    [[nodiscard]] Resultado<std::optional<TemporarioLido>> lerTemporario() override;
-    [[nodiscard]] Resultado<std::unique_ptr<SessaoDeLeitura>> abrirSessaoDeLeitura() override;
+    [[nodiscard]] Resultado<std::optional<TemporarioLido>> lerTemporario(BancoReservado banco) override;
+    [[nodiscard]] Resultado<std::unique_ptr<SessaoDeLeitura>> abrirSessaoDeLeitura(BancoReservado banco) override;
 
 private:
     nl::foundation::sql::Executor& executor_;
@@ -83,7 +83,7 @@ public:
     DdlSqlDoTemporario(nl::foundation::sql::Executor& executor, AbrirConexaoPeloNome abrir,
                        std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas);
     [[nodiscard]] Resultado<void> executarDdl(const nl::foundation::sql::Ddl& ddl) override;
-    [[nodiscard]] Resultado<std::unique_ptr<SessaoDeEscrita>> abrirSessaoDeEscrita() override;
+    [[nodiscard]] Resultado<std::unique_ptr<SessaoDeEscrita>> abrirSessaoDeEscrita(BancoReservado banco) override;
 
 private:
     nl::foundation::sql::Executor& executor_;

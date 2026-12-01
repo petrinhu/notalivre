@@ -174,13 +174,22 @@ Resultado<std::vector<Ddl>> dropsDoResto(const TemporarioLido& lido, const AlvoD
     return drops;
 }
 
+std::expected<BancoReservado, nl::base::Erro> nomeDoBancoDeTrabalho(BancoReservado tentado,
+                                                                  const nl::base::Erro& erroDoCreate)
+{
+    static_cast<void>(tentado);
+    static_cast<void>(erroDoCreate);
+    return std::unexpected(nl::base::Erro{"copia.nao_implementado", std::nullopt,
+                                          "o salto ao segundo nome ainda não está implementado"});
+}
+
 Resultado<bool> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
                                    const std::vector<QByteArray>& tabelasDaCopia, const AlvoDoDescarte& alvo)
 {
     if (auto conferidos = conferirLiteraisDoDescarte(alvo.tabelas); !conferidos) {
         return std::unexpected(conferidos.error());
     }
-    auto lido = consulta.lerTemporario();
+    auto lido = consulta.lerTemporario(alvo.banco);
     if (!lido) {
         return std::unexpected(lido.error());
     }
@@ -191,7 +200,7 @@ Resultado<bool> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporar
         return false;
     case DecisaoDoResto::CriarNovo:
         if (auto criado = ddl.executarDdl(ddlCriarTemporario(alvo.banco)); !criado) {
-            return std::unexpected(criado.error());
+            return std::unexpected(nomeDoBancoDeTrabalho(alvo.banco, criado.error()).error());
         }
         return true;
     case DecisaoDoResto::ApagarTabelas:
@@ -205,7 +214,7 @@ Resultado<bool> prepararTemporario(ConsultaDoTemporario& consulta, DdlDoTemporar
 
 Resultado<void> apagarTabelasConferido(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, const AlvoDoDescarte& alvo)
 {
-    auto lido = consulta.lerTemporario();
+    auto lido = consulta.lerTemporario(alvo.banco);
     if (!lido || !lido->has_value()) {
         return std::unexpected(erroDescarteIncompleto());
     }
@@ -218,7 +227,7 @@ Resultado<void> apagarTabelasConferido(ConsultaDoTemporario& consulta, DdlDoTemp
             return std::unexpected(erroDescarteIncompleto());
         }
     }
-    auto depois = consulta.lerTemporario();
+    auto depois = consulta.lerTemporario(alvo.banco);
     if (!depois || !depois->has_value() || !depois->value().tabelas.empty()) {
         return std::unexpected(erroDescarteIncompleto());
     }

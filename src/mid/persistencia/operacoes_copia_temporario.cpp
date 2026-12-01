@@ -147,8 +147,9 @@ Resultado<QByteArray> bancoDaSessaoComoTexto(nl::foundation::sql::Executor& exec
 }
 
 // Conferência ao abrir (DA-3.1c.63, B1 e B4): nulo ou nome que não é o reservado recusa antes de devolver a sessão.
-Resultado<void> conferirBancoDaSessao(nl::foundation::sql::Executor& executor)
+Resultado<void> conferirBancoDaSessao(nl::foundation::sql::Executor& executor, BancoReservado reservado)
 {
+    static_cast<void>(reservado);
     auto nome = bancoDaSessaoComoTexto(executor);
     if (!nome) {
         return std::unexpected(nome.error());
@@ -166,16 +167,16 @@ ConsultaSqlDoTemporario::ConsultaSqlDoTemporario(nl::foundation::sql::Executor& 
 {
 }
 
-Resultado<std::optional<TemporarioLido>> ConsultaSqlDoTemporario::lerTemporario()
+Resultado<std::optional<TemporarioLido>> ConsultaSqlDoTemporario::lerTemporario(BancoReservado reservado)
 {
-    auto schemata = nl::foundation::sql::lerSchemata(executor_, kNomeDoTemporario);
+    auto schemata = nl::foundation::sql::lerSchemata(executor_, nomeDoBanco(reservado));
     if (!schemata) {
         return std::unexpected(semTextoDoServidor(schemata.error()));
     }
     if (!schemata->has_value()) {
         return std::optional<TemporarioLido>{};
     }
-    auto banco = nl::foundation::sql::descreverBanco(executor_, kNomeDoTemporario);
+    auto banco = nl::foundation::sql::descreverBanco(executor_, nomeDoBanco(reservado));
     if (!banco) {
         return std::unexpected(semTextoDoServidor(banco.error()));
     }
@@ -186,13 +187,13 @@ Resultado<std::optional<TemporarioLido>> ConsultaSqlDoTemporario::lerTemporario(
     return std::optional<TemporarioLido>{std::move(lido)};
 }
 
-Resultado<std::unique_ptr<SessaoDeLeitura>> ConsultaSqlDoTemporario::abrirSessaoDeLeitura()
+Resultado<std::unique_ptr<SessaoDeLeitura>> ConsultaSqlDoTemporario::abrirSessaoDeLeitura(BancoReservado reservado)
 {
-    auto conexao = abrir_(kNomeDoTemporario);
+    auto conexao = abrir_(nomeDoBanco(reservado));
     if (!conexao) {
         return std::unexpected(semTextoDoServidor(conexao.error()));
     }
-    if (auto conferida = conferirBancoDaSessao(*conexao); !conferida) {
+    if (auto conferida = conferirBancoDaSessao(*conexao, reservado); !conferida) {
         return std::unexpected(conferida.error());
     }
     return std::unique_ptr<SessaoDeLeitura>(std::make_unique<SessaoSqlDeLeitura>(std::move(*conexao)));
@@ -241,13 +242,13 @@ Resultado<void> DdlSqlDoTemporario::executarDdl(const nl::foundation::sql::Ddl& 
     return {};
 }
 
-Resultado<std::unique_ptr<SessaoDeEscrita>> DdlSqlDoTemporario::abrirSessaoDeEscrita()
+Resultado<std::unique_ptr<SessaoDeEscrita>> DdlSqlDoTemporario::abrirSessaoDeEscrita(BancoReservado reservado)
 {
-    auto conexao = abrir_(kNomeDoTemporario);
+    auto conexao = abrir_(nomeDoBanco(reservado));
     if (!conexao) {
         return std::unexpected(semTextoDoServidor(conexao.error()));
     }
-    if (auto conferida = conferirBancoDaSessao(*conexao); !conferida) {
+    if (auto conferida = conferirBancoDaSessao(*conexao, reservado); !conferida) {
         return std::unexpected(conferida.error());
     }
     return std::unique_ptr<SessaoDeEscrita>(std::make_unique<SessaoSqlDeEscrita>(std::move(*conexao), embutidas_));

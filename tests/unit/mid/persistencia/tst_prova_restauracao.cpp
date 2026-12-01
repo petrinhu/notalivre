@@ -116,6 +116,32 @@ QStringList dropsAntesDaSessao(const QStringList& diario)
     return drops;
 }
 
+QStringList entradasComPrefixo(const QStringList& diario, const QString& prefixo)
+{
+    QStringList entradas;
+    for (const QString& evento : diario) {
+        if (evento.startsWith(prefixo)) {
+            entradas.append(evento);
+        }
+    }
+    return entradas;
+}
+
+// Os DROP do diário que saíram antes do primeiro sessao2:abrir (a sessão do segundo nome).
+QStringList dropsAntesDaSessaoDoSegundo(const QStringList& diario)
+{
+    QStringList drops;
+    for (const QString& evento : diario) {
+        if (evento.startsWith(QStringLiteral("sessao2:abrir"))) {
+            break;
+        }
+        if (evento.startsWith(QStringLiteral("ddl:DROP"))) {
+            drops.append(evento);
+        }
+    }
+    return drops;
+}
+
 // Verdadeiro quando o descarte conferiu o banco: há um temp:ler depois do último CREATE DATABASE.
 bool descarteConferido(const QStringList& diario)
 {
@@ -312,18 +338,19 @@ class FalsaOperacoes;
 // Leitura da conferência: a sessão de leitura, presa ao banco reservado.
 class SessaoLeituraFalsa final : public mid::SessaoDeLeitura {
 public:
-    explicit SessaoLeituraFalsa(FalsaOperacoes& falsa) : falsa_(falsa) {}
+    SessaoLeituraFalsa(FalsaOperacoes& falsa, mid::BancoReservado banco) : falsa_(falsa), banco_(banco) {}
     mid::Resultado<QByteArray> bancoDaSessao() override;
     mid::Resultado<Linhas> lerPagina(const mid::EntradaDeCopia& entrada, const std::optional<Linha>& aposChave) override;
 
 private:
     FalsaOperacoes& falsa_;
+    mid::BancoReservado banco_;
 };
 
 // Escrita: a segunda conexão de restauração.
 class SessaoEscritaFalsa final : public mid::SessaoDeEscrita {
 public:
-    explicit SessaoEscritaFalsa(FalsaOperacoes& falsa) : falsa_(falsa) {}
+    SessaoEscritaFalsa(FalsaOperacoes& falsa, mid::BancoReservado banco) : falsa_(falsa), banco_(banco) {}
     mid::Resultado<QByteArray> bancoDaSessao() override;
     mid::Resultado<void> criarMarca(const QByteArray& valor) override;
     mid::Resultado<void> migrarAsPrimeiras(std::size_t quantidade) override;
@@ -332,6 +359,7 @@ public:
 
 private:
     FalsaOperacoes& falsa_;
+    mid::BancoReservado banco_;
 };
 
 class SaidaFalsa final : public mid::SaidaCopia {
@@ -368,11 +396,12 @@ class FalsaOperacoes final : public mid::FonteDeTempo,
 public:
     QStringList diario;
     QByteArray conexao = QByteArray("notalivre_produto");
-    QByteArray sessaoBanco = QByteArray(NL_NOME_DO_TEMPORARIO);
+    std::optional<QByteArray> sessaoBanco;
     QByteArray sessaoLeituraBanco = QByteArray(NL_NOME_DO_TEMPORARIO);
     std::vector<Tabela> origem;
     std::vector<sql::Migracao> migracoesDoBinario;
     std::optional<TemporarioFalso> temp;
+    std::optional<TemporarioFalso> temp2;
     std::map<QString, QByteArray> arquivos;
     std::set<mid::Trava> travas;
     QStringList falhas;
@@ -500,61 +529,64 @@ public:
     }
 
     // ConsultaDoTemporario
-    mid::Resultado<std::optional<mid::TemporarioLido>> lerTemporario() override
+    mid::Resultado<std::optional<mid::TemporarioLido>> lerTemporario(mid::BancoReservado banco) override
     {
-        diario.append("temp:ler");
-        if (falha("temp:ler")) {
-            return std::unexpected(falsoErro("temp:ler"));
+        const bool segundo = banco == mid::BancoReservado::Segundo;
+        diario.append(segundo ? "temp2:ler" : "temp:ler");
+        if (falha(segundo ? "temp2:ler" : "temp:ler")) {
+            return std::unexpected(falsoErro(segundo ? "temp2:ler" : "temp:ler"));
         }
-        if (!temp) {
+        const std::optional<TemporarioFalso>& do_banco = tempDe(banco);
+        if (!do_banco) {
             return std::optional<mid::TemporarioLido>{};
         }
         mid::TemporarioLido lido;
-        lido.charset = temp->charset;
-        lido.collation = temp->collation;
-        for (const Tabela& tabela : temp->tabelas) {
+        lido.charset = do_banco->charset;
+        lido.collation = do_banco->collation;
+        for (const Tabela& tabela : do_banco->tabelas) {
             lido.tabelas.push_back(tabela.descricao);
         }
         return std::optional<mid::TemporarioLido>{lido};
     }
 
-    mid::Resultado<std::unique_ptr<mid::SessaoDeLeitura>> abrirSessaoDeLeitura() override
+    mid::Resultado<std::unique_ptr<mid::SessaoDeLeitura>> abrirSessaoDeLeitura(mid::BancoReservado banco) override
     {
-        diario.append("leitura:abrir");
-        if (falha("leitura:abrir")) {
-            return std::unexpected(falsoErro("leitura:abrir"));
+        const bool segundo = banco == mid::BancoReservado::Segundo;
+        diario.append(segundo ? "leitura2:abrir" : "leitura:abrir");
+        if (falha(segundo ? "leitura2:abrir" : "leitura:abrir")) {
+            return std::unexpected(falsoErro(segundo ? "leitura2:abrir" : "leitura:abrir"));
         }
-        std::unique_ptr<mid::SessaoDeLeitura> sessao = std::make_unique<SessaoLeituraFalsa>(*this);
+        std::unique_ptr<mid::SessaoDeLeitura> sessao = std::make_unique<SessaoLeituraFalsa>(*this, banco);
         return sessao;
     }
 
-    // DdlDoTemporario: só os literais exatos do temporário; qualquer outro DDL é recusado.
+    // DdlDoTemporario: só os literais exatos dos dois nomes reservados; qualquer outro DDL é recusado.
+    // O CREATE do primeiro nome sai de ddlCriarTemporario(Primeiro): a falsa não usa o atalho sem argumento (DA-3.1d.8).
     mid::Resultado<void> executarDdl(const sql::Ddl& ddl) override
     {
         const QString texto = QString::fromUtf8(ddl.texto());
         diario.append("ddl:" + texto);
-        if (texto == QString::fromUtf8(mid::ddlCriarTemporario().texto())) {
-            if (falha("temp:criar")) {
-                return std::unexpected(falsoErro("temp:criar"));
-            }
-            if (temp) {
-                return std::unexpected(erroComCodigo("teste.ja_existe"));
-            }
-            temp = TemporarioFalso{};
-            return {};
+        if (texto == QString::fromUtf8(mid::ddlCriarTemporario(mid::BancoReservado::Primeiro).texto())) {
+            return criarTemporario(mid::BancoReservado::Primeiro);
         }
-        const QString prefixoDrop = QStringLiteral("DROP TABLE " NL_NOME_DO_TEMPORARIO ".");
-        if (texto.startsWith(prefixoDrop)) {
+        if (texto == QString::fromUtf8(mid::ddlCriarTemporario(mid::BancoReservado::Segundo).texto())) {
+            return criarTemporario(mid::BancoReservado::Segundo);
+        }
+        const QString prefixo1 = QStringLiteral("DROP TABLE notalivre_restauro.");
+        const QString prefixo2 = QStringLiteral("DROP TABLE notalivre_restauro2.");
+        if (texto.startsWith(prefixo1) || texto.startsWith(prefixo2)) {
+            const bool segundo = texto.startsWith(prefixo2);
             if (falha("temp:apagar")) {
                 return std::unexpected(falsoErro("temp:apagar"));
             }
-            if (!temp) {
+            std::optional<TemporarioFalso>& do_banco = tempDe(segundo ? mid::BancoReservado::Segundo : mid::BancoReservado::Primeiro);
+            if (!do_banco) {
                 return std::unexpected(erroComCodigo("teste.sem_temporario"));
             }
-            const QByteArray nome = texto.mid(prefixoDrop.size()).toUtf8();
-            for (auto it = temp->tabelas.begin(); it != temp->tabelas.end(); ++it) {
+            const QByteArray nome = texto.mid((segundo ? prefixo2 : prefixo1).size()).toUtf8();
+            for (auto it = do_banco->tabelas.begin(); it != do_banco->tabelas.end(); ++it) {
                 if (it->descricao.nome == nome) {
-                    temp->tabelas.erase(it);
+                    do_banco->tabelas.erase(it);
                     return {};
                 }
             }
@@ -563,13 +595,14 @@ public:
         return std::unexpected(erroComCodigo("teste.ddl_desconhecido"));
     }
 
-    mid::Resultado<std::unique_ptr<mid::SessaoDeEscrita>> abrirSessaoDeEscrita() override
+    mid::Resultado<std::unique_ptr<mid::SessaoDeEscrita>> abrirSessaoDeEscrita(mid::BancoReservado banco) override
     {
-        diario.append("sessao:abrir");
-        if (falha("sessao:abrir")) {
-            return std::unexpected(falsoErro("sessao:abrir"));
+        const bool segundo = banco == mid::BancoReservado::Segundo;
+        diario.append(segundo ? "sessao2:abrir" : "sessao:abrir");
+        if (falha(segundo ? "sessao2:abrir" : "sessao:abrir")) {
+            return std::unexpected(falsoErro(segundo ? "sessao2:abrir" : "sessao:abrir"));
         }
-        std::unique_ptr<mid::SessaoDeEscrita> sessao = std::make_unique<SessaoEscritaFalsa>(*this);
+        std::unique_ptr<mid::SessaoDeEscrita> sessao = std::make_unique<SessaoEscritaFalsa>(*this, banco);
         return sessao;
     }
 
@@ -598,6 +631,41 @@ public:
         QByteArray bytes = aberturas == trocaNaAbertura ? substituto : encontrado->second;
         std::unique_ptr<mid::LeituraCopia> leitura = std::make_unique<LeituraFalsa>(std::move(bytes));
         return leitura;
+    }
+
+    std::optional<TemporarioFalso>& tempDe(mid::BancoReservado banco) { return banco == mid::BancoReservado::Segundo ? temp2 : temp; }
+
+    Tabela* tabelaTempDe(mid::BancoReservado banco, const QByteArray& nome)
+    {
+        std::optional<TemporarioFalso>& do_banco = tempDe(banco);
+        if (!do_banco) {
+            return nullptr;
+        }
+        for (Tabela& tabela : do_banco->tabelas) {
+            if (tabela.descricao.nome == nome) {
+                return &tabela;
+            }
+        }
+        return nullptr;
+    }
+
+    // Cria um dos dois bancos reservados. Ponto `_preso` devolve o código do diretório preso (D20).
+    mid::Resultado<void> criarTemporario(mid::BancoReservado banco)
+    {
+        const bool segundo = banco == mid::BancoReservado::Segundo;
+        const QString ponto = segundo ? QStringLiteral("temp2:criar") : QStringLiteral("temp:criar");
+        if (falha(ponto + QStringLiteral("_preso"))) {
+            return std::unexpected(erroComCodigo("sql.diretorio_do_banco_existe"));
+        }
+        if (falha(ponto)) {
+            return std::unexpected(falsoErro(ponto));
+        }
+        std::optional<TemporarioFalso>& do_banco = tempDe(banco);
+        if (do_banco) {
+            return std::unexpected(erroComCodigo("teste.ja_existe"));
+        }
+        do_banco = TemporarioFalso{};
+        return {};
     }
 
     bool falha(const QString& ponto) const { return falhas.contains(ponto); }
@@ -651,7 +719,7 @@ mid::Resultado<QByteArray> SessaoLeituraFalsa::bancoDaSessao()
 mid::Resultado<Linhas> SessaoLeituraFalsa::lerPagina(const mid::EntradaDeCopia& entrada, const std::optional<Linha>& aposChave)
 {
     falsa_.diario.append("leitura:pagina:" + QString::fromUtf8(entrada.catalogo.tabela));
-    Tabela* tabela = falsa_.tabelaTemp(entrada.catalogo.tabela.toByteArray());
+    Tabela* tabela = falsa_.tabelaTempDe(banco_, entrada.catalogo.tabela.toByteArray());
     if (tabela == nullptr) {
         return std::unexpected(erroComCodigo("teste.sem_tabela"));
     }
@@ -664,7 +732,10 @@ mid::Resultado<QByteArray> SessaoEscritaFalsa::bancoDaSessao()
     if (falsa_.falha("sessao:banco")) {
         return std::unexpected(falsoErro("sessao:banco"));
     }
-    return falsa_.sessaoBanco;
+    if (falsa_.sessaoBanco) {
+        return *falsa_.sessaoBanco;
+    }
+    return QByteArray(banco_ == mid::BancoReservado::Segundo ? NL_NOME_DO_TEMPORARIO2 : NL_NOME_DO_TEMPORARIO);
 }
 
 mid::Resultado<void> SessaoEscritaFalsa::criarMarca(const QByteArray& valor)
@@ -673,10 +744,10 @@ mid::Resultado<void> SessaoEscritaFalsa::criarMarca(const QByteArray& valor)
     if (falsa_.falha("sessao:marca")) {
         return std::unexpected(falsoErro("sessao:marca"));
     }
-    if (!falsa_.temp) {
+    if (!falsa_.tempDe(banco_)) {
         return std::unexpected(erroComCodigo("teste.sem_temporario"));
     }
-    falsa_.temp->tabelas.push_back(Tabela{tabelaMarcaBanco(), Linhas{Linha{Valor(qint64(1)), Valor(valor)}}});
+    falsa_.tempDe(banco_)->tabelas.push_back(Tabela{tabelaMarcaBanco(), Linhas{Linha{Valor(qint64(1)), Valor(valor)}}});
     return {};
 }
 
@@ -686,7 +757,7 @@ mid::Resultado<void> SessaoEscritaFalsa::migrarAsPrimeiras(std::size_t quantidad
     if (falsa_.falha("sessao:migrar")) {
         return std::unexpected(falsoErro("sessao:migrar"));
     }
-    if (!falsa_.temp || quantidade > falsa_.migracoesDoBinario.size()) {
+    if (!falsa_.tempDe(banco_) || quantidade > falsa_.migracoesDoBinario.size()) {
         return std::unexpected(erroComCodigo("teste.schema"));
     }
     std::vector<Tabela> criadas;
@@ -703,10 +774,10 @@ mid::Resultado<void> SessaoEscritaFalsa::migrarAsPrimeiras(std::size_t quantidad
         criadas.push_back(Tabela{tabela.descricao, linhas});
     }
     // A migração não apaga a tabela-marca que a restauração já criou antes dela.
-    if (const Tabela* marca = falsa_.tabelaTemp(NL_TABELA_DA_MARCA); marca != nullptr) {
+    if (const Tabela* marca = falsa_.tabelaTempDe(banco_, NL_TABELA_DA_MARCA); marca != nullptr) {
         criadas.push_back(*marca);
     }
-    falsa_.temp->tabelas = criadas;
+    falsa_.tempDe(banco_)->tabelas = criadas;
     return {};
 }
 
@@ -717,7 +788,7 @@ mid::Resultado<void> SessaoEscritaFalsa::inserirPagina(const mid::EntradaDeCopia
     if (falsa_.falha("sessao:inserir")) {
         return std::unexpected(falsoErro("sessao:inserir"));
     }
-    Tabela* tabela = falsa_.tabelaTemp(entrada.catalogo.tabela.toByteArray());
+    Tabela* tabela = falsa_.tabelaTempDe(banco_, entrada.catalogo.tabela.toByteArray());
     if (tabela == nullptr) {
         return std::unexpected(erroComCodigo("teste.sem_tabela"));
     }
@@ -733,7 +804,7 @@ mid::Resultado<qint64> SessaoEscritaFalsa::atualizarMigracao(const Linha& linhaD
     if (falsa_.falha("sessao:atualizar")) {
         return std::unexpected(falsoErro("sessao:atualizar"));
     }
-    Tabela* migracoes = falsa_.tabelaTemp("nl_migracao");
+    Tabela* migracoes = falsa_.tabelaTempDe(banco_, "nl_migracao");
     if (migracoes == nullptr) {
         return std::unexpected(erroComCodigo("teste.sem_tabela"));
     }
@@ -957,6 +1028,11 @@ private slots:
     void restoComMarcaEParteDoCatalogoApagadoPorTabela_data();
     void segundoNomeNasGuardasDoReservado();
     void segundoNomeNasGuardasDoReservado_data();
+
+    // Passo 4b da NL-3.1d (DA-3.1d.8, P6, decisão 5): salto ao segundo nome, descarte sem preparo e resto no segundo.
+    void segundoNomeSoComOPrimeiroPreso();
+    void segundoNomeSoComOPrimeiroPreso_data();
+    void descarteSemPreparoConfereOsLiterais();
 };
 
 void TstProvaRestauracao::nomeReservadoRecusadoAntesDeQualquerDdl_data()
@@ -1040,6 +1116,8 @@ void TstProvaRestauracao::restoVazioComOpcaoDiferenteRecusado_data()
     QTest::newRow("collation diferente") << QByteArray(NL_CHARSET_DO_TEMPORARIO) << QByteArray("utf8mb4_general_ci") << false;
     // Emenda do CISO (passo 4a): resto com marca e t_itens, com charset diferente da criação. Tem de recusar sem DDL.
     QTest::newRow("resto_com_charset_diferente") << QByteArray("latin1") << QByteArray(NL_COLLATION_DO_TEMPORARIO) << true;
+    // Passo 4b (decisão 5): resto com collation diferente da criação, mesmo charset. Nasce verde (decidirResto recusa).
+    QTest::newRow("resto_com_collation_diferente") << QByteArray(NL_CHARSET_DO_TEMPORARIO) << QByteArray("utf8mb4_general_ci") << true;
 }
 
 void TstProvaRestauracao::restoVazioComOpcaoDiferenteRecusado()
@@ -1231,7 +1309,7 @@ void TstProvaRestauracao::falhaEmCadaPassoDescartaOTemporario()
     auto operacoes = restauracaoDe(mundo.ops);
     const auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
     QCOMPARE(codigoDe(restaurada), QString::fromUtf8(codigo));
-    // O DROP só aparece quando o temporário já era nosso; o banco sumiu; e nenhuma trava ficou presa.
+    // descarteConferido mede o temp:ler depois do CREATE (a conferência do banco), e não o DROP.
     QCOMPARE(descarteConferido(mundo.ops.diario), criou);
     QVERIFY(!mundo.ops.temp.has_value() || mundo.ops.temp->tabelas.empty());
     QVERIFY(mundo.ops.travas.empty());
@@ -1843,6 +1921,9 @@ void TstProvaRestauracao::segundoNomeNasGuardasDoReservado_data()
     QTest::addColumn<QByteArray>("caso");
     QTest::newRow("eh_nome_reservado") << QByteArray("eh_nome_reservado");
     QTest::newRow("guarda_m8") << QByteArray("guarda_m8");
+    QTest::newRow("resto_alheio_no_segundo") << QByteArray("resto_alheio_no_segundo");
+    QTest::newRow("sessao_no_outro_nome") << QByteArray("sessao_no_outro_nome");
+    QTest::newRow("leitura_no_outro_nome") << QByteArray("leitura_no_outro_nome");
 }
 
 void TstProvaRestauracao::segundoNomeNasGuardasDoReservado()
@@ -1858,6 +1939,49 @@ void TstProvaRestauracao::segundoNomeNasGuardasDoReservado()
         QCOMPARE(respostas.join(QLatin1Char(' ')), QStringLiteral("sim sim nao sim"));
         return;
     }
+    if (caso == "resto_alheio_no_segundo") {
+        // O primeiro nome está preso e o segundo tem um resto alheio, sem a marca: recusa, sem DROP (P6, D20).
+        Mundo mundo;
+        const auto gerada = copiaDoMundo(mundo);
+        QVERIFY2(gerada.has_value(), "copia de teste");
+        mundo.ops.falhas = QStringList{QStringLiteral("temp:criar_preso")};
+        TemporarioFalso alheio;
+        alheio.tabelas = {Tabela{tabelaAlheiaBanco(), Linhas{}}};
+        mundo.ops.temp2 = alheio;
+        mundo.ops.diario.clear();
+        auto operacoes = restauracaoDe(mundo.ops);
+        const auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
+        QCOMPARE(codigoDe(restaurada), QStringLiteral("copia.banco_temporario_ocupado"));
+        QCOMPARE(contagemDe(mundo.ops.diario, QStringLiteral("ddl:DROP")), 0);
+        return;
+    }
+    if (caso == "sessao_no_outro_nome") {
+        // A sessão de escrita do primeiro nome responde o segundo: a conferência do nome exato recusa antes da marca.
+        Mundo mundo;
+        const auto gerada = copiaDoMundo(mundo);
+        QVERIFY2(gerada.has_value(), "copia de teste");
+        mundo.ops.sessaoBanco = QByteArray("notalivre_restauro2");
+        mundo.ops.diario.clear();
+        auto operacoes = restauracaoDe(mundo.ops);
+        const auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
+        QCOMPARE(codigoDe(restaurada), QStringLiteral("copia.sessao_fora_do_temporario"));
+        QCOMPARE(contagemDe(mundo.ops.diario, QStringLiteral("sessao:marca")), 0);
+        return;
+    }
+    if (caso == "leitura_no_outro_nome") {
+        // A restauração dá certo; depois a sessão de leitura responde o segundo nome: conferir recusa.
+        Mundo mundo;
+        const auto gerada = copiaDoMundo(mundo);
+        QVERIFY2(gerada.has_value(), "copia de teste");
+        auto operacoes = restauracaoDe(mundo.ops);
+        auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
+        QVERIFY2(restaurada.has_value(), qPrintable(codigoDe(restaurada)));
+        mundo.ops.sessaoLeituraBanco = QByteArray("notalivre_restauro2");
+        auto conferencia = conferenciaDe(mundo.ops);
+        QCOMPARE(codigoDe(mid::conferir(*restaurada, conferencia, mundo.catalogo, *gerada)),
+                 QStringLiteral("copia.sessao_fora_do_temporario"));
+        return;
+    }
     Mundo mundo;
     const auto gerada = copiaDoMundo(mundo);
     QVERIFY2(gerada.has_value(), "copia de teste");
@@ -1869,6 +1993,78 @@ void TstProvaRestauracao::segundoNomeNasGuardasDoReservado()
     QCOMPARE(codigoDe(restaurada), QStringLiteral("copia.nome_reservado"));
     QCOMPARE(contagemDe(mundo.ops.diario, QStringLiteral("ddl:")), 0);
     QCOMPARE(contagemDe(mundo.ops.diario, QStringLiteral("trava:")), 0);
+}
+
+void TstProvaRestauracao::descarteSemPreparoConfereOsLiterais()
+{
+    // Passo 4b, emenda (a): o descarte chamado sem o preparo confere os literais antes de qualquer DDL.
+    Mundo mundo;
+    mundo.ops.temp = TemporarioFalso{};
+    mundo.ops.temp->tabelas = {Tabela{tabelaItensBanco(), Linhas{linhaItem(1, "alfa")}}};
+    mundo.ops.diario.clear();
+    std::vector<mid::EntradaDeCopia> tabelas = {entradaItens()};
+    tabelas[0].apagarNoPrimeiro = sql::Ddl::de("DROP TABLE notalivre_restauro.nl_migracao");
+    const mid::AlvoDoDescarte alvo{mid::BancoReservado::Primeiro, tabelas};
+    const auto apagado = mid::apagarTabelasConferido(mundo.ops, mundo.ops, alvo);
+    QCOMPARE(codigoDe(apagado), QStringLiteral("copia.catalogo_invalido"));
+    QCOMPARE(contagemDe(mundo.ops.diario, QStringLiteral("ddl:")), 0);
+    QVERIFY(mundo.ops.temp.has_value());
+}
+
+void TstProvaRestauracao::segundoNomeSoComOPrimeiroPreso_data()
+{
+    QTest::addColumn<QStringList>("falhas");
+    QTest::addColumn<QString>("codigo");
+    QTest::addColumn<QStringList>("creates");
+    QTest::addColumn<bool>("restoNoSegundo");
+    QTest::addColumn<bool>("sessao2");
+    QTest::addColumn<QStringList>("dropsNoSegundo");
+    const QString criarPrimeiro = QStringLiteral("ddl:CREATE DATABASE notalivre_restauro CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
+    const QString criarSegundo = QStringLiteral("ddl:CREATE DATABASE notalivre_restauro2 CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
+    QTest::newRow("diretorio_preso_salta") << QStringList{QStringLiteral("temp:criar_preso")} << QStringLiteral("<ok>")
+        << QStringList{criarPrimeiro, criarSegundo} << false << true << QStringList{};
+    QTest::newRow("outro_erro_nao_salta") << QStringList{QStringLiteral("temp:criar")} << QStringLiteral("teste.falha.temp:criar")
+        << QStringList{criarPrimeiro} << false << false << QStringList{};
+    QTest::newRow("os_dois_presos") << QStringList{QStringLiteral("temp:criar_preso"), QStringLiteral("temp2:criar_preso")}
+        << QStringLiteral("copia.banco_de_trabalho_preso") << QStringList{criarPrimeiro, criarSegundo} << false << false
+        << QStringList{};
+    QTest::newRow("segundo_com_outro_erro") << QStringList{QStringLiteral("temp:criar_preso"), QStringLiteral("temp2:criar")}
+        << QStringLiteral("teste.falha.temp2:criar") << QStringList{criarPrimeiro, criarSegundo} << false << false
+        << QStringList{};
+    QTest::newRow("resto_no_segundo_reaproveitado") << QStringList{QStringLiteral("temp:criar_preso")} << QStringLiteral("<ok>")
+        << QStringList{criarPrimeiro} << true << true
+        << QStringList{QStringLiteral("ddl:DROP TABLE notalivre_restauro2.nl_migracao"),
+                       QStringLiteral("ddl:DROP TABLE notalivre_restauro2.nl_restauro_marca")};
+}
+
+void TstProvaRestauracao::segundoNomeSoComOPrimeiroPreso()
+{
+    QFETCH(QStringList, falhas);
+    QFETCH(QString, codigo);
+    QFETCH(QStringList, creates);
+    QFETCH(bool, restoNoSegundo);
+    QFETCH(bool, sessao2);
+    QFETCH(QStringList, dropsNoSegundo);
+    Mundo mundo;
+    const auto gerada = copiaDoMundo(mundo);
+    QVERIFY2(gerada.has_value(), "copia de teste");
+    mundo.ops.falhas = falhas;
+    if (restoNoSegundo) {
+        TemporarioFalso resto;
+        resto.tabelas = {Tabela{tabelaMarcaBanco(), Linhas{}}, Tabela{tabelaMigracaoBanco(), Linhas{}}};
+        mundo.ops.temp2 = resto;
+    }
+    mundo.ops.diario.clear();
+
+    auto operacoes = restauracaoDe(mundo.ops);
+    auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
+    QCOMPARE(restaurada.has_value() ? QStringLiteral("<ok>") : QString::fromStdString(restaurada.error().codigo()), codigo);
+    QCOMPARE(entradasComPrefixo(mundo.ops.diario, QStringLiteral("ddl:CREATE DATABASE")), creates);
+    QCOMPARE(dropsAntesDaSessaoDoSegundo(mundo.ops.diario), dropsNoSegundo);
+    QCOMPARE(posicaoDe(mundo.ops.diario, QStringLiteral("sessao2:abrir")) >= 0, sessao2);
+    if (restaurada) {
+        QVERIFY2(mid::descartar(std::move(*restaurada)).has_value(), "descarte aceito");
+    }
 }
 
 QTEST_APPLESS_MAIN(TstProvaRestauracao)

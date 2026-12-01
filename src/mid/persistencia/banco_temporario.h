@@ -15,6 +15,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 // Literais de SQL: o CREATE, o DROP, o DDL da marca e a conferência usam estas macros, juntadas por concatenação de
@@ -89,6 +90,13 @@ struct AlvoDoDescarte {
 /// Qualquer falha: copia.descarte_incompleto.
 [[nodiscard]] Resultado<void> apagarTabelasConferido(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
                                                      const AlvoDoDescarte& alvo);
+
+/// Código que a Foundation dará ao ER_SCHEMA_DIR_EXISTS (MySQL, erro 3678) a partir do passo 8c (decisão 6).
+inline constexpr std::string_view kCodigoDoDiretorioPreso = "sql.diretorio_do_banco_existe";
+
+/// Salto ao segundo nome (P6). Esboço do passo 4b: ainda não decide; devolve copia.nao_implementado.
+[[nodiscard]] std::expected<BancoReservado, nl::base::Erro> nomeDoBancoDeTrabalho(BancoReservado tentado,
+                                                                                  const nl::base::Erro& erroDoCreate);
 
 } // namespace nl::mid::persistencia
 

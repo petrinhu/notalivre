@@ -1296,9 +1296,9 @@ void TesteCopiaBanco::sessaoDoTemporarioConfereOBancoAoAbrir()
         QVERIFY2(ops.has_value(), situacao(ops).constData());
         mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
         mid::OperacoesDaConferencia conferencia = (**ops).conferencia();
-        const auto escrita = restauracao.ddl.abrirSessaoDeEscrita();
+        const auto escrita = restauracao.ddl.abrirSessaoDeEscrita(mid::BancoReservado::Primeiro);
         QVERIFY2(escrita.has_value(), situacao(escrita).constData());
-        const auto leitura = conferencia.consulta.abrirSessaoDeLeitura();
+        const auto leitura = conferencia.consulta.abrirSessaoDeLeitura(mid::BancoReservado::Primeiro);
         QVERIFY2(leitura.has_value(), situacao(leitura).constData());
     }
     QVERIFY2(apagarReservado(*cenario.real), "o reservado do controle devia sair");
@@ -1311,8 +1311,8 @@ void TesteCopiaBanco::sessaoDoTemporarioConfereOBancoAoAbrir()
         QVERIFY2(ops.has_value(), situacao(ops).constData());
         mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
         mid::OperacoesDaConferencia conferencia = (**ops).conferencia();
-        QCOMPARE(situacao(restauracao.ddl.abrirSessaoDeEscrita()), QByteArray("copia.sessao_fora_do_temporario"));
-        QCOMPARE(situacao(conferencia.consulta.abrirSessaoDeLeitura()), QByteArray("copia.sessao_fora_do_temporario"));
+        QCOMPARE(situacao(restauracao.ddl.abrirSessaoDeEscrita(mid::BancoReservado::Primeiro)), QByteArray("copia.sessao_fora_do_temporario"));
+        QCOMPARE(situacao(conferencia.consulta.abrirSessaoDeLeitura(mid::BancoReservado::Primeiro)), QByteArray("copia.sessao_fora_do_temporario"));
         const auto depois = resumoDo(*cenario.real, kBancoDeTeste);
         QVERIFY2(depois.has_value(), "o resumo do banco de teste depois das aberturas devia sair");
         QCOMPARE(*depois, *antes);
@@ -1324,8 +1324,8 @@ void TesteCopiaBanco::sessaoDoTemporarioConfereOBancoAoAbrir()
         QVERIFY2(ops.has_value(), situacao(ops).constData());
         mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
         mid::OperacoesDaConferencia conferencia = (**ops).conferencia();
-        QCOMPARE(situacao(restauracao.ddl.abrirSessaoDeEscrita()), QByteArray("copia.sessao_fora_do_temporario"));
-        QCOMPARE(situacao(conferencia.consulta.abrirSessaoDeLeitura()), QByteArray("copia.sessao_fora_do_temporario"));
+        QCOMPARE(situacao(restauracao.ddl.abrirSessaoDeEscrita(mid::BancoReservado::Primeiro)), QByteArray("copia.sessao_fora_do_temporario"));
+        QCOMPARE(situacao(conferencia.consulta.abrirSessaoDeLeitura(mid::BancoReservado::Primeiro)), QByteArray("copia.sessao_fora_do_temporario"));
         QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "nenhum reservado devia existir depois das recusas");
     }
 }

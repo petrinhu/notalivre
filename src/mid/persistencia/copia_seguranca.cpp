@@ -389,7 +389,7 @@ private:
     // (f), (g) e (h): segunda conexão, nome conferido antes de qualquer escrita, marca, migração e as seções.
     Resultado<void> gravarNoTemporario(const std::vector<nl::foundation::sql::Migracao>& schema)
     {
-        auto sessao = ops_.ddl.abrirSessaoDeEscrita();
+        auto sessao = ops_.ddl.abrirSessaoDeEscrita(BancoReservado::Primeiro);
         if (!sessao) {
             return std::unexpected(sessao.error());
         }
@@ -656,7 +656,7 @@ Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operaco
     if (!real) {
         return std::unexpected(real.error());
     }
-    auto lido = operacoes.consulta.lerTemporario();
+    auto lido = operacoes.consulta.lerTemporario(BancoReservado::Primeiro);
     if (!lido) {
         return std::unexpected(lido.error());
     }
@@ -667,7 +667,7 @@ Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operaco
         !estrutura) {
         return std::unexpected(estrutura.error());
     }
-    auto sessao = operacoes.consulta.abrirSessaoDeLeitura();
+    auto sessao = operacoes.consulta.abrirSessaoDeLeitura(BancoReservado::Primeiro);
     if (!sessao) {
         return std::unexpected(sessao.error());
     }

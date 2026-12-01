@@ -78,7 +78,9 @@ foreach(nome IN ITEMS
     descarteSemDropDatabase
     descarteApagaAMarcaPorUltimo
     restoComMarcaEParteDoCatalogoApagadoPorTabela
-    segundoNomeNasGuardasDoReservado)
+    segundoNomeNasGuardasDoReservado
+    segundoNomeSoComOPrimeiroPreso
+    descarteSemPreparoConfereOsLiterais)
     nl_registra_teste_qt(NAME mid.persistencia.prova.${nome} COMMAND tst_prova_restauracao ${nome})
     set_tests_properties(mid.persistencia.prova.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
