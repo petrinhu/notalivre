@@ -242,7 +242,7 @@ Quem recebe `escrita.trava_nao_solta` não repete o corpo e fecha a conexão (R3
    auto tomada = conexao.tomarTravaDaBase();
    ```
    Sem a trava, devolve `recusaDaTrava(conexao, tomada.error())`, **sem soltar** (só solta o que tomou).
-2. Logo depois de tomar a base (R4 da revisão do CISO, seção 12): `migracaoEmCurso()`. Se der verdadeiro, solta a base e devolve `migracao.em_curso`, porque o `GET_LOCK` é reentrante e uma escrita na mesma conexão que migra passaria. Se der falso, segue. Se a consulta falhar, o caminho está em aberto (seção 12, pendência 1).
+2. Logo depois de tomar a base (R4 da revisão do CISO, seção 12): `migracaoEmCurso()`. Se der verdadeiro, solta a base e devolve `migracao.em_curso`, porque o `GET_LOCK` é reentrante e uma escrita na mesma conexão que migra passaria. Se der falso, segue. Se a consulta falhar, solta a base e devolve o erro da consulta como veio, sem ler as migrações nem abrir transação (seção 12, pendência 1). Nos dois ramos que param aqui, a soltura roda sempre e o erro que sai é o primário (`migracao.em_curso` ou o da consulta), mesmo que a soltura falhe: sem gravação não há `escrita.trava_nao_solta` (seção 12, pendência 2).
 3. `auto resultado = escreverComTrava(...)`.
 4. `auto soltada = conexao.soltarTravaDaBase();`, sempre, depois do passo 3.
 5. Se `resultado` tem erro, devolve o erro dele (o primário), mesmo que a soltura também tenha falhado.
@@ -337,11 +337,11 @@ Versão do binário em todo slot: `constexpr int kVersaoDoBinario = 3;`.
 
 **Texto das linhas:** `codigo` é `<ok>` ou o código; `diario` é o diário juntado por um espaço.
 
-### 5.2 `tst_escrita_no_banco.cpp`: 3 slots, 18 linhas
+### 5.2 `tst_escrita_no_banco.cpp`: 3 slots, 22 linhas
 
 Cada linha: **primeira `QCOMPARE` é o código**; a segunda é o diário. A linha FAIL! que o mutante espera é "Compared values are not the same" na primeira.
 
-**1. `escritaDuranteMigracaoRecusada`** (D8). Colunas: `QByteArray trava` (`ocupada` ou `falhou`), `QByteArray uso` (`sim`, `nao` ou `falha`), `codigo`, `diario`.
+**1. `escritaDuranteMigracaoRecusada`** (D8). Colunas: `QByteArray trava` (`ocupada`, `falhou` ou `tomada`; `tomada` é a trava dada, sem `erroAoTomar`), `QByteArray uso` (`sim`, `nao` ou `falha`), `codigo`, `diario`.
 
 | Linha | trava | uso | codigo | diario |
 |---|---|---|---|---|
@@ -349,6 +349,8 @@ Cada linha: **primeira `QCOMPARE` é o código**; a segunda é o diário. A linh
 | `outro_escritor` | ocupada | nao | `escrita.ocupada` | `trava:tomar uso:ler` |
 | `uso_falha` | ocupada | falha | `teste.falha.uso` | `trava:tomar uso:ler` |
 | `trava_falhou` | falhou | sim | `migracao.trava_falhou` | `trava:tomar` |
+| `mesma_conexao_migra` | tomada | sim | `migracao.em_curso` | `trava:tomar uso:ler trava:soltar` |
+| `uso_falha_com_trava` | tomada | falha | `teste.falha.uso` | `trava:tomar uso:ler trava:soltar` |
 
 **2. `escritaComSchemaDiferenteRecusada`** (D9). Colunas: `QByteArray versoes`, `codigo`, `diario`. `versoes` é uma lista `versao:sucesso` separada por espaço; vazio é nenhuma linha; `falha` é `erroDasMigracoes`. Seja `C` = `trava:tomar uso:ler migracoes:ler transacao:abrir corpo transacao:fim trava:soltar` e `R` = `trava:tomar uso:ler migracoes:ler trava:soltar`.
 
@@ -362,7 +364,7 @@ Cada linha: **primeira `QCOMPARE` é o código**; a segunda é o diário. A linh
 | `sem_schema` | (vazio) | `migracao.schema_diferente` | R |
 | `leitura_falha` | `falha` | `teste.falha.migracoes` | R |
 
-**3. `escritaSoltaATravaEmTodoCaminho`**. Colunas: `QByteArray falhas` (pontos separados por espaço: `corpo`, `transacao`, `soltar`, `ocupada`, `versao`), `codigo`, `diario`. `ocupada` põe a trava ocupada com `emCurso` falso; `versao` põe as versões `1:1 2:1`.
+**3. `escritaSoltaATravaEmTodoCaminho`**. Colunas: `QByteArray falhas` (pontos separados por espaço: `corpo`, `transacao`, `soltar`, `ocupada`, `versao`, `em_curso`, `uso`), `codigo`, `diario`. `ocupada` põe a trava ocupada com `emCurso` falso; `versao` põe as versões `1:1 2:1`; `em_curso` põe `emCurso` verdadeiro com a trava dada; `uso` põe `erroDoUso` com a trava dada.
 
 | Linha | falhas | codigo | diario |
 |---|---|---|---|
@@ -373,8 +375,10 @@ Cada linha: **primeira `QCOMPARE` é o código**; a segunda é o diário. A linh
 | `soltar_falha_depois_da_gravacao` | `soltar` | `escrita.trava_nao_solta` | C |
 | `soltar_falha_depois_do_erro` | `corpo soltar` | `teste.falha.corpo` | C |
 | `trava_ocupada` | `ocupada` | `escrita.ocupada` | `trava:tomar uso:ler` |
+| `em_curso_soltar_falha` | `em_curso soltar` | `migracao.em_curso` | `trava:tomar uso:ler trava:soltar` |
+| `uso_falha_soltar_falha` | `uso soltar` | `teste.falha.uso` | `trava:tomar uso:ler trava:soltar` |
 
-**Cor no R:** as 18 linhas ficam vermelhas pela primeira `QCOMPARE`, porque o esboço devolve `migracao.nao_implementado` sem chamar a frente. Nenhuma nasce verde.
+**Cor no R:** as 22 linhas ficam vermelhas pela primeira `QCOMPARE`, porque o esboço devolve `migracao.nao_implementado` sem chamar a frente. Nenhuma nasce verde.
 
 **CMake (`tests/unit/mid/persistencia/CMakeLists.txt`), bloco novo no fim**, no molde do `tst_retencao`: comentário "Porta de escrita (NL-3.1d, passo 5b, DA-3.1d.3): sem servidor, com a frente falsa. Um teste no CTest por slot (mid.persistencia.escrita.<slot>), sem vírgula no nome (L-45)."; `add_executable(tst_escrita_no_banco tst_escrita_no_banco.cpp)`; `target_link_libraries(tst_escrita_no_banco PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_warnings)`; `foreach` com os 3 nomes, `nl_registra_teste_qt(NAME mid.persistencia.escrita.${nome} ...)` e `FAIL_REGULAR_EXPRESSION "FAIL!"`. O teste usa só o cabeçalho público: sem `target_include_directories`.
 
@@ -420,7 +424,7 @@ O código do item 2, com tudo verde, e os 19 pares da cópia mortos no run do G.
 
 **O que entra:** os testes do item 5 completos; o `escrita_no_banco.h` completo; `comEscritaNoBanco` como esboço que devolve `migracao.nao_implementado` **sem chamar a frente**; a fábrica devolvendo uma `ConexaoSqlDaEscrita` cujos 5 métodos devolvem `migracao.nao_implementado`; os dois `.cpp` no `add_library`; o bloco do CMake da unidade; o slot e o link da integração; `slots: 70`.
 
-**Esperado no CI do R5b:** as 18 linhas da unidade vermelhas pela primeira `QCOMPARE`; o slot novo da integração vermelho nos 16 pares; `mutante_copia` em PARADA; os portões de contagem (funções e `piso_suite`) vermelhos.
+**Esperado no CI do R5b:** as 22 linhas da unidade vermelhas pela primeira `QCOMPARE`; o slot novo da integração vermelho nos 16 pares; `mutante_copia` em PARADA; os portões de contagem (funções e `piso_suite`) vermelhos.
 
 ### 6.4 G5b
 
@@ -440,8 +444,8 @@ Regra do cabeçalho de `tests/funcoes_esperadas_por_distro.txt`: cada entrada de
 - `flatpak/piso_suite.txt`: 504, sem mudança (nenhuma entrada nova).
 
 **G5b, ESTIMADO:**
-- 3 entradas novas: (4 + 2) + (7 + 2) + (7 + 2) = 24.
-- Nativo 2438 para 2462; Flatpak 2156 para 2180 (`tests/unit/mid/persistencia` não tem guarda `NL_FLATPAK_BUILD`).
+- 3 entradas novas: (6 + 2) + (7 + 2) + (9 + 2) = 28 (eram 24 antes das pendências 1 a 3 do item 12).
+- Nativo 2438 para 2466; Flatpak 2156 para 2184 (`tests/unit/mid/persistencia` não tem guarda `NL_FLATPAK_BUILD`).
 - `flatpak/piso_suite.txt`: 504 para 507.
 
 **Regra dos arquivos (lição d):**
@@ -513,10 +517,11 @@ Nenhuma muda: nenhum arquivo deste passo é mutado por ele. Em cada G, confira p
 
 O plano foi alinhado a estas decisões: a linha 5 do plano sai de `operacoes_copia_banco.cpp`, e a DA-3.1d.3 passa a 52 dígitos. As decisões 2 e 6 acima ficam como foram ditas; a conta de slots e de esperas acima já usa 69 e 70.
 
-Pendências, sem decisão deste texto (o CTO decide antes do R5b):
-1. O caminho em que `migracaoEmCurso()` falha depois de tomar a base (passo 2 do item 3.2).
-2. A soltura que falha nesse mesmo caminho, sem gravação: a revisão do CISO não cobre se ela vira `escrita.trava_nao_solta`.
-3. O caminho `migracao.em_curso` com a trava tomada não tem linha na tabela do item 5.2 (a revisão mandou só os diários), então nenhum teste unitário prova esse ramo.
+Pendências 1 a 3, decididas pelo CTO em 01/12/2026, antes do R5b (regime "clevel decide", L-15, para ratificação). Nenhuma muda a metade 5a.
+1. **`migracaoEmCurso()` falha depois de tomar a base (passo 2 do item 3.2): a porta solta a base e devolve o erro da consulta como veio**, sem ler as migrações nem abrir transação. Motivo: fail-closed (sem saber se há migração, não se grava) e "a trava tomada sai em todo caminho" (item 10). O código é o da consulta, e não `migracao.em_curso`: inventar que há migração esconderia a falha real, e é a mesma regra do `recusaDaTrava`, em que o erro do uso também sai como veio.
+2. **A soltura que falha nesses dois ramos (uso verdadeiro ou consulta com erro) não vira `escrita.trava_nao_solta`: prevalece o erro primário** (`migracao.em_curso` ou o da consulta), pela mesma regra do passo 5 do item 3.2. Motivo: a mensagem de `escrita.trava_nao_solta` afirma que a gravação foi feita, o que aqui seria falso, e quem a recebe deixa de repetir uma gravação que não houve. A trava presa só bloqueia os outros escritores (falha para o lado fechado) e sai quando a conexão fecha.
+3. **Quatro linhas novas no item 5.2, todas com o diário que termina em `trava:soltar`:** em `escritaDuranteMigracaoRecusada`, `mesma_conexao_migra` (trava `tomada`, uso `sim`, `migracao.em_curso`) e `uso_falha_com_trava` (trava `tomada`, uso `falha`, `teste.falha.uso`); em `escritaSoltaATravaEmTodoCaminho`, `em_curso_soltar_falha` (`migracao.em_curso`) e `uso_falha_soltar_falha` (`teste.falha.uso`), que provam a decisão 2. O diário `trava:tomar uso:ler trava:soltar` prova que a base sai e que nem as migrações nem o corpo rodam. A unidade vai de 18 para 22 linhas; o piso do G5b, de +24 para +28 (item 7). As linhas do D8 e do D9 e as linhas que os matam não mudam (item 8).
+4. **O slot `travaDaMigracaoEmCursoVistaPorOutraSessao` toma a `nl_migrando_` sem a base, e isso está certo.** A ordem do item 2.4 é contrato de quem chama (o 6a), não regra imposta pelas primitivas da Foundation, que fazem um `GET_LOCK` só (item 2.2). Motivo: o slot mede o primitivo e o limite de 64 caracteres no MariaDB; impor a base na primitiva mudaria a 5a em curso sem ganho de segurança, porque o escritor sempre toma a base e depois consulta o uso, e assim recusa a escrita com ou sem a base do migrador. O slot fica como está.
 
 Nenhuma delas reabre uma decisão do líder (P1 a P8). Nada desta ordem vai à fila do líder: não há lei, permissão, gasto nem GPU em jogo.
 
