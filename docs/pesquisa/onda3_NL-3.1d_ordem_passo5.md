@@ -115,7 +115,7 @@ Ao lado de `respostaDaTrava`, no namespace `nl::foundation::sql::detalhe`:
 [[nodiscard]] std::expected<bool, nl::base::Erro> respostaDaPosse(const Linhas& linhas);
 
 /// Lê a resposta de "IS_USED_LOCK(nome) IS NOT NULL". Inteiro 1: a trava está em uso por alguma sessão (true). Inteiro 0:
-/// livre (false). Qualquer outra forma, inclusive o nulo, que esta consulta nunca devolve: "migracao.trava_falhou".
+/// livre (false). Qualquer outra forma, inclusive o nulo, que a consulta devolve só sem banco na conexão (DATABASE() nulo): "migracao.trava_falhou".
 [[nodiscard]] std::expected<bool, nl::base::Erro> respostaDoUso(const Linhas& linhas);
 ```
 
@@ -149,7 +149,7 @@ constexpr QByteArrayView kPrefixoDaMigracaoEmCurso = "nl_migrando_";
 | `posseDaTravaDaBase` | `SELECT IS_USED_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 56))) = CONNECTION_ID()` | `kPrefixoDaTravaDaBase` | `respostaDaPosse` |
 | `tomarTravaDaMigracaoEmCurso` | `SELECT GET_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 52)), ?)` | `kPrefixoDaMigracaoEmCurso`, `kEsperaDaTravaSegundos` | `respostaDaTrava` |
 | `soltarTravaDaMigracaoEmCurso` | `SELECT RELEASE_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 52)))` | `kPrefixoDaMigracaoEmCurso` | só o erro de SQL |
-| `migracaoEmCurso` | `SELECT IS_USED_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 52))) IS NOT NULL` | `kPrefixoDaMigracaoEmCurso` | `respostaDoUso` |
+| `migracaoEmCurso` | `SELECT IF(DATABASE() IS NULL, NULL, IS_USED_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 52))) IS NOT NULL)` | `kPrefixoDaMigracaoEmCurso` | `respostaDoUso` |
 
 Erro do Executor volta como veio. Copie a forma de `tomarTravaDaBase` e `soltarTravaDaBase`, que estão no mesmo arquivo.
 

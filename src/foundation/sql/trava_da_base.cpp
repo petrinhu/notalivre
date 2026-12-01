@@ -82,7 +82,7 @@ std::expected<bool, nl::base::Erro> migracaoEmCurso(Executor& executor)
 {
     const std::array parametros{Parametro::texto(kPrefixoDaMigracaoEmCurso)};
     const auto linhas = executor.consultar(
-        Consulta::de("SELECT IS_USED_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 52))) IS NOT NULL"), parametros);
+        Consulta::de("SELECT IF(DATABASE() IS NULL, NULL, IS_USED_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 52))) IS NOT NULL)"), parametros);
     if (!linhas) {
         return std::unexpected(linhas.error());
     }
