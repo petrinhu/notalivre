@@ -16,6 +16,7 @@
 #include <expected>
 #include <functional>
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 namespace mid = nl::mid::persistencia;
@@ -100,9 +101,14 @@ public:
         if (erroDaTransacao) {
             return std::unexpected(*erroDaTransacao);
         }
-        Resultado resultado = corpo();
-        diario << QStringLiteral("transacao:fim");
-        return resultado;
+        try {
+            Resultado resultado = corpo();
+            diario << QStringLiteral("transacao:fim");
+            return resultado;
+        } catch (...) {
+            diario << QStringLiteral("transacao:rollback");
+            throw;
+        }
     }
 };
 
@@ -136,6 +142,8 @@ private slots:
     void escritaComSchemaDiferenteRecusada_data();
     void escritaSoltaATravaEmTodoCaminho();
     void escritaSoltaATravaEmTodoCaminho_data();
+    void excecaoDoCorpoFazRollbackESoltaATrava();
+    void excecaoDoCorpoFazRollbackESoltaATrava_data();
 };
 
 // Primeiro: a trava da base e o uso da migração em curso decidem a recusa (D8, DA-3.1d.3).
@@ -286,6 +294,40 @@ void TesteEscritaNoBanco::escritaSoltaATravaEmTodoCaminho()
     });
     QCOMPARE(textoDe(resultado), codigo);
     QCOMPARE(diarioDe(falsa.diario), diario);
+}
+
+// Exceção do corpo: a exceção sai da porta, a transação faz rollback e a trava da base é solta antes de sair (DA-3.1d.3).
+void TesteEscritaNoBanco::excecaoDoCorpoFazRollbackESoltaATrava_data()
+{
+    QTest::addColumn<QByteArray>("falhaNaSoltura");
+    QTest::addColumn<QByteArray>("esperado");
+
+    const QByteArray esperado = QByteArrayLiteral(
+        "excecao trava:tomar uso:ler migracoes:ler transacao:abrir corpo transacao:rollback trava:soltar");
+    QTest::newRow("corpo_lanca") << QByteArrayLiteral("nao") << esperado;
+    QTest::newRow("corpo_lanca_soltar_falha") << QByteArrayLiteral("sim") << esperado;
+}
+
+void TesteEscritaNoBanco::excecaoDoCorpoFazRollbackESoltaATrava()
+{
+    QFETCH(QByteArray, falhaNaSoltura);
+    QFETCH(QByteArray, esperado);
+
+    FalsaConexaoDaEscrita falsa;
+    if (falhaNaSoltura == "sim") {
+        falsa.erroAoSoltar = erro("teste.falha.soltar");
+    }
+
+    bool lancou = false;
+    try {
+        static_cast<void>(mid::comEscritaNoBanco(falsa, kVersaoDoBinario, [&falsa]() -> Resultado {
+            falsa.diario << QStringLiteral("corpo");
+            throw std::runtime_error("falha de teste no corpo");
+        }));
+    } catch (const std::runtime_error&) {
+        lancou = true;
+    }
+    QCOMPARE(QByteArray(lancou ? "excecao " : "sem_excecao ") + diarioDe(falsa.diario), esperado);
 }
 
 QTEST_GUILESS_MAIN(TesteEscritaNoBanco)

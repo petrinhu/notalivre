@@ -145,7 +145,8 @@ target_link_libraries(tst_escrita_no_banco PRIVATE Qt6::Core Qt6::Test nl_mid_pe
 foreach(nome IN ITEMS
     escritaDuranteMigracaoRecusada
     escritaComSchemaDiferenteRecusada
-    escritaSoltaATravaEmTodoCaminho)
+    escritaSoltaATravaEmTodoCaminho
+    excecaoDoCorpoFazRollbackESoltaATrava)
     nl_registra_teste_qt(NAME mid.persistencia.escrita.${nome} COMMAND tst_escrita_no_banco ${nome})
     set_tests_properties(mid.persistencia.escrita.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
