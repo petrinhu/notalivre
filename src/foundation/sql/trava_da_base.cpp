@@ -49,7 +49,7 @@ std::expected<bool, nl::base::Erro> posseDaTravaDaBase(Executor& executor)
 {
     const std::array parametros{Parametro::texto(kPrefixoDaTravaDaBase)};
     const auto linhas = executor.consultar(
-        Consulta::de("SELECT IS_USED_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 56))) = CONNECTION_ID()"), parametros);
+        Consulta::de("SELECT IF(DATABASE() IS NULL, NULL, IS_USED_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), 56))) = CONNECTION_ID())"), parametros);
     if (!linhas) {
         return std::unexpected(linhas.error());
     }
