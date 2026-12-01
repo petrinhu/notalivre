@@ -34,6 +34,10 @@ public:
     [[nodiscard]] virtual nl::base::Erro erroGuardado() = 0;
 };
 
+// Erro de sessão fechada (sql.conexao_perdida): o mesmo código que o motor devolve a toda entrada do executor depois
+// de fechar a sessão (C7). Definido em transacao.cpp, para que este cabeçalho e as entradas do executor usem um só.
+[[nodiscard]] nl::base::Erro erroDeSessaoFechada();
+
 // Conduz uma transação sobre a sessão: autocommit desligado, corpo, COMMIT ou ROLLBACK, religa o autocommit.
 // emTransacao sai false em todo caminho (C6); uma exceção do corpo é repropagada depois da limpeza (C2).
 [[nodiscard]] std::expected<void, nl::base::Erro> conduzirTransacao(SessaoDaTransacao& sessao, bool& emTransacao, const std::function<std::expected<void, nl::base::Erro>()>& corpo);

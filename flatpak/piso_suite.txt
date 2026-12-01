@@ -1,4 +1,5 @@
-508
+509
+# NL-3.1d, passo 5c (G, ESTIMADO; o próximo run mede): +1 entrada de CTest que roda no Flatpak (tst_transacao, sem guarda NL_FLATPAK_BUILD): 508 -> 509.
 # NL-3.1d, RAII da porta (G, ESTIMADO; o próximo run mede): +1 entrada de CTest que roda no Flatpak (excecaoDoCorpoFazRollbackESoltaATrava, sem guarda NL_FLATPAK_BUILD): 507 -> 508.
 # NL-3.1d, passo 5b (G, ESTIMADO; o próximo run mede): +3 entradas de CTest que rodam no Flatpak (as três de tst_escrita_no_banco, sem guarda NL_FLATPAK_BUILD): 504 -> 507.
 # NL-3.1d, passo 4b (G, ESTIMADO; o próximo run mede): +2 entradas de CTest que rodam no Flatpak (segundoNomeSoComOPrimeiroPreso e descarteSemPreparoConfereOsLiterais, sem guarda NL_FLATPAK_BUILD): 502 -> 504.

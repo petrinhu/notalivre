@@ -5,6 +5,7 @@
 
 #include "nl/foundation/sql/costura_conexao.h"
 #include "nl/foundation/sql/estado.h"
+#include "nl/foundation/sql/transacao.h"
 
 #include <mysql.h>
 
@@ -72,6 +73,9 @@ st_mysql* sessaoDoConector(const Executor& executor)
 
 std::expected<void, nl::base::Erro> reexecutarPreparadoSemVinculo(Executor& executor)
 {
+    if (detalhe::AcessoAoEstado::mysql(executor) == nullptr) {
+        return std::unexpected(detalhe::erroDeSessaoFechada());
+    }
     return detalhe::reexecutarSemVinculo(detalhe::AcessoAoEstado::mysql(executor));
 }
 

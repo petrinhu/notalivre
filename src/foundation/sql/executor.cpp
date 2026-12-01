@@ -7,6 +7,7 @@
 #include "nl/foundation/sql/leitura.h"
 #include "nl/foundation/sql/preparado.h"
 #include "nl/foundation/sql/validacao.h"
+#include "nl/foundation/sql/transacao.h"
 
 #include <memory>
 #include <optional>
@@ -39,6 +40,9 @@ Executor::~Executor() = default;
 
 std::expected<Linhas, nl::base::Erro> Executor::consultar(const Consulta& consulta, std::span<const Parametro> parametros)
 {
+    if (estado_->mysql == nullptr) {
+        return std::unexpected(detalhe::erroDeSessaoFechada());
+    }
     auto preparado = detalhe::Preparado::preparar(estado_->mysql, consulta.texto().toByteArray());
     if (!preparado) {
         return std::unexpected(preparado.error());
@@ -54,6 +58,9 @@ std::expected<Linhas, nl::base::Erro> Executor::consultar(const Consulta& consul
 
 std::expected<qint64, nl::base::Erro> Executor::executar(const Consulta& consulta, std::span<const Parametro> parametros)
 {
+    if (estado_->mysql == nullptr) {
+        return std::unexpected(detalhe::erroDeSessaoFechada());
+    }
     auto preparado = detalhe::Preparado::preparar(estado_->mysql, consulta.texto().toByteArray());
     if (!preparado) {
         return std::unexpected(preparado.error());
@@ -66,6 +73,9 @@ std::expected<qint64, nl::base::Erro> Executor::executar(const Consulta& consult
 
 std::expected<void, nl::base::Erro> Executor::executarDdl(const Ddl& ddl)
 {
+    if (estado_->mysql == nullptr) {
+        return std::unexpected(detalhe::erroDeSessaoFechada());
+    }
     if (estado_->emTransacao) {
         return std::unexpected(nl::base::Erro("sql.ddl_em_transacao", std::nullopt, "DDL não roda dentro de transação"));
     }
@@ -84,11 +94,17 @@ std::expected<void, nl::base::Erro> Executor::executarDdl(const Ddl& ddl)
 
 std::expected<void, nl::base::Erro> Executor::transacao(const std::function<std::expected<void, nl::base::Erro>(Executor&)>& corpo)
 {
-    return detalhe::executarTransacao(estado_->mysql, estado_->emTransacao, *this, corpo);
+    if (estado_->mysql == nullptr) {
+        return std::unexpected(detalhe::erroDeSessaoFechada());
+    }
+    return detalhe::executarTransacao(*this, corpo);
 }
 
 QByteArray Executor::cifraTlsDaSessao() const
 {
+    if (estado_->mysql == nullptr) {
+        return QByteArray();
+    }
     const char* cifra = mysql_get_ssl_cipher(estado_->mysql);
     return cifra != nullptr ? QByteArray(cifra) : QByteArray();
 }
