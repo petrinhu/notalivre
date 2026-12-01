@@ -177,6 +177,7 @@ A primeira `QCOMPARE` é o código; a segunda, a mensagem fixa, nas linhas de er
 ### 3.4 R6a2 e G6a2
 
 - **R6a2:** antes de escrever, o executor lista por `grep` os slots de hoje da prova cujas asserções leem o fim do diário, o tamanho dele, posições fixas (`diario.at(`) ou eventos com prefixo `temp` (que casaria com `temp2:ler`), e cola a lista no detalhe: a recolha do G6a2 põe `temp2:ler` no diário de toda restauração que escolhe o primeiro nome. Se algum desses slots for quebrar no G, pare e devolva ao CTO (G não muda teste). Depois: a falsa movida, com as três mudanças; os 2 slots de unidade e o de integração; o texto novo esperado no `tst_adaptadores_copia`; o valor `MigracaoEmCurso` no enum; o `switch` de T1 com os `case` de hoje iguais e o `case MigracaoEmCurso` devolvendo `migracao.nao_implementado`; `copia_seguranca.cpp`, `banco_temporario.cpp` e `mensagemDoGrupo` sem mudança; `slots: 76`. Esperado no CI: as 9 linhas novas da prova vermelhas pela primeira asserção (as de exceção terminam o slot com a exceção não pega ou com o diário errado: o executor escreve o slot para a exceção ser pega por `QVERIFY_THROWS_EXCEPTION` ou por `try` no teste, e a asserção do diário falhar); o slot do texto vermelho; o de integração vermelho nos 16 pares; **os 28 slots de hoje da prova verdes**; os portões de contagem vermelhos; `mutante_copia` em PARADA.
+- **Conferência dos esboços do R6a2:** no relatório do R6a2, o executor cita arquivo:linha de cada esboço (os dois `case MigracaoEmCurso`, em `travar` e em `destravar` de `ConexaoSqlDoApp`, que devolvem `migracao.nao_implementado`); antes do push do R6a2, o main confere esses corpos no blob commitado (spot-check da NF-09). Corpo de contrato no R6a2 volta ao executor antes do push.
 - **G6a2:** T1 a T6; tudo verde; as âncoras do `mutante_copia.sh` conferidas por script (cada `ANTIGOS[i]` exatamente 1 vez no arquivo do par); onde a linha de `descartarNosso` em `Restauracao::executar` mudar, os pares 9 e 17 ganham ANTIGO e NOVO novos, de uma linha cada, e o NOVO segue sendo "sem descarte na falha" (só a soltura da `nl_restauro`); os 19 pares mortos no run do G.
 
 ---
@@ -259,7 +260,8 @@ Regras de todos os caminhos: o temporário só é lido, nunca escrito, no 6a3; n
 
 ### 4.5 R6a3 e G6a3
 
-- **R6a3:** a API completa; `migrarBanco`, `marcaDaLinha`, `cifradaSaiDoAnterior`, `catalogoDeCopiaDaVersao`, `validarCatalogoDoProduto` e os dois métodos do adaptador como esboços que devolvem `migracao.nao_implementado` sem chamar frente; `cofresSemGancho` já completo (é contrato, não lógica); os testes; o bloco de CMake; `slots: 78`. Esperado: as 65 funções novas vermelhas pela primeira asserção (a de `um_lugar_ocupado_segue` é o prefixo do diário, que o esboço não produz, e não o código); os 2 slots de integração vermelhos nos 16 pares; portões de contagem vermelhos.
+- **R6a3:** a API completa; `migrarBanco`, `marcaDaLinha`, `instanteDaLinha`, `cifradaSaiDoAnterior`, `catalogoDeCopiaDaVersao`, `validarCatalogoDoProduto` e os dois métodos do adaptador como esboços que devolvem `migracao.nao_implementado` sem chamar frente; `cofresSemGancho` já completo (é contrato, não lógica); os testes; o bloco de CMake; `slots: 78`. Esperado: as 65 funções novas vermelhas pela primeira asserção (a de `um_lugar_ocupado_segue` é o prefixo do diário, que o esboço não produz, e não o código); os 2 slots de integração vermelhos nos 16 pares; portões de contagem vermelhos.
+- **Conferência dos esboços do R6a3:** no relatório do R6a3, o executor cita arquivo:linha de cada esboço (o corpo que devolve `migracao.nao_implementado`; em `cifradaSaiDoAnterior`, que devolve `bool`, o valor fixo que a seção 4.4 prevê); antes do push do R6a3, o main confere esses corpos no blob commitado (spot-check da NF-09). Corpo de contrato num esboço do R6a3 volta ao executor antes do push; `cofresSemGancho`, que esta ordem pede completo no R6a3, fica fora dessa volta.
 - **G6a3:** 4.2 e 4.3; tudo verde; os 19 pares da cópia mortos.
 
 ---
@@ -310,6 +312,7 @@ Regras de todos os caminhos: nenhum DDL no banco real (todo `ddl:` do diário é
 ### 5.4 R6a4 e G6a4
 
 - **R6a4:** os 5 slots novos e as 4 linhas novas; `conferirAoVivo` como esboço que devolve `migracao.nao_implementado` sem ler nada; `migracao_banco.cpp` sem os passos novos; o campo `anteriorConhecido` declarado. Esperado: as funções novas vermelhas pela primeira asserção (o diário); a linha `conferenciaAoVivoIgualSegueAoPasso9` vermelha pelo diário, não pelo código.
+- **Conferência do esboço do R6a4:** no relatório do R6a4, o executor cita arquivo:linha do esboço de `conferirAoVivo` (o corpo que devolve `migracao.nao_implementado` sem ler nada); antes do push do R6a4, o main confere esse corpo no blob commitado (spot-check da NF-09). Corpo de contrato no R6a4 volta ao executor antes do push.
 - **G6a4:** 5.2; tudo verde; os 19 pares da cópia mortos.
 
 ---
