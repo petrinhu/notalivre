@@ -4,7 +4,7 @@
 #ifndef NL_MID_PERSISTENCIA_ESCRITA_NO_BANCO_H
 #define NL_MID_PERSISTENCIA_ESCRITA_NO_BANCO_H
 
-// Porta de toda escrita do app no banco real (NL-3.1d, passo 5b, DA-3.1d.3). Esboço do R: nada aqui consulta o servidor.
+// Porta de toda escrita do app no banco real (NL-3.1d, passo 5b, DA-3.1d.3).
 
 #include <nl/base/erro.h>
 #include <nl/foundation/sql/copia_catalogo.h>

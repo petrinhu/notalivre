@@ -1,4 +1,5 @@
-504
+507
+# NL-3.1d, passo 5b (G, ESTIMADO; o próximo run mede): +3 entradas de CTest que rodam no Flatpak (as três de tst_escrita_no_banco, sem guarda NL_FLATPAK_BUILD): 504 -> 507.
 # NL-3.1d, passo 4b (G, ESTIMADO; o próximo run mede): +2 entradas de CTest que rodam no Flatpak (segundoNomeSoComOPrimeiroPreso e descarteSemPreparoConfereOsLiterais, sem guarda NL_FLATPAK_BUILD): 502 -> 504.
 # NL-3.1d, passo 4a (G, ESTIMADO; o próximo run mede): +4 entradas de CTest que rodam no Flatpak (as quatro novas de tst_prova_restauracao, sem guarda NL_FLATPAK_BUILD): 498 -> 502.
 # NL-3.1d, passo 3 (G, ESTIMADO; o próximo run mede): +12 entradas de CTest (8 de tst_retencao, 4 de tst_estado_migracao): 486 -> 498.
