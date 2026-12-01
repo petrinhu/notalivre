@@ -108,6 +108,9 @@ const sql::ColunaCatalogo kColunasComNome[] = {{"id", sql::TipoColunaCopia::Inte
                                                {"nome", sql::TipoColunaCopia::Texto}};
 const sql::ColunaCatalogo kColunasComCifrada[] = {{"id", sql::TipoColunaCopia::Inteiro},
                                                   {"segredo", sql::TipoColunaCopia::Bytes, true}};
+// Mesma coluna da cifrada, sem a marca: o caso em que a cifra sai com o cofre atrasado (DA-3.1d.10).
+const sql::ColunaCatalogo kColunasSegredoSemMarca[] = {{"id", sql::TipoColunaCopia::Inteiro},
+                                                       {"segredo", sql::TipoColunaCopia::Bytes}};
 const QByteArrayView kChaveTeste[] = {"id"};
 
 sql::EntradaCatalogo entradaDeTeste(QByteArrayView tabela, std::span<const sql::ColunaCatalogo> colunas, int inicio,
@@ -123,11 +126,163 @@ sql::EntradaCatalogo entradaDeTeste(QByteArrayView tabela, std::span<const sql::
                                 fim};
 }
 
-// tabela_a nasce na 1; tabela_b nasce na 2; tabela_c, com coluna cifrada, termina na 2.
+// tabela_a existe de 1 a 3; tabela_b, com coluna cifrada, nasce na 2; tabela_c, sem cifra, termina na 2.
+// Válido: o topo é 3, e a cifrada de tabela_b chega até ele (DA-3.1d.4 e .10). Cat(1) é a e c; cat(2), a, b e c; cat(3), a e b.
 std::vector<sql::EntradaCatalogo> catalogoDeTresVersoes()
 {
-    return {entradaDeTeste("tabela_a", kColunasSimples, 1, 3), entradaDeTeste("tabela_b", kColunasSimples, 2, 3),
-            entradaDeTeste("tabela_c", kColunasComCifrada, 1, 2)};
+    return {entradaDeTeste("tabela_a", kColunasSimples, 1, 3), entradaDeTeste("tabela_b", kColunasComCifrada, 2, 3),
+            entradaDeTeste("tabela_c", kColunasComNome, 1, 2)};
+}
+
+// Literais da troca do par (1, 3) do catálogo de teste (DA-3.1d.7 e .8). Os textos são literais de Ddl::de, conferidos na
+// compilação: quem os escreve é o catálogo, e a Foundation só os busca e confere. Cada função de defeito parte destes e
+// troca um pedaço, para que cada linha de teste recuse por uma regra só.
+struct LiteraisDeTeste {
+    std::vector<sql::LiteralDaTroca> trocas;   // ordem: primeiro/primeiro, primeiro/segundo, segundo/primeiro, segundo/segundo
+    std::vector<sql::Ddl> apagarPrimeiro;      // DROP do lugar primeiro, versão versaoDrops
+    std::vector<sql::Ddl> apagarSegundo;       // DROP do lugar segundo, versão versaoDrops
+    int versaoDrops = 1;
+    bool semLugarSegundo = false;
+
+    [[nodiscard]] std::vector<sql::LiteraisDoAnterior> drops() const
+    {
+        std::vector<sql::LiteraisDoAnterior> lista{
+            sql::LiteraisDoAnterior{versaoDrops, sql::LugarAnterior::Primeiro, apagarPrimeiro},
+            sql::LiteraisDoAnterior{versaoDrops, sql::LugarAnterior::Segundo, apagarSegundo}};
+        if (semLugarSegundo) {
+            lista.pop_back();
+        }
+        return lista;
+    }
+};
+
+LiteraisDeTeste literaisCorretos()
+{
+    LiteraisDeTeste l;
+    l.trocas = {
+        sql::LiteralDaTroca{sql::ParVersoes{1, 3}, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Primeiro,
+                            sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant_tabela_a, tabela_c TO nl_ant_tabela_c, "
+                                         "notalivre_restauro.tabela_a TO tabela_a, notalivre_restauro.tabela_b TO tabela_b, "
+                                         "notalivre_restauro.nl_restauro_marca TO nl_ant_marca")},
+        sql::LiteralDaTroca{sql::ParVersoes{1, 3}, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Segundo,
+                            sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant_tabela_a, tabela_c TO nl_ant_tabela_c, "
+                                         "notalivre_restauro2.tabela_a TO tabela_a, notalivre_restauro2.tabela_b TO tabela_b, "
+                                         "notalivre_restauro2.nl_restauro_marca TO nl_ant_marca")},
+        sql::LiteralDaTroca{sql::ParVersoes{1, 3}, sql::LugarAnterior::Segundo, sql::BancoDeTrabalho::Primeiro,
+                            sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant2_tabela_a, tabela_c TO nl_ant2_tabela_c, "
+                                         "notalivre_restauro.tabela_a TO tabela_a, notalivre_restauro.tabela_b TO tabela_b, "
+                                         "notalivre_restauro.nl_restauro_marca TO nl_ant2_marca")},
+        sql::LiteralDaTroca{sql::ParVersoes{1, 3}, sql::LugarAnterior::Segundo, sql::BancoDeTrabalho::Segundo,
+                            sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant2_tabela_a, tabela_c TO nl_ant2_tabela_c, "
+                                         "notalivre_restauro2.tabela_a TO tabela_a, notalivre_restauro2.tabela_b TO tabela_b, "
+                                         "notalivre_restauro2.nl_restauro_marca TO nl_ant2_marca")},
+    };
+    l.apagarPrimeiro = {sql::Ddl::de("DROP TABLE nl_ant_tabela_a"), sql::Ddl::de("DROP TABLE nl_ant_tabela_c"),
+                        sql::Ddl::de("DROP TABLE nl_ant_marca")};
+    l.apagarSegundo = {sql::Ddl::de("DROP TABLE nl_ant2_tabela_a"), sql::Ddl::de("DROP TABLE nl_ant2_tabela_c"),
+                       sql::Ddl::de("DROP TABLE nl_ant2_marca")};
+    return l;
+}
+
+// Defeitos da conferência, numerados como as linhas de literalDaTrocaDoParCobreAsDuasVersoes_data. 0 é o conjunto certo.
+LiteraisDeTeste literaisParaDefeito(int defeito)
+{
+    LiteraisDeTeste l = literaisCorretos();
+    switch (defeito) {
+    case 1:   // falta_tabela_de_k: sem "tabela_c TO nl_ant_tabela_c"
+        l.trocas[0].renomear = sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant_tabela_a, "
+                                            "notalivre_restauro.tabela_a TO tabela_a, notalivre_restauro.tabela_b TO tabela_b, "
+                                            "notalivre_restauro.nl_restauro_marca TO nl_ant_marca");
+        break;
+    case 2:   // falta_tabela_de_n: sem "notalivre_restauro.tabela_b TO tabela_b"
+        l.trocas[0].renomear = sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant_tabela_a, tabela_c TO nl_ant_tabela_c, "
+                                            "notalivre_restauro.tabela_a TO tabela_a, "
+                                            "notalivre_restauro.nl_restauro_marca TO nl_ant_marca");
+        break;
+    case 3:   // falta_marca: sem o último pedaço
+        l.trocas[0].renomear = sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant_tabela_a, tabela_c TO nl_ant_tabela_c, "
+                                            "notalivre_restauro.tabela_a TO tabela_a, notalivre_restauro.tabela_b TO tabela_b");
+        break;
+    case 4:   // tabela_a_mais: uma tabela_z entre os pedaços de k
+        l.trocas[0].renomear = sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant_tabela_a, tabela_c TO nl_ant_tabela_c, "
+                                            "tabela_z TO nl_ant_tabela_z, notalivre_restauro.tabela_a TO tabela_a, "
+                                            "notalivre_restauro.tabela_b TO tabela_b, "
+                                            "notalivre_restauro.nl_restauro_marca TO nl_ant_marca");
+        break;
+    case 5:   // prefixo_trocado: nl_ant2_ onde o registro de primeiro lugar pede nl_ant_
+        l.trocas[0].renomear = sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant2_tabela_a, tabela_c TO nl_ant2_tabela_c, "
+                                            "notalivre_restauro.tabela_a TO tabela_a, notalivre_restauro.tabela_b TO tabela_b, "
+                                            "notalivre_restauro.nl_restauro_marca TO nl_ant2_marca");
+        break;
+    case 6:   // banco_trocado: o banco segundo onde o registro de banco primeiro pede o primeiro
+        l.trocas[0].renomear = sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant_tabela_a, tabela_c TO nl_ant_tabela_c, "
+                                            "notalivre_restauro2.tabela_a TO tabela_a, notalivre_restauro2.tabela_b TO tabela_b, "
+                                            "notalivre_restauro2.nl_restauro_marca TO nl_ant_marca");
+        break;
+    case 7:   // n_antes_de_k: os pedaços de N antes dos de k
+        l.trocas[0].renomear = sql::Ddl::de("RENAME TABLE notalivre_restauro.tabela_a TO tabela_a, "
+                                            "notalivre_restauro.tabela_b TO tabela_b, tabela_a TO nl_ant_tabela_a, "
+                                            "tabela_c TO nl_ant_tabela_c, notalivre_restauro.nl_restauro_marca TO nl_ant_marca");
+        break;
+    case 8:   // falta_combinacao: o registro (segundo, segundo) some e o (segundo, primeiro) aparece duas vezes
+        l.trocas[3].banco = sql::BancoDeTrabalho::Primeiro;
+        l.trocas[3].renomear = l.trocas[2].renomear;
+        break;
+    case 9:   // par_sem_avanco: par (3, 1), com os drops de k igual a 3 certos para cat(3)
+        l.trocas = {
+            sql::LiteralDaTroca{sql::ParVersoes{3, 1}, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Primeiro,
+                                sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant_tabela_a, tabela_b TO nl_ant_tabela_b, "
+                                             "notalivre_restauro.tabela_a TO tabela_a, notalivre_restauro.tabela_c TO tabela_c, "
+                                             "notalivre_restauro.nl_restauro_marca TO nl_ant_marca")},
+            sql::LiteralDaTroca{sql::ParVersoes{3, 1}, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Segundo,
+                                sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant_tabela_a, tabela_b TO nl_ant_tabela_b, "
+                                             "notalivre_restauro2.tabela_a TO tabela_a, notalivre_restauro2.tabela_c TO tabela_c, "
+                                             "notalivre_restauro2.nl_restauro_marca TO nl_ant_marca")},
+            sql::LiteralDaTroca{sql::ParVersoes{3, 1}, sql::LugarAnterior::Segundo, sql::BancoDeTrabalho::Primeiro,
+                                sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant2_tabela_a, tabela_b TO nl_ant2_tabela_b, "
+                                             "notalivre_restauro.tabela_a TO tabela_a, notalivre_restauro.tabela_c TO tabela_c, "
+                                             "notalivre_restauro.nl_restauro_marca TO nl_ant2_marca")},
+            sql::LiteralDaTroca{sql::ParVersoes{3, 1}, sql::LugarAnterior::Segundo, sql::BancoDeTrabalho::Segundo,
+                                sql::Ddl::de("RENAME TABLE tabela_a TO nl_ant2_tabela_a, tabela_b TO nl_ant2_tabela_b, "
+                                             "notalivre_restauro2.tabela_a TO tabela_a, notalivre_restauro2.tabela_c TO tabela_c, "
+                                             "notalivre_restauro2.nl_restauro_marca TO nl_ant2_marca")},
+        };
+        l.versaoDrops = 3;
+        l.apagarPrimeiro = {sql::Ddl::de("DROP TABLE nl_ant_tabela_a"), sql::Ddl::de("DROP TABLE nl_ant_tabela_b"),
+                            sql::Ddl::de("DROP TABLE nl_ant_marca")};
+        l.apagarSegundo = {sql::Ddl::de("DROP TABLE nl_ant2_tabela_a"), sql::Ddl::de("DROP TABLE nl_ant2_tabela_b"),
+                           sql::Ddl::de("DROP TABLE nl_ant2_marca")};
+        break;
+    case 10:  // drop_marca_antes: a marca primeiro na lista do lugar primeiro
+        l.apagarPrimeiro = {sql::Ddl::de("DROP TABLE nl_ant_marca"), sql::Ddl::de("DROP TABLE nl_ant_tabela_a"),
+                            sql::Ddl::de("DROP TABLE nl_ant_tabela_c")};
+        break;
+    case 11:  // drop_falta_tabela: sem DROP TABLE nl_ant_tabela_c
+        l.apagarPrimeiro = {sql::Ddl::de("DROP TABLE nl_ant_tabela_a"), sql::Ddl::de("DROP TABLE nl_ant_marca")};
+        break;
+    case 12:  // drop_prefixo_trocado: nl_ant2_ no primeiro DROP do lugar primeiro
+        l.apagarPrimeiro = {sql::Ddl::de("DROP TABLE nl_ant2_tabela_a"), sql::Ddl::de("DROP TABLE nl_ant_tabela_c"),
+                            sql::Ddl::de("DROP TABLE nl_ant_marca")};
+        break;
+    case 13:  // drop_falta_lugar: sem o registro de drops do lugar segundo
+        l.semLugarSegundo = true;
+        break;
+    default:
+        break;
+    }
+    return l;
+}
+
+sql::NomesDoTrabalho nomesDeTeste()
+{
+    return sql::NomesDoTrabalho{QByteArrayView("notalivre_restauro"), QByteArrayView("notalivre_restauro2"),
+                                QByteArrayView("nl_restauro_marca")};
+}
+
+QString textoDe(const sql::Ddl& ddl)
+{
+    const QByteArrayView texto = ddl.texto();
+    return QString::fromLatin1(texto.data(), static_cast<qsizetype>(texto.size()));
 }
 
 QString codigoDe(const std::expected<void, nl::base::Erro>& resultado)
@@ -269,49 +424,87 @@ void TstCopiaCatalogo::faixasSobrepostasDaMesmaTabelaRecusadas()
 
 void TstCopiaCatalogo::literalDaTrocaDoParCobreAsDuasVersoes_data()
 {
-    QTest::addColumn<int>("lugar");
-    QTest::addColumn<int>("banco");
-    QTest::addColumn<QString>("prefixo");
-    QTest::addColumn<QString>("bancoDeTrabalho");
-    QTest::newRow("primeiroComRestauro") << 0 << 0 << QStringLiteral("nl_ant_") << QStringLiteral("notalivre_restauro");
-    QTest::newRow("primeiroComRestauro2") << 0 << 1 << QStringLiteral("nl_ant_") << QStringLiteral("notalivre_restauro2");
-    QTest::newRow("segundoComRestauro") << 1 << 0 << QStringLiteral("nl_ant2_") << QStringLiteral("notalivre_restauro");
-    QTest::newRow("segundoComRestauro2") << 1 << 1 << QStringLiteral("nl_ant2_") << QStringLiteral("notalivre_restauro2");
+    // tipo: 0 busca do RENAME da troca, 1 busca dos DROP do anterior, 2 conferência dos literais (defeito, ver literaisParaDefeito).
+    QTest::addColumn<int>("tipo");
+    QTest::addColumn<int>("k");
+    QTest::addColumn<int>("n");
+    QTest::addColumn<int>("lugar");     // 0 primeiro, 1 segundo
+    QTest::addColumn<int>("banco");     // 0 primeiro, 1 segundo
+    QTest::addColumn<int>("defeito");   // só tipo 2; 0 é o conjunto certo
+    QTest::addColumn<QString>("esperado");
+    const QString recusaPar = QStringLiteral("copia.par_fora_do_catalogo");
+    const QString recusaVersao = QStringLiteral("copia.versao_fora_do_catalogo");
+    const QString recusaCatalogo = QStringLiteral("copia.catalogo_invalido");
+    const QString ok = QStringLiteral("<ok>");
+
+    QTest::newRow("busca_primeiro_restauro") << 0 << 1 << 3 << 0 << 0 << 0
+        << QStringLiteral("RENAME TABLE tabela_a TO nl_ant_tabela_a, tabela_c TO nl_ant_tabela_c, notalivre_restauro.tabela_a TO tabela_a, notalivre_restauro.tabela_b TO tabela_b, notalivre_restauro.nl_restauro_marca TO nl_ant_marca");
+    QTest::newRow("busca_primeiro_restauro2") << 0 << 1 << 3 << 0 << 1 << 0
+        << QStringLiteral("RENAME TABLE tabela_a TO nl_ant_tabela_a, tabela_c TO nl_ant_tabela_c, notalivre_restauro2.tabela_a TO tabela_a, notalivre_restauro2.tabela_b TO tabela_b, notalivre_restauro2.nl_restauro_marca TO nl_ant_marca");
+    QTest::newRow("busca_segundo_restauro") << 0 << 1 << 3 << 1 << 0 << 0
+        << QStringLiteral("RENAME TABLE tabela_a TO nl_ant2_tabela_a, tabela_c TO nl_ant2_tabela_c, notalivre_restauro.tabela_a TO tabela_a, notalivre_restauro.tabela_b TO tabela_b, notalivre_restauro.nl_restauro_marca TO nl_ant2_marca");
+    QTest::newRow("busca_segundo_restauro2") << 0 << 1 << 3 << 1 << 1 << 0
+        << QStringLiteral("RENAME TABLE tabela_a TO nl_ant2_tabela_a, tabela_c TO nl_ant2_tabela_c, notalivre_restauro2.tabela_a TO tabela_a, notalivre_restauro2.tabela_b TO tabela_b, notalivre_restauro2.nl_restauro_marca TO nl_ant2_marca");
+    QTest::newRow("busca_par_nao_declarado") << 0 << 2 << 3 << 0 << 0 << 0 << recusaPar;
+    QTest::newRow("drop_primeiro") << 1 << 1 << 0 << 0 << 0 << 0
+        << QStringLiteral("DROP TABLE nl_ant_tabela_a\nDROP TABLE nl_ant_tabela_c\nDROP TABLE nl_ant_marca");
+    QTest::newRow("drop_segundo") << 1 << 1 << 0 << 1 << 0 << 0
+        << QStringLiteral("DROP TABLE nl_ant2_tabela_a\nDROP TABLE nl_ant2_tabela_c\nDROP TABLE nl_ant2_marca");
+    QTest::newRow("drop_versao_nao_declarada") << 1 << 2 << 0 << 0 << 0 << 0 << recusaVersao;
+
+    QTest::newRow("conferencia_completa") << 2 << 0 << 0 << 0 << 0 << 0 << ok;
+    QTest::newRow("falta_tabela_de_k") << 2 << 0 << 0 << 0 << 0 << 1 << recusaCatalogo;
+    QTest::newRow("falta_tabela_de_n") << 2 << 0 << 0 << 0 << 0 << 2 << recusaCatalogo;
+    QTest::newRow("falta_marca") << 2 << 0 << 0 << 0 << 0 << 3 << recusaCatalogo;
+    QTest::newRow("tabela_a_mais") << 2 << 0 << 0 << 0 << 0 << 4 << recusaCatalogo;
+    QTest::newRow("prefixo_trocado") << 2 << 0 << 0 << 0 << 0 << 5 << recusaCatalogo;
+    QTest::newRow("banco_trocado") << 2 << 0 << 0 << 0 << 0 << 6 << recusaCatalogo;
+    QTest::newRow("n_antes_de_k") << 2 << 0 << 0 << 0 << 0 << 7 << recusaCatalogo;
+    QTest::newRow("falta_combinacao") << 2 << 0 << 0 << 0 << 0 << 8 << recusaCatalogo;
+    QTest::newRow("par_sem_avanco") << 2 << 0 << 0 << 0 << 0 << 9 << recusaCatalogo;
+    QTest::newRow("drop_marca_antes") << 2 << 0 << 0 << 0 << 0 << 10 << recusaCatalogo;
+    QTest::newRow("drop_falta_tabela") << 2 << 0 << 0 << 0 << 0 << 11 << recusaCatalogo;
+    QTest::newRow("drop_prefixo_trocado") << 2 << 0 << 0 << 0 << 0 << 12 << recusaCatalogo;
+    QTest::newRow("drop_falta_lugar") << 2 << 0 << 0 << 0 << 0 << 13 << recusaCatalogo;
 }
 
 void TstCopiaCatalogo::literalDaTrocaDoParCobreAsDuasVersoes()
 {
+    QFETCH(int, tipo);
+    QFETCH(int, k);
+    QFETCH(int, n);
     QFETCH(int, lugar);
     QFETCH(int, banco);
-    QFETCH(QString, prefixo);
-    QFETCH(QString, bancoDeTrabalho);
+    QFETCH(int, defeito);
+    QFETCH(QString, esperado);
     const auto lugarDeTeste = lugar == 0 ? sql::LugarAnterior::Primeiro : sql::LugarAnterior::Segundo;
     const auto bancoDeTeste = banco == 0 ? sql::BancoDeTrabalho::Primeiro : sql::BancoDeTrabalho::Segundo;
-    const std::vector<sql::ParVersoes> declarados{sql::ParVersoes{1, 2}};
+    QString obtido;
 
-    // Par declarado: a tabela da versão k com o prefixo do lugar, a da versão N do banco de trabalho certo e a marca.
-    const auto literal = sql::literalDaTroca(declarados, sql::ParVersoes{1, 2}, lugarDeTeste, bancoDeTeste);
-    QVERIFY(literal.has_value());
-    const auto texto = literal->texto();
-    const QString sqlTexto = QString::fromLatin1(texto.data(), static_cast<qsizetype>(texto.size()));
-    QVERIFY(sqlTexto.contains(prefixo + QStringLiteral("tabela_a")));
-    QVERIFY(sqlTexto.contains(bancoDeTrabalho + QStringLiteral(".tabela_b")));
-    QVERIFY(sqlTexto.contains(prefixo + QStringLiteral("marca")));
-
-    // Par não declarado: recusa, sem literal.
-    const auto naoDeclarado = sql::literalDaTroca(declarados, sql::ParVersoes{5, 6}, lugarDeTeste, bancoDeTeste);
-    QCOMPARE(codigoDeValor(naoDeclarado), QStringLiteral("copia.par_fora_do_catalogo"));
-
-    // DROP TABLE do anterior: as tabelas primeiro e a marca por último.
-    const auto drops = sql::literaisDoDropDoAnterior(catalogoDeTresVersoes(), 1, lugarDeTeste);
-    QVERIFY(drops.has_value());
-    QVERIFY(drops->size() >= 2);
-    const auto marca = drops->back().texto();
-    QVERIFY(QString::fromLatin1(marca.data(), static_cast<qsizetype>(marca.size())).contains(QStringLiteral("marca")));
-    for (std::size_t i = 0; i + 1 < drops->size(); ++i) {
-        const auto t = (*drops)[i].texto();
-        QVERIFY(!QString::fromLatin1(t.data(), static_cast<qsizetype>(t.size())).contains(QStringLiteral("marca")));
+    if (tipo == 0) {
+        const LiteraisDeTeste literais = literaisCorretos();
+        const auto literal = sql::literalDaTroca(literais.trocas, sql::ParVersoes{k, n}, lugarDeTeste, bancoDeTeste);
+        obtido = literal.has_value() ? textoDe(*literal) : QString::fromStdString(literal.error().codigo());
+    } else if (tipo == 1) {
+        const LiteraisDeTeste literais = literaisCorretos();
+        const auto drops = literais.drops();
+        const auto apagar = sql::literaisDoDropDoAnterior(drops, k, lugarDeTeste);
+        if (apagar.has_value()) {
+            QStringList linhas;
+            for (const sql::Ddl& ddl : *apagar) {
+                linhas << textoDe(ddl);
+            }
+            obtido = linhas.join(QStringLiteral("\n"));
+        } else {
+            obtido = QString::fromStdString(apagar.error().codigo());
+        }
+    } else {
+        const LiteraisDeTeste literais = literaisParaDefeito(defeito);
+        const auto drops = literais.drops();
+        const std::vector<sql::EntradaCatalogo> catalogo = catalogoDeTresVersoes();
+        obtido = codigoDe(sql::conferirLiteraisDaTroca(catalogo, literais.trocas, drops, nomesDeTeste()));
     }
+    QCOMPARE(obtido, esperado);
 }
 
 void TstCopiaCatalogo::colunaCifradaNaoSaiComCofreAtrasado_data()
@@ -320,27 +513,45 @@ void TstCopiaCatalogo::colunaCifradaNaoSaiComCofreAtrasado_data()
     QTest::addColumn<QString>("esperado");
     QTest::newRow("cifradaRemovida") << 0 << QStringLiteral("copia.coluna_cifrada_removida");
     QTest::newRow("tabelaCifradaTermina") << 1 << QStringLiteral("copia.coluna_cifrada_removida");
-    QTest::newRow("naoCifradaRemovida") << 2 << QStringLiteral("<ok>");
-    QTest::newRow("cifradaFica") << 3 << QStringLiteral("<ok>");
+    QTest::newRow("cifradaPerdeAMarca") << 2 << QStringLiteral("copia.coluna_cifrada_removida");
+    QTest::newRow("naoCifradaRemovida") << 3 << QStringLiteral("<ok>");
+    QTest::newRow("cifradaFica") << 4 << QStringLiteral("<ok>");
+    QTest::newRow("cifradaAteOTopo") << 5 << QStringLiteral("<ok>");
+    QTest::newRow("catalogoBaseValido") << 6 << QStringLiteral("<ok>");
 }
 
 void TstCopiaCatalogo::colunaCifradaNaoSaiComCofreAtrasado()
 {
     QFETCH(int, caso);
     QFETCH(QString, esperado);
+    // A tabela_ancora, só com id e de 1 a 3, fixa o topo do catálogo em 3 (DA-3.1d.10).
+    const sql::EntradaCatalogo ancora = entradaDeTeste("tabela_ancora", kColunasSimples, 1, 3);
     std::vector<sql::EntradaCatalogo> catalogo;
     switch (caso) {
-    case 0:
-        catalogo = {entradaDeTeste("tabela_x", kColunasComCifrada, 1, 1), entradaDeTeste("tabela_x", kColunasSimples, 2, 2)};
+    case 0:   // cifradaRemovida: x com coluna cifrada de 1 a 1, e sem ela de 2 a 3
+        catalogo = {entradaDeTeste("tabela_x", kColunasComCifrada, 1, 1),
+                    entradaDeTeste("tabela_x", kColunasSimples, 2, 3), ancora};
         break;
-    case 1:
-        catalogo = {entradaDeTeste("tabela_y", kColunasComCifrada, 1, 2)};
+    case 1:   // tabelaCifradaTermina: y com coluna cifrada de 1 a 2, e a tabela termina
+        catalogo = {entradaDeTeste("tabela_y", kColunasComCifrada, 1, 2), ancora};
         break;
-    case 2:
-        catalogo = {entradaDeTeste("tabela_w", kColunasComNome, 1, 1), entradaDeTeste("tabela_w", kColunasSimples, 2, 2)};
+    case 2:   // cifradaPerdeAMarca: u com a coluna cifrada de 1 a 1, e a mesma coluna sem a marca de 2 a 3
+        catalogo = {entradaDeTeste("tabela_u", kColunasComCifrada, 1, 1),
+                    entradaDeTeste("tabela_u", kColunasSegredoSemMarca, 2, 3), ancora};
         break;
-    default:
-        catalogo = {entradaDeTeste("tabela_v", kColunasComCifrada, 1, 1), entradaDeTeste("tabela_v", kColunasComCifrada, 2, 2)};
+    case 3:   // naoCifradaRemovida: w com coluna comum de 1 a 1, e sem ela de 2 a 3
+        catalogo = {entradaDeTeste("tabela_w", kColunasComNome, 1, 1),
+                    entradaDeTeste("tabela_w", kColunasSimples, 2, 3), ancora};
+        break;
+    case 4:   // cifradaFica: v com a coluna cifrada de 1 a 1 e de 2 a 3
+        catalogo = {entradaDeTeste("tabela_v", kColunasComCifrada, 1, 1),
+                    entradaDeTeste("tabela_v", kColunasComCifrada, 2, 3), ancora};
+        break;
+    case 5:   // cifradaAteOTopo: y com a coluna cifrada de 1 a 3, até o topo
+        catalogo = {entradaDeTeste("tabela_y", kColunasComCifrada, 1, 3), ancora};
+        break;
+    default:  // catalogoBaseValido: o catálogo de três versões usado pelos outros slots
+        catalogo = catalogoDeTresVersoes();
         break;
     }
     QCOMPARE(codigoDe(sql::validarCatalogo(catalogo)), esperado);
@@ -348,49 +559,97 @@ void TstCopiaCatalogo::colunaCifradaNaoSaiComCofreAtrasado()
 
 void TstCopiaCatalogo::anteriorConhecidoForaDaCompletude_data()
 {
-    QTest::addColumn<QStringList>("tabelas");
+    QTest::addColumn<QStringList>("tabelas");       // tabelas do banco real, como o information_schema as lista
     QTest::addColumn<QString>("dona");
-    QTest::addColumn<bool>("semConjunto");
-    QTest::addColumn<QString>("esperado");
-    QTest::newRow("conhecido") << QStringList{"tabela_a", "nl_ant_tabela_a", "nl_ant_marca"} << QStringLiteral("notalivre")
-                               << false << QStringLiteral("<ok>");
-    QTest::newRow("outraDona") << QStringList{"tabela_a", "nl_ant_tabela_a", "nl_ant_marca"} << QStringLiteral("outro")
-                               << false << QStringLiteral("copia.estrutura_divergente");
-    QTest::newRow("tabelaAMais") << QStringList{"tabela_a", "nl_ant_tabela_a", "nl_ant_extra", "nl_ant_marca"}
-                                 << QStringLiteral("notalivre") << false << QStringLiteral("copia.estrutura_divergente");
-    QTest::newRow("tabelaAMenos") << QStringList{"tabela_a", "nl_ant_marca"} << QStringLiteral("notalivre") << false
-                                  << QStringLiteral("copia.estrutura_divergente");
-    QTest::newRow("semConjunto") << QStringList{"tabela_a", "nl_ant_x"} << QString() << true
-                                 << QStringLiteral("copia.tabela_fora_do_catalogo");
+    QTest::addColumn<int>("lugar");                 // 0 primeiro, 1 segundo
+    QTest::addColumn<int>("versao");
+    QTest::addColumn<int>("modo");                  // 0 pela função, 1 conjunto vazio, 2 conjunto dado direto
+    QTest::addColumn<QStringList>("conjuntoDireto");
+    QTest::addColumn<QString>("esperadoConjunto");  // só modo 0
+    QTest::addColumn<QString>("esperadoCompletude");
+    QTest::addColumn<QString>("esperadoComparacao");
+    const QString ok = QStringLiteral("<ok>");
+    const QString divergente = QStringLiteral("copia.estrutura_divergente");
+    const QString foraDoCatalogo = QStringLiteral("copia.tabela_fora_do_catalogo");
+    const QString dona = QStringLiteral("notalivre");
+    const QStringList conhecido{"tabela_a", "tabela_b", "nl_ant_tabela_a", "nl_ant_tabela_c", "nl_ant_marca"};
+
+    QTest::newRow("conhecido") << conhecido << dona << 0 << 1 << 0 << QStringList() << ok << ok << ok;
+    QTest::newRow("conhecido_segundo_lugar")
+        << QStringList{"tabela_a", "tabela_b", "nl_ant2_tabela_a", "nl_ant2_tabela_c", "nl_ant2_marca"} << dona << 1 << 1 << 0
+        << QStringList() << ok << ok << ok;
+    QTest::newRow("outra_dona") << conhecido << QStringLiteral("outro") << 0 << 1 << 0 << QStringList() << divergente
+                                << QString() << QString();
+    QTest::newRow("tabela_a_mais")
+        << QStringList{"tabela_a", "tabela_b", "nl_ant_tabela_a", "nl_ant_tabela_c", "nl_ant_extra", "nl_ant_marca"} << dona
+        << 0 << 1 << 0 << QStringList() << divergente << QString() << QString();
+    QTest::newRow("tabela_a_menos")
+        << QStringList{"tabela_a", "tabela_b", "nl_ant_tabela_a", "nl_ant_marca"} << dona << 0 << 1 << 0 << QStringList()
+        << divergente << QString() << QString();
+    QTest::newRow("sem_marca")
+        << QStringList{"tabela_a", "tabela_b", "nl_ant_tabela_a", "nl_ant_tabela_c"} << dona << 0 << 1 << 0 << QStringList()
+        << divergente << QString() << QString();
+    QTest::newRow("versao_fora_do_catalogo") << conhecido << dona << 0 << 4 << 0 << QStringList() << divergente << QString()
+                                             << QString();
+    QTest::newRow("sem_conjunto") << QStringList{"tabela_a", "tabela_b", "nl_ant_x"} << dona << 0 << 1 << 1 << QStringList()
+                                  << QString() << foraDoCatalogo << divergente;
+    QTest::newRow("fora_do_conjunto")
+        << QStringList{"tabela_a", "tabela_b", "nl_ant_tabela_a", "nl_ant_tabela_c", "nl_ant_marca", "nl_ant_x"} << dona << 0
+        << 1 << 2 << QStringList{"nl_ant_tabela_a", "nl_ant_tabela_c", "nl_ant_marca"} << QString() << foraDoCatalogo
+        << divergente;
 }
 
 void TstCopiaCatalogo::anteriorConhecidoForaDaCompletude()
 {
     QFETCH(QStringList, tabelas);
     QFETCH(QString, dona);
-    QFETCH(bool, semConjunto);
-    QFETCH(QString, esperado);
+    QFETCH(int, lugar);
+    QFETCH(int, versao);
+    QFETCH(int, modo);
+    QFETCH(QStringList, conjuntoDireto);
+    QFETCH(QString, esperadoConjunto);
+    QFETCH(QString, esperadoCompletude);
+    QFETCH(QString, esperadoComparacao);
+    const auto lugarDeTeste = lugar == 0 ? sql::LugarAnterior::Primeiro : sql::LugarAnterior::Segundo;
+    const std::vector<sql::EntradaCatalogo> catalogoDoTeste = catalogoDeTresVersoes();
+
     std::vector<QByteArray> nomes;
     for (const auto& nome : tabelas) {
         nomes.push_back(nome.toUtf8());
     }
     std::vector<QByteArray> conjunto;
-    if (!semConjunto) {
-        const auto conhecido = sql::conjuntoDoAnteriorConhecido(dona.toUtf8(), "notalivre", 1,
-                                                                sql::LugarAnterior::Primeiro, nomes, catalogoDeTresVersoes());
+    if (modo == 0) {
+        const auto conhecido = sql::conjuntoDoAnteriorConhecido(dona.toUtf8(), "notalivre", versao, lugarDeTeste, nomes,
+                                                                catalogoDoTeste);
         if (!conhecido.has_value()) {
-            QCOMPARE(codigoDeValor(conhecido), esperado);
+            QCOMPARE(QString::fromStdString(conhecido.error().codigo()), esperadoConjunto);
             return;
         }
+        QCOMPARE(QStringLiteral("<ok>"), esperadoConjunto);
         conjunto = *conhecido;
+    } else if (modo == 2) {
+        for (const auto& nome : conjuntoDireto) {
+            conjunto.push_back(nome.toUtf8());
+        }
     }
+
+    // Completude sobre o catálogo da versão 3, escrito aqui; o conjunto do anterior sai dela (DA-3.1d.16).
     std::vector<sql::TabelaBanco> tabelasDoBanco;
     for (const auto& nome : nomes) {
         tabelasDoBanco.push_back(tabelaBanco(nome.constData(), {colunaBanco("id", "int(11)")}));
     }
-    const std::vector<sql::EntradaCatalogo> catalogo{entradaDeTeste("tabela_a", kColunasSimples, 1, 3)};
-    const auto completude = sql::conferirCompletude(catalogo, bancoCom(tabelasDoBanco), conjunto);
-    QCOMPARE(codigoDeValor(completude), esperado);
+    const std::vector<sql::EntradaCatalogo> catalogoV3{entradaDeTeste("tabela_a", kColunasSimples, 3, 3),
+                                                       entradaDeTeste("tabela_b", kColunasSimples, 3, 3)};
+    const auto completude = sql::conferirCompletude(catalogoV3, bancoCom(tabelasDoBanco), conjunto);
+    QCOMPARE(codigoDeValor(completude), esperadoCompletude);
+
+    // Comparação: o temporário tem as tabelas da versão 3 e a marca; o conjunto sai do lado real.
+    const std::vector<sql::TabelaBanco> temporario{
+        tabelaBanco("tabela_a", {colunaBanco("id", "int(11)")}),
+        tabelaBanco("tabela_b", {colunaBanco("id", "int(11)")}),
+        tabelaBanco("nl_restauro_marca", {colunaBanco("id", "int(11)")})};
+    const auto comparado = sql::compararEstrutura(tabelasDoBanco, temporario, QByteArray("nl_restauro_marca"), conjunto);
+    QCOMPARE(codigoDe(comparado), esperadoComparacao);
 }
 
 void TstCopiaCatalogo::chaveEstrangeiraRecusadaNaMigracao_data()

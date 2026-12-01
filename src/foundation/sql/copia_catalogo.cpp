@@ -202,22 +202,34 @@ std::expected<void, Erro> validarCatalogo(std::span<const EntradaCatalogo> catal
     return std::unexpected(naoImplementado());
 }
 
-std::expected<Consulta, Erro> literalDaTroca(std::span<const ParVersoes> paresDeclarados, ParVersoes par,
-                                             LugarAnterior lugar, BancoDeTrabalho banco)
+std::expected<Ddl, Erro> literalDaTroca(std::span<const LiteralDaTroca> literais, ParVersoes par, LugarAnterior lugar,
+                                        BancoDeTrabalho banco)
 {
-    static_cast<void>(paresDeclarados);
+    static_cast<void>(literais);
     static_cast<void>(par);
     static_cast<void>(lugar);
     static_cast<void>(banco);
     return std::unexpected(naoImplementado());
 }
 
-std::expected<std::vector<Consulta>, Erro> literaisDoDropDoAnterior(std::span<const EntradaCatalogo> catalogo,
-                                                                    int versao, LugarAnterior lugar)
+std::expected<std::span<const Ddl>, Erro> literaisDoDropDoAnterior(std::span<const LiteraisDoAnterior> literais,
+                                                                   int versao, LugarAnterior lugar)
 {
-    static_cast<void>(catalogo);
+    static_cast<void>(literais);
     static_cast<void>(versao);
     static_cast<void>(lugar);
+    return std::unexpected(naoImplementado());
+}
+
+std::expected<void, Erro> conferirLiteraisDaTroca(std::span<const EntradaCatalogo> catalogo,
+                                                  std::span<const LiteralDaTroca> trocas,
+                                                  std::span<const LiteraisDoAnterior> drops,
+                                                  const NomesDoTrabalho& nomes)
+{
+    static_cast<void>(catalogo);
+    static_cast<void>(trocas);
+    static_cast<void>(drops);
+    static_cast<void>(nomes);
     return std::unexpected(naoImplementado());
 }
 

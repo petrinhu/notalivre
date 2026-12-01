@@ -67,16 +67,59 @@ struct ParVersoes {
 /// com a tabela terminando em k (DA-3.1d.10). Erros: "copia.catalogo_invalido", "copia.coluna_cifrada_removida".
 [[nodiscard]] std::expected<void, nl::base::Erro> validarCatalogo(std::span<const EntradaCatalogo> catalogo);
 
-/// Literal do RENAME TABLE do par declarado (DA-3.1d.7): um por lugar do anterior e banco de trabalho. Os nomes vêm de
-/// macros juntadas na compilação; nenhum SQL é montado em execução. Erros: "copia.par_fora_do_catalogo".
-[[nodiscard]] std::expected<Consulta, nl::base::Erro> literalDaTroca(std::span<const ParVersoes> paresDeclarados,
-                                                                     ParVersoes par, LugarAnterior lugar,
-                                                                     BancoDeTrabalho banco);
+/// Prefixos do anterior no banco real (DA-3.1d.7): nl_ant_ no primeiro lugar e nl_ant2_ no segundo (P1). A marca do lugar
+/// é o prefixo mais "marca". O catálogo do produto junta os literais com estes prefixos; a Foundation não monta SQL com eles.
+#define NL_PREFIXO_DO_ANTERIOR "nl_ant_"
+#define NL_PREFIXO_DO_ANTERIOR2 "nl_ant2_"
 
-/// DROP TABLE literais do anterior da versão k: as tabelas do catálogo primeiro e a marca por último (DA-3.1d.8 e .9).
-/// Erros: "copia.versao_fora_do_catalogo".
-[[nodiscard]] std::expected<std::vector<Consulta>, nl::base::Erro> literaisDoDropDoAnterior(
-    std::span<const EntradaCatalogo> catalogo, int versao, LugarAnterior lugar);
+/// Nomes do banco de trabalho e da tabela-marca dele (DA-3.1d.7 e P6). Moram no Mid (banco_temporario.h); a Foundation não
+/// inclui o Mid (NF-02), então quem chama os passa.
+struct NomesDoTrabalho {
+    QByteArrayView primeiro;   // nome do banco de trabalho no primeiro par de bancos
+    QByteArrayView segundo;    // nome do banco de trabalho no segundo par de bancos
+    QByteArrayView marca;      // nome da tabela-marca dentro do banco de trabalho
+};
+
+/// Um RENAME TABLE literal do par declarado, por lugar do anterior e banco de trabalho (DA-3.1d.7). O catálogo do produto o
+/// escreve, e a Foundation só o busca e o confere (conferirLiteraisDaTroca). Os quatro registros de um par são o que a troca
+/// precisa para as duas combinações de lugar e de banco.
+struct LiteralDaTroca {
+    ParVersoes par;
+    LugarAnterior lugar;
+    BancoDeTrabalho banco;
+    Ddl renomear;
+};
+
+/// DROP TABLE literais do anterior da versão k num lugar: as tabelas do catálogo primeiro e a marca por último (DA-3.1d.8 e
+/// .9). Há um registro por par declarado e por lugar.
+struct LiteraisDoAnterior {
+    int versao = 0;
+    LugarAnterior lugar = LugarAnterior::Primeiro;
+    std::span<const Ddl> apagar;
+};
+
+/// Literal do RENAME TABLE do par, no lugar e no banco pedidos. Nenhum SQL é montado em execução: o registro já tem o texto.
+/// Erros: "copia.par_fora_do_catalogo" (sem registro para essa combinação).
+[[nodiscard]] std::expected<Ddl, nl::base::Erro> literalDaTroca(std::span<const LiteralDaTroca> literais, ParVersoes par,
+                                                                LugarAnterior lugar, BancoDeTrabalho banco);
+
+/// DROP TABLE literais do anterior da versão k no lugar pedido, na ordem do registro (tabelas primeiro, marca por último).
+/// Erros: "copia.versao_fora_do_catalogo" (sem registro para essa versão e lugar).
+[[nodiscard]] std::expected<std::span<const Ddl>, nl::base::Erro> literaisDoDropDoAnterior(
+    std::span<const LiteraisDoAnterior> literais, int versao, LugarAnterior lugar);
+
+/// Prova de cobertura dos literais da troca (DA-3.1d.7 e .8), pura e sem SQL montado. Para cada par declarado (k, N) das
+/// trocas, com P o prefixo do lugar, B o nome do banco de trabalho do registro, M o nome da tabela-marca e cat(v) o catálogo
+/// da versão v: (1) k maior ou igual a 1, k menor que N, e cat(k) e cat(N) sem erro; (2) exatamente quatro registros por par,
+/// um por lugar e banco; (3) o renomear começa por "RENAME TABLE " e tem os pedaços "origem TO destino" nesta ordem: cada
+/// tabela t de cat(k) como "t TO Pt"; cada u de cat(N) como "B.u TO u"; por último "B.M TO Pmarca"; (4) para cada lugar,
+/// exatamente um registro de drops com versão k, cujo apagar é "DROP TABLE Pt" de cada t de cat(k) e por último
+/// "DROP TABLE Pmarca"; drops de versão que não é k de nenhum par declarado recusam; (5) a comparação é exata, por pedaço.
+/// Erros: "copia.catalogo_invalido" (qualquer regra acima).
+[[nodiscard]] std::expected<void, nl::base::Erro> conferirLiteraisDaTroca(std::span<const EntradaCatalogo> catalogo,
+                                                                          std::span<const LiteralDaTroca> trocas,
+                                                                          std::span<const LiteraisDoAnterior> drops,
+                                                                          const NomesDoTrabalho& nomes);
 
 /// Conjunto explícito do anterior conhecido (DA-3.1d.16): as tabelas do catálogo da versão k com o prefixo do lugar,
 /// mais a marca. Só vale se a dona da marca for o banco da conexão e se as tabelas do banco forem exatamente esse
