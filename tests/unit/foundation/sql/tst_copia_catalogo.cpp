@@ -370,7 +370,6 @@ void TstCopiaCatalogo::tabelaForaDoCatalogoRecusada()
     // o mutante que pula a conferência morre pelo caminho desenhado, não pela ausência de tabela_a.
     const auto indices = sql::conferirCompletude(
         catalogo, bancoCom({tabelaABanco(), tabelaBanco("tabela_z", {colunaBanco("id", "int(11)")})}));
-    QVERIFY(!indices.has_value());
     QCOMPARE(codigoDeValor(indices), QStringLiteral("copia.tabela_fora_do_catalogo"));
 }
 
@@ -420,6 +419,10 @@ void TstCopiaCatalogo::faixasSobrepostasDaMesmaTabelaRecusadas()
     const std::vector<sql::EntradaCatalogo> contiguas{entradaDeTeste("tabela_a", kColunasSimples, 1, 1),
                                                       entradaDeTeste("tabela_a", kColunasSimples, 2, 3)};
     QCOMPARE(codigoDe(sql::validarCatalogo(contiguas)), QStringLiteral("<ok>"));
+
+    // Faixa invertida (início depois do fim) é recusa própria, antes da sobreposição (G3, item d).
+    const std::vector<sql::EntradaCatalogo> invertida{entradaDeTeste("tabela_a", kColunasSimples, 3, 1)};
+    QCOMPARE(codigoDe(sql::validarCatalogo(invertida)), QStringLiteral("copia.catalogo_invalido"));
 }
 
 void TstCopiaCatalogo::literalDaTrocaDoParCobreAsDuasVersoes_data()
