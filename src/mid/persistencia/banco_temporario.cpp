@@ -81,7 +81,7 @@ DecisaoDoResto decidirResto(const std::optional<TemporarioLido>& lido, const std
     if (lido->tabelas.empty()) {
         return opcoesDaCriacao ? DecisaoDoResto::ReaproveitarVazio : DecisaoDoResto::Recusar;
     }
-    if (!opcoesDaCriacao) {
+    if (QByteArrayView(lido->charset) != kCharsetDoTemporario) {
         return DecisaoDoResto::Recusar;
     }
     if (!temTabelaDaMarca(*lido) || !soTabelasDaCopiaMaisAMarca(*lido, tabelasDaCopia)) {
