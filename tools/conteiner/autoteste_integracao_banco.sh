@@ -5,8 +5,9 @@
 # (ou da linha de resultado) que o harness precisa dar, e o rc. Um caso só passa com a saída e o rc que o harness deve dar.
 # Não sobe contêiner: o docker é um de mentira no PATH. O de mentira lê a entrada do exec -i (como o docker real) e
 # responde ao que o harness pede: portão de funções, servidor, prontidão, conta, plugin, versão, sonda e executor.
-# Casos (40; os 29 a 38 são do passo 11 da NL-3.1d, vermelhos no R e verdes no G: medida da cópia, linha de medida, fixture
-# realista, migração medida, lista da fixture, fase sem testes e diretório preso; o 16b é o GRANT da conta do produto nas duas
+# Casos (41; os 29 a 38 são do passo 11 da NL-3.1d, vermelhos no R e verdes no G: medida da cópia, linha de medida, fixture
+# realista, migração medida, lista da fixture, fase sem testes e diretório preso; o 39 é o corpo do executor com --rotulos
+# (ctest falso, sem contêiner), além dos dez da ordem; o 16b é o GRANT da conta do produto nas duas
 # famílias, NL-3.1c passo 1; os 26, 27 e 28 são do H-R do NL-3.1a, vermelhos até o H-G): servidor ausente; zero testes banco; build sem NL_TESTES_BANCO; junitxml do par anterior; junitxml com
 # skipped; limpeza em falha; docker run sem o vetor da cota; par fora da matriz; arquivo de banco/ executado direto;
 # portão de funções sem linha; portão de funções com faltam; só três linhas NL-TLS; volume do Qt ausente; classe disco
@@ -68,7 +69,7 @@ case "$1" in
             *"SHOW DATABASES"*)
                 echo information_schema
                 echo notalivre_teste
-                if [ -n "${STUB_PRESO_VISIVEL:-}" ]; then echo notalivre_restauro; fi
+                if [ -n "${STUB_PRESO_VISIVEL:-}" ]; then echo notalivre_restauro; echo notalivre_restauro2; fi
                 exit 0 ;;
         esac
         case "$*" in
@@ -605,9 +606,44 @@ if [ "$rc" -eq 0 ] && seq_crescente "$a" "$b1" "$c1" "$d1" "$b2" "$c2" "$d2" \
 registrar "38 os dois presos: o segundo diretório depois do primeiro" "$cond" \
     "rc=$rc, ordem=$a/$b1/$c1/$d1/$b2/$c2/$d2, NL-BANCO-PRESO os_dois ou encontrados=6 ausente"
 
+# Caso 39 (além dos dez itens da ordem, NL-3.1d passo 11, lacuna que o R apontou): o corpo do executor de verdade, com o ctest
+# falso. A linha de rótulos sai da contagem por ctest -N -L de cada rótulo, e a rodada normal recebe o filtro -LE como argumento.
+novo_caso corpo_executor_rotulos || { echo "ABORTA: caso 39"; exit 1; }
+mkdir -p "$CASO/ctest_bin" "$CASO/cg" "$CASO/home"
+cat > "$CASO/ctest_bin/ctest" <<'FAKE'
+#!/bin/sh
+case " $* " in
+    *" -N "*)
+        case "$*" in
+            *banco_fixture_realista*) n=2 ;;
+            *banco_preso_primeiro*) n=1 ;;
+            *banco_preso_os_dois*) n=3 ;;
+            *) n=0 ;;
+        esac
+        echo "Total Tests: $n"; exit 0 ;;
+esac
+echo "$*" >> "$ARGS_LOG"
+echo "100% tests passed, 0 tests failed out of 4"
+exit 0
+FAKE
+chmod +x "$CASO/ctest_bin/ctest"
+printf '256\n' > "$CASO/cg/pids.max"
+printf '31\n' > "$CASO/cg/pids.peak"
+printf 'max 0\n' > "$CASO/cg/pids.events"
+TOTAL=$((TOTAL + 1))
+saida="$(cd "$RAIZ" && ARGS_LOG="$CASO/ctest_args.log" PATH="$CASO/ctest_bin:$PATH" HOME="$CASO/home" NL_ARQ_CGROUP="$CASO/cg" \
+    bash "$CONTEINER/ctest_banco_no_conteiner.sh" --rotulos -LE '^banco_preso_|^banco_fixture_realista$' 2>&1)"; rc=$?
+args_ok=0
+if [ -f "$CASO/ctest_args.log" ] && [ "$(awk 'index($0, "-LE ^banco_preso_|^banco_fixture_realista$") { n++ } END { print n + 0 }' "$CASO/ctest_args.log")" = 1 ]; then args_ok=1; fi
+if [ "$rc" -eq 0 ] && [ "$args_ok" = 1 ] && [[ "$saida" == *"NL-BANCO-ROTULOS fixture=2 preso_primeiro=1 preso_os_dois=3"* ]]; then
+    ok "corpo do executor com --rotulos: rótulos contados por ctest -N e filtro -LE repassado (rc=$rc)"
+else
+    falha "corpo do executor com --rotulos: rc=$rc, filtro -LE no ctest=$args_ok, linha NL-BANCO-ROTULOS esperada 'fixture=2 preso_primeiro=1 preso_os_dois=3'"
+fi
+
 echo "casos=$TOTAL falharam=$FALHAS"
-if [ "$TOTAL" -ne 40 ]; then
-    echo "AUTOTESTE INTEGRACAO BANCO: contagem de casos diferente de 40"
+if [ "$TOTAL" -ne 41 ]; then
+    echo "AUTOTESTE INTEGRACAO BANCO: contagem de casos diferente de 41"
     exit 1
 fi
 if [ "$FALHAS" -eq 0 ]; then
