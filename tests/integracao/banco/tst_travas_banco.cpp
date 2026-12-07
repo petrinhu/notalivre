@@ -460,7 +460,7 @@ void TesteTravasBanco::travaDaMigracaoPelaConexaoDaCopia()
     QTemporaryDir pastaTemp{QStringLiteral("/var/tmp/nl-travas-XXXXXX")};
     QVERIFY2(pastaTemp.isValid(), "a pasta temporária do slot em /var/tmp não foi criada");
     auto pasta = mid::abrirPastaCopias(pastaTemp.path() + QStringLiteral("/notalivre/copias"));
-    QVERIFY2(pasta.has_value(), qPrintable(QString::fromStdString(pasta.error().codigo())));
+    QVERIFY2(pasta.has_value(), pasta ? "" : qPrintable(QString::fromStdString(pasta.error().codigo())));
     const mid::AbrirConexaoPeloNome semAbrir = [](QByteArrayView) -> std::expected<sql::Executor, nl::base::Erro> {
         return std::unexpected(nl::base::Erro{"teste.sem_abrir", std::nullopt, "o slot não abre outra conexão"});
     };
