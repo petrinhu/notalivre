@@ -98,6 +98,13 @@ struct TrabalhoPreparado {
 [[nodiscard]] Resultado<void> apagarTabelasConferido(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
                                                      const AlvoDoDescarte& alvo);
 
+/// Recolha do segundo nome, quando a restauração escolheu o primeiro (NL-I.437, T4): lê o segundo e decide o resto pela mesma
+/// regra. Só ApagarTabelas apaga (pelo caminho do descarte, com a marca por último); CriarNovo, ReaproveitarVazio e Recusar
+/// não fazem DDL. Erro da leitura ou da recolha sai como veio: copia.descarte_incompleto na recolha.
+[[nodiscard]] Resultado<void> recolherOutroNome(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
+                                                const std::vector<QByteArray>& tabelasDaCopia,
+                                                std::span<const EntradaDeCopia> tabelas);
+
 /// Código que a Foundation dará ao ER_SCHEMA_DIR_EXISTS (MySQL, erro 3678) a partir do passo 8c (decisão 6).
 inline constexpr std::string_view kCodigoDoDiretorioPreso = "sql.diretorio_do_banco_existe";
 

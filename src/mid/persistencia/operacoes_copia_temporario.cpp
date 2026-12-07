@@ -46,6 +46,9 @@ std::string_view mensagemDoGrupo(std::string_view codigo)
     if (codigo.starts_with("sql.")) {
         return "o banco recusou a operação";
     }
+    if (codigo == "migracao.trava_falhou") {
+        return "a trava da migração falhou no servidor";
+    }
     if (codigo.starts_with("migracao.trava_")) {
         return "a trava da migração não foi dada";
     }

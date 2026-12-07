@@ -86,8 +86,9 @@
 # NL-3.1d, RAII da porta (G, ESTIMADO; o próximo run mede): +4 por distro (excecaoDoCorpoFazRollbackESoltaATrava, 1 entrada nova com 2 linhas: 2+2). Conta por script (conta_pisos_5b.py na pasta do G). Nativo 2466 -> 2470, Flatpak 2184 -> 2188.
 # NL-3.1d, passo 5c (G, ESTIMADO; o próximo run mede): +15 por distro (tst_transacao, entrada nova com dois slots: transacaoConduzidaPorCaminho 10 linhas e excecaoDoCorpoDesfazERepropaga 3 linhas, 13 + 2 = 15; conta por script, conta_pisos_5c.py na pasta do G). Os dois slots de integração do executor só somam no CI (slots: 73), não aqui. Nativo 2470 -> 2485 (4 distros), Flatpak 2188 -> 2203.
 # NL-3.1d, passo 6a1 (G, ESTIMADO; o próximo run mede): +7 por distro (tst_migracao_trava, entrada que já existia: respostaDaSolturaPorForma, 7 linhas). Conta por script (conta_pisos_6a1.py, na pasta do G). Nativo 2485 -> 2492 (4 distros), Flatpak 2203 -> 2210. Os dois slots de integração (travas e executor) só somam no CI (slots: 75), não aqui.
-fedora45 2492
-ubuntu26.04 2492
-manjaro 2492
-mint22.3 2492
-flatpak 2210
+# NL-3.1d, passo 6a2 (G, ESTIMADO; o próximo run mede): +16 por distro (tst_prova_restauracao, entradas novas sem guarda: excecaoLimpaComoOErro 7 linhas + 2 = 9; restoNoSegundoNomeRecolhido 5 linhas + 2 = 7). Conta por script (conta_pisos_6a2.py, na pasta do G). Nativo 2492 -> 2508; flatpak 2210 -> 2226.
+fedora45 2508
+ubuntu26.04 2508
+manjaro 2508
+mint22.3 2508
+flatpak 2226

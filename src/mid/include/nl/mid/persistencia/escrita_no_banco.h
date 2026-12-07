@@ -43,7 +43,8 @@ public:
 /// em todo caminho em que a tomou, inclusive com erro. O erro do corpo sai primeiro; corpo gravado com trava que não
 /// saiu: escrita.trava_nao_solta. Quem recebe escrita.trava_nao_solta não repete o corpo e fecha a conexão: o servidor
 /// solta as travas da sessão, e a reconexão automática está desligada (opcoes_sessao.cpp:21). O corpo escreve pela mesma
-/// conexão da frente.
+/// conexão da frente. `sql.conexao_perdida` vindo da transação é estado desconhecido: o commit pode ter sido gravado ou não.
+/// Quem recebe confere no banco antes de repetir o corpo.
 [[nodiscard]] std::expected<void, nl::base::Erro> comEscritaNoBanco(
     ConexaoDaEscrita& conexao, int versaoDoBinario, const std::function<std::expected<void, nl::base::Erro>()>& corpo);
 

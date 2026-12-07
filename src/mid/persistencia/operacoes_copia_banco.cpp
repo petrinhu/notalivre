@@ -96,12 +96,16 @@ public:
             }
             return {};
         }
-        case Trava::MigracaoEmCurso:
-            // Esboço do passo 6a2 (T2 entra no G6a2): o corpo da trava da migração ainda não existe.
-            return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+        case Trava::MigracaoEmCurso: {
+            auto tomada = nl::foundation::sql::tomarTravaDaMigracaoEmCurso(executor_);
+            if (!tomada) {
+                return std::unexpected(semTextoDoServidor(tomada.error()));
+            }
+            return {};
         }
-        // Fora do enum: o retorno fail-closed de T1 entra no G6a2; até lá, o esboço.
-        return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+        }
+        // Valor fora do enum, por conversão: fail-closed (T1), sem `default` no switch.
+        return std::unexpected(semTextoDoServidor(Erro{"migracao.trava_falhou", std::nullopt, ""}));
     }
 
     Resultado<void> destravar(Trava trava) override
@@ -121,12 +125,16 @@ public:
             }
             return {};
         }
-        case Trava::MigracaoEmCurso:
-            // Esboço do passo 6a2 (T2 entra no G6a2): o corpo da soltura da migração ainda não existe.
-            return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+        case Trava::MigracaoEmCurso: {
+            auto soltada = nl::foundation::sql::soltarTravaDaMigracaoEmCurso(executor_);
+            if (!soltada) {
+                return std::unexpected(semTextoDoServidor(soltada.error()));
+            }
+            return {};
         }
-        // Fora do enum: o retorno fail-closed de T1 entra no G6a2; até lá, o esboço.
-        return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+        }
+        // Valor fora do enum, por conversão: fail-closed (T1), sem `default` no switch.
+        return std::unexpected(semTextoDoServidor(Erro{"migracao.trava_falhou", std::nullopt, ""}));
     }
 
 private:

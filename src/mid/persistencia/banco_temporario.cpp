@@ -223,17 +223,11 @@ Resultado<TrabalhoPreparado> prepararTemporario(ConsultaDoTemporario& consulta, 
     }
 }
 
-Resultado<void> apagarTabelasConferido(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, const AlvoDoDescarte& alvo)
+// DROP de cada tabela de um resto já lido, com a marca por último, e a releitura que confere o banco vazio. Não lê antes.
+static Resultado<void> apagarTabelasDoLido(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, const AlvoDoDescarte& alvo,
+                                           const TemporarioLido& lido)
 {
-    // Emenda (a): a conferência dos literais é o primeiro passo, também para um descarte sem o preparo.
-    if (auto conferidos = conferirLiteraisDoDescarte(alvo.tabelas); !conferidos) {
-        return std::unexpected(conferidos.error());
-    }
-    auto lido = consulta.lerTemporario(alvo.banco);
-    if (!lido || !lido->has_value()) {
-        return std::unexpected(erroDescarteIncompleto());
-    }
-    auto drops = dropsDoResto(lido->value(), alvo);
+    auto drops = dropsDoResto(lido, alvo);
     if (!drops) {
         return std::unexpected(drops.error());
     }
@@ -247,6 +241,37 @@ Resultado<void> apagarTabelasConferido(ConsultaDoTemporario& consulta, DdlDoTemp
         return std::unexpected(erroDescarteIncompleto());
     }
     return {};
+}
+
+Resultado<void> apagarTabelasConferido(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, const AlvoDoDescarte& alvo)
+{
+    // Emenda (a): a conferência dos literais é o primeiro passo, também para um descarte sem o preparo.
+    if (auto conferidos = conferirLiteraisDoDescarte(alvo.tabelas); !conferidos) {
+        return std::unexpected(conferidos.error());
+    }
+    auto lido = consulta.lerTemporario(alvo.banco);
+    if (!lido || !lido->has_value()) {
+        return std::unexpected(erroDescarteIncompleto());
+    }
+    return apagarTabelasDoLido(consulta, ddl, alvo, lido->value());
+}
+
+Resultado<void> recolherOutroNome(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
+                                  const std::vector<QByteArray>& tabelasDaCopia, std::span<const EntradaDeCopia> tabelas)
+{
+    // T4: o segundo nome é lido uma vez; a decisão usa essa leitura, e só ApagarTabelas segue para o DROP.
+    const AlvoDoDescarte alvo{BancoReservado::Segundo, tabelas};
+    if (auto conferidos = conferirLiteraisDoDescarte(tabelas); !conferidos) {
+        return std::unexpected(conferidos.error());
+    }
+    auto lido = consulta.lerTemporario(BancoReservado::Segundo);
+    if (!lido) {
+        return std::unexpected(lido.error());
+    }
+    if (decidirResto(*lido, tabelasDaCopia) != DecisaoDoResto::ApagarTabelas) {
+        return {};
+    }
+    return apagarTabelasDoLido(consulta, ddl, alvo, lido->value());
 }
 
 } // namespace nl::mid::persistencia

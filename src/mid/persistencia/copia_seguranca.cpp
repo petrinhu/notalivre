@@ -326,6 +326,29 @@ Resultado<void> descartarNosso(ConsultaDoTemporario& consulta, DdlDoTemporario& 
     return {};
 }
 
+// Soltura de trava na limpeza que roda com uma exceção em curso (T3, NL-I.442): a soltura roda no seu próprio try, e a
+// exceção secundária dela é engolida aqui. A primária segue com `throw;` no chamador.
+void soltarTravaSobExcecao(ConexaoDoBancoReal& conexao, Trava trava)
+{
+    try {
+        static_cast<void>(conexao.destravar(trava));
+    } catch (...) {
+        // Exceção secundária da soltura: não troca a primária.
+    }
+}
+
+// Descarte do que é nosso no caminho de erro (T3): se o descarte lançar, a trava do restauro sai antes da exceção.
+Resultado<void> descartarNossoSeguro(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, ConexaoDoBancoReal& conexao,
+                                     const AlvoDoDescarte& alvo)
+{
+    try {
+        return descartarNosso(consulta, ddl, conexao, alvo);
+    } catch (...) {
+        soltarTravaSobExcecao(conexao, Trava::RestauroDoTemporario);
+        throw;
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Restauração (plano 2.1, b a h, sob a trava do restauro; a guarda (a) fica em restaurar, antes das travas)
 
@@ -345,16 +368,38 @@ public:
         if (auto travada = ops_.conexao.travar(Trava::RestauroDoTemporario); !travada) {
             return std::unexpected(travada.error());
         }
-        auto resultado = passos();
+        Resultado<void> resultado;
+        try {
+            resultado = passos();
+        } catch (...) {
+            limparSobExcecao();
+            throw;
+        }
         if (resultado) {
             return {};
         }
-        if (temporarioNosso_) {
-            static_cast<void>(descartarNosso(ops_.consulta, ops_.ddl, ops_.conexao, alvo_));
-        } else {
-            static_cast<void>(ops_.conexao.destravar(Trava::RestauroDoTemporario));
-        }
+        static_cast<void>(limpar());
         return std::unexpected(resultado.error());
+    }
+
+private:
+    // Limpeza do caminho de erro: o que é nosso sai com o descarte; senão, só a trava do restauro sai.
+    Resultado<void> limpar()
+    {
+        if (temporarioNosso_) {
+            return descartarNossoSeguro(ops_.consulta, ops_.ddl, ops_.conexao, alvo_);
+        }
+        return ops_.conexao.destravar(Trava::RestauroDoTemporario);
+    }
+
+    // Limpeza do caminho de exceção: a mesma do erro, com a exceção secundária engolida aqui (T3). A primária segue.
+    void limparSobExcecao()
+    {
+        try {
+            static_cast<void>(limpar());
+        } catch (...) {
+            // Exceção secundária da limpeza: não troca a primária.
+        }
     }
 
 private:
@@ -370,6 +415,12 @@ private:
         }
         alvo_.banco = criado->banco;
         temporarioNosso_ = criado->criado;   // reaproveitado: nosso só depois da marca (DA-3.1c.44)
+        if (criado->banco == BancoReservado::Primeiro) {
+            if (auto recolhido = recolherOutroNome(ops_.consulta, ops_.ddl, nomesDasTabelas(catalogo_), catalogo_.tabelas);
+                !recolhido) {
+                return std::unexpected(recolhido.error());
+            }
+        }
         return gravarNoTemporario(*schema);
     }
 
@@ -570,13 +621,35 @@ Resultado<void> conferirSecao(SessaoDeLeitura& sessao, const EntradaDeCopia& ent
 // ---------------------------------------------------------------------------------------------------------------------
 // Funções públicas
 
+// Leitura consistente da geração com a trava da base (T3): se o corpo lançar, a base sai antes da exceção sair.
+Resultado<void> leituraSobBase(OperacoesDaGeracao& operacoes, const std::function<Resultado<void>()>& corpo)
+{
+    try {
+        return operacoes.origem.leituraConsistente(corpo);
+    } catch (...) {
+        soltarTravaSobExcecao(operacoes.conexao, Trava::BaseDoMigrador);
+        throw;
+    }
+}
+
+// Restauração com a trava da base (T3): se a passada lançar, a base sai antes da exceção sair.
+Resultado<void> executarSobBase(OperacoesDaRestauracao& operacoes, Restauracao& restauracao)
+{
+    try {
+        return restauracao.executar();
+    } catch (...) {
+        soltarTravaSobExcecao(operacoes.conexao, Trava::BaseDoMigrador);
+        throw;
+    }
+}
+
 Resultado<CopiaGerada> gerarCopia(OperacoesDaGeracao& operacoes, const CatalogoDeCopia& catalogo)
 {
     if (auto travada = operacoes.conexao.travar(Trava::BaseDoMigrador); !travada) {
         return std::unexpected(travada.error());
     }
     std::optional<GeracaoPendente> geracao;
-    auto leitura = operacoes.origem.leituraConsistente([&]() -> Resultado<void> {
+    auto leitura = leituraSobBase(operacoes, [&]() -> Resultado<void> {
         auto resultado = geracaoNaTransacao(operacoes, catalogo);
         if (!resultado) {
             return std::unexpected(resultado.error());
@@ -613,13 +686,13 @@ Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao& operacoes, const Ca
         return std::unexpected(travada.error());
     }
     Restauracao restauracao(operacoes, catalogo, copia);
-    auto executada = restauracao.executar();
+    auto executada = executarSobBase(operacoes, restauracao);
     auto soltou = operacoes.conexao.destravar(Trava::BaseDoMigrador);
     if (!executada) {
         return std::unexpected(executada.error());
     }
     if (!soltou) {
-        static_cast<void>(descartarNosso(operacoes.consulta, operacoes.ddl, operacoes.conexao, restauracao.alvo()));
+        static_cast<void>(descartarNossoSeguro(operacoes.consulta, operacoes.ddl, operacoes.conexao, restauracao.alvo()));
         return std::unexpected(soltou.error());
     }
     return Resultado<BancoDeTrabalho>(std::in_place, BancoDeTrabalho::Chave{}, operacoes.consulta, operacoes.ddl,
@@ -628,7 +701,17 @@ Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao& operacoes, const Ca
 
 Resultado<void> descartar(BancoDeTrabalho&& banco)
 {
-    return descartarNosso(*banco.consulta_, *banco.ddl_, *banco.conexao_, banco.alvo_);
+    return descartarNossoSeguro(*banco.consulta_, *banco.ddl_, *banco.conexao_, banco.alvo_);
+}
+
+// Descarte no caminho de exceção do corpo (T3): a limpeza roda, a exceção dela é engolida aqui, e a do corpo segue.
+void descartarSobExcecao(BancoDeTrabalho& banco)
+{
+    try {
+        static_cast<void>(descartar(std::move(banco)));
+    } catch (...) {
+        // Exceção secundária do descarte: não troca a do corpo.
+    }
 }
 
 Resultado<void> comBancoDeTrabalho(OperacoesDaRestauracao& operacoes, const CatalogoDeCopia& catalogo,
@@ -639,7 +722,13 @@ Resultado<void> comBancoDeTrabalho(OperacoesDaRestauracao& operacoes, const Cata
     if (!banco) {
         return std::unexpected(banco.error());
     }
-    auto resultado = corpo(*banco);
+    Resultado<void> resultado;
+    try {
+        resultado = corpo(*banco);
+    } catch (...) {
+        descartarSobExcecao(*banco);
+        throw;
+    }
     auto descartado = descartar(std::move(*banco));
     if (!resultado) {
         return std::unexpected(resultado.error());

@@ -112,7 +112,7 @@ ANTIGOS=(
     'if (quantidade < 0 || quantidade > corpoTamanho_ - consumido_) {'
     'if (ehNomeReservado(*real)) {'
     'if (!temTabelaDaMarca(*lido) || !soTabelasDaCopiaMaisAMarca(*lido, tabelasDaCopia)) {'
-    'static_cast<void>(descartarNosso(ops_.consulta, ops_.ddl, ops_.conexao, alvo_));'
+    'return descartarNossoSeguro(ops_.consulta, ops_.ddl, ops_.conexao, alvo_);'
     'if (!daCopia->has_value() || !linhasIguais(daTemp, **daCopia)) {'
     'if (conferido->sha256() != copia.sha256) {'
     'return std::unexpected(tabelaForaDoCatalogo());'
@@ -120,7 +120,7 @@ ANTIGOS=(
     'if (QByteArrayView(*banco) != nomeDoBanco(alvo_.banco)) {'
     '!tabelasIguais(tabelaReal, **encontrada)'
     'return QByteArrayView(tabela.nome) == kNomeDaMigracao'
-    'static_cast<void>(descartarNosso(ops_.consulta, ops_.ddl, ops_.conexao, alvo_));'
+    'return descartarNossoSeguro(ops_.consulta, ops_.ddl, ops_.conexao, alvo_);'
     'if (conferido->sha256() != copia.sha256) {'
 )
 NOVOS=(
@@ -133,7 +133,7 @@ NOVOS=(
     'if (quantidade < 0) {'
     'if (ehNomeReservado(*real) && false) {'
     'if (temTabelaDaMarca(*lido) && !soTabelasDaCopiaMaisAMarca(*lido, tabelasDaCopia)) {'
-    'static_cast<void>(ops_.conexao.destravar(Trava::RestauroDoTemporario)); /* mutante: sem descarte na falha */'
+    'return ops_.conexao.destravar(Trava::RestauroDoTemporario); /* mutante: sem descarte na falha */'
     'if (!daCopia->has_value() || !linhasIguais(daTemp, daTemp)) {'
     'if (conferido->sha256() != copia.sha256 && false) {'
     'if (catalogo.empty()) { return std::unexpected(tabelaForaDoCatalogo()); } continue;'
@@ -141,7 +141,7 @@ NOVOS=(
     'if (QByteArrayView(*banco) != nomeDoBanco(alvo_.banco) && false) {'
     '!tabelasIguais(tabelaReal, tabelaReal)'
     'return true || QByteArrayView(tabela.nome) == kNomeDaMigracao'
-    'static_cast<void>(ops_.conexao.destravar(Trava::RestauroDoTemporario)); /* mutante: sem descarte na falha */'
+    'return ops_.conexao.destravar(Trava::RestauroDoTemporario); /* mutante: sem descarte na falha */'
     'if (conferido->sha256() != copia.sha256 && false) {'
 )
 ALVOS=(
