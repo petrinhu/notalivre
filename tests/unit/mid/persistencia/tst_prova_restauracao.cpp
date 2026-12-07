@@ -1187,6 +1187,14 @@ void TstProvaRestauracao::excecaoLimpaComoOErro_data()
         << QStringList{destravarBase, dropDoPrimeiro, destravarRestauro} << lancouDeProposito;
     QTest::newRow("descartar_lanca_com_corpo_ok") << QStringLiteral("descartar_lanca_com_corpo_ok") << QStringList{}
         << QStringList{QStringLiteral("temp:apagar")} << QStringList{dropDoPrimeiro, destravarRestauro} << lancouDeProposito;
+    // CTO 3.6 item 4 (6a2b): a soltura da base lança depois de executar aprovar; o temporário e a nl_restauro saem no descarte.
+    const QString dropDaMarca = QStringLiteral("ddl:DROP TABLE notalivre_restauro.nl_restauro_marca");
+    QTest::newRow("soltura_da_base_lanca_com_restauracao_aprovada") << QStringLiteral("soltura_da_base_lanca_com_restauracao_aprovada")
+        << QStringList{} << QStringList{QStringLiteral("destravar:base")}
+        << QStringList{destravarBase, dropDoPrimeiro, dropDaMarca, destravarRestauro} << lancouDeProposito;
+    QTest::newRow("erro_e_limpeza_lanca") << QStringLiteral("erro_e_limpeza_lanca")
+        << QStringList{QStringLiteral("sessao:inserir")} << QStringList{QStringLiteral("temp:apagar")}
+        << QStringList{dropDoPrimeiro, destravarRestauro, destravarBase} << lancouDeProposito;
 }
 
 void TstProvaRestauracao::excecaoLimpaComoOErro()
@@ -1209,7 +1217,9 @@ void TstProvaRestauracao::excecaoLimpaComoOErro()
         if (caso == QStringLiteral("geracao_lanca")) {
             static_cast<void>(gerar(mundo));
         } else if (caso == QStringLiteral("restauracao_lanca") || caso == QStringLiteral("executar_lanca_antes_de_ser_nosso")
-                   || caso == QStringLiteral("descarte_de_restaurar_lanca")) {
+                   || caso == QStringLiteral("descarte_de_restaurar_lanca")
+                   || caso == QStringLiteral("soltura_da_base_lanca_com_restauracao_aprovada")
+                   || caso == QStringLiteral("erro_e_limpeza_lanca")) {
             auto operacoes = restauracaoDe(mundo.ops);
             static_cast<void>(mid::restaurar(operacoes, mundo.catalogo, *gerada));
         } else {
