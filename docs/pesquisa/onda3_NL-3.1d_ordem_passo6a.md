@@ -202,6 +202,28 @@ A 3.3 não muda além do 622: a coluna "Onde lança" segue certa, e esta tabela 
 
 ---
 
+### 3.6 Emenda do CTO (07/12/2026): revisão do G6a2 e o par 6a2b
+
+Caetano (CTO), em modo autônomo do líder, sobre as revisões do G6a2 (tech-lead REPROVA por `copia_seguranca.cpp:381`; security-engineer APROVA COM RESSALVAS). Vale sobre as seções 3.2 a 3.5 onde elas divergem.
+
+1. **`Restauracao::executar`, caminho de erro, fica como está.** Uma exceção que nasce sem outra em curso é a primária; engoli-la fere a seção 9 ("sem catch que engula a exceção primária", "sem trocar exceção por `std::expected`"). O erro em mãos não é exceção. É a mesma regra de `restaurar` e `comBancoDeTrabalho` (linhas `descarte_de_restaurar_lanca` e `descartar_lanca_com_corpo_ok` da 3.3). Nesse caminho as duas travas saem: a do restauro por `descartarNossoSeguro` e a da base por `executarSobBase`.
+2. **Desvio aceito.** `apagarTabelasDoLido` no lugar de `apagarTabelasConferido` na T4, com a releitura depois dos DROP mantida; o executor declara o desvio no relatório.
+3. **Soltura dupla da `nl_restauro` em `descartarNossoSeguro`: aceita, sem linha de teste.** A segunda soltura, no `catch`, é o único jeito de garantir que a trava sai quando a exceção veio antes de o servidor soltar; se o servidor já tinha soltado, ela dá `migracao.trava_falhou` (regra S1 do 6a1) e o `catch` engole. A `nl_restauro` só é tomada uma vez em todo fluxo, então nada de fora perde posse. A proibição de soltar duas vezes da 3.2 vale para o caminho de sucesso.
+4. **Par 6a2b (R e G), antes do 6a3.** Lacuna: em `restaurar`, se a soltura da trava da base lança depois de `executar` aprovar, o temporário com dado do usuário e a `nl_restauro` ficam sem descarte (NL-I.437, privacidade).
+   - G6a2b: `try`/`catch (...)` só em volta dessa soltura. No `catch`, `descartarNossoSeguro` roda num `try` aninhado que engole só a exceção dele, e depois vem `throw;`. A base nunca é solta de novo nesse `catch`: a trava é reentrante, e uma segunda soltura tiraria a posse do `migrarBanco` de fora.
+   - A soltura da base na geração (`gerarCopia`) não muda: a base presa por exceção ali fica a cargo do T3 do `migrarBanco` no 6a3, ou do fim da sessão. A ressalva do security-engineer fica registrada assim.
+   - R6a2b: 2 linhas novas em `excecaoLimpaComoOErro`, com o `lancar` posto depois de `gerarCopia`; a primeira asserção é o diário.
+
+| Linha | `falhas` | `lancar` | Fim esperado do diário | Depois |
+|---|---|---|---|---|
+| `soltura_da_base_lanca_com_restauracao_aprovada` | vazio | `destravar:base` | `trava:base:destravar`, os `ddl:DROP TABLE notalivre_restauro.<t>`, o DROP da `nl_restauro_marca`, `trava:restauro:destravar` | sai a exceção com `what()` "lançou de propósito"; `travas` vazio; um só `trava:base:destravar` depois da geração |
+| `erro_e_limpeza_lanca` | `sessao:inserir` | `temp:apagar` | o primeiro `ddl:DROP`, `trava:restauro:destravar`, `trava:base:destravar` | sai a exceção "lançou de propósito"; `travas` vazio |
+
+   - `soltura_da_base_lanca_com_restauracao_aprovada` nasce vermelha. `erro_e_limpeza_lanca` nasce verde (cobre o caminho de erro de `executar` pedido pelo tech-lead) e entra listada antes do push (P5).
+   - Pisos: nativo e Flatpak +2; `piso_suite` e `slots:` sem mudança. Todas as bases da seção 7 do 6a3 e do 6a4 sobem 2.
+   - Revisores: tech-lead e Narciso.
+5. **Ficam como estão:** os pares 9 e 17 do `mutante_copia.sh` (alvo repetido já no HEAD, fora do escopo do 6a2) e o texto "a trava da migração falhou no servidor" (decisão 5; o valor fora do enum só chega por conversão, e o `-Werror` já barra valor sem `case`).
+
 ## 4. Parte 6a3 (Mid): `migrarBanco` até o catálogo da versão k
 
 ### 4.1 Arquivos
