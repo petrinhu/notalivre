@@ -79,10 +79,8 @@ std::expected<bool, nl::base::Erro> respostaDoUso(const Linhas& linhas)
 // que não existe) não são soltura: viram migracao.trava_falhou, com texto fixo (NL-3.1d, passo 6a1, S1).
 std::expected<void, nl::base::Erro> respostaDaSoltura(const Linhas& linhas)
 {
-    if (inteiroUnico(linhas) == qint64{1}) {
-        return {};
-    }
-    return std::unexpected(nl::base::Erro{"migracao.trava_falhou", std::nullopt, "o servidor não soltou a trava"});
+    static_cast<void>(linhas);
+    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
 }
 
 } // namespace nl::foundation::sql::detalhe
