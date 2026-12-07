@@ -81,34 +81,52 @@ public:
 
     Resultado<void> travar(Trava trava) override
     {
-        if (trava == Trava::BaseDoMigrador) {
+        switch (trava) {
+        case Trava::BaseDoMigrador: {
             auto tomada = nl::foundation::sql::tomarTravaDaBase(executor_);
             if (!tomada) {
                 return std::unexpected(semTextoDoServidor(tomada.error()));
             }
             return {};
         }
-        auto tomada = nl::foundation::sql::tomarTravaNomeada(executor_, kNomeDaTravaDoRestauro);
-        if (!tomada) {
-            return std::unexpected(travaDoRestauro(tomada.error()));
+        case Trava::RestauroDoTemporario: {
+            auto tomada = nl::foundation::sql::tomarTravaNomeada(executor_, kNomeDaTravaDoRestauro);
+            if (!tomada) {
+                return std::unexpected(travaDoRestauro(tomada.error()));
+            }
+            return {};
         }
-        return {};
+        case Trava::MigracaoEmCurso:
+            // Esboço do passo 6a2 (T2 entra no G6a2): o corpo da trava da migração ainda não existe.
+            return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+        }
+        // Fora do enum: o retorno fail-closed de T1 entra no G6a2; até lá, o esboço.
+        return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
     }
 
     Resultado<void> destravar(Trava trava) override
     {
-        if (trava == Trava::BaseDoMigrador) {
+        switch (trava) {
+        case Trava::BaseDoMigrador: {
             auto soltada = nl::foundation::sql::soltarTravaDaBase(executor_);
             if (!soltada) {
                 return std::unexpected(semTextoDoServidor(soltada.error()));
             }
             return {};
         }
-        auto soltada = nl::foundation::sql::soltarTravaNomeada(executor_, kNomeDaTravaDoRestauro);
-        if (!soltada) {
-            return std::unexpected(semTextoDoServidor(soltada.error()));
+        case Trava::RestauroDoTemporario: {
+            auto soltada = nl::foundation::sql::soltarTravaNomeada(executor_, kNomeDaTravaDoRestauro);
+            if (!soltada) {
+                return std::unexpected(semTextoDoServidor(soltada.error()));
+            }
+            return {};
         }
-        return {};
+        case Trava::MigracaoEmCurso:
+            // Esboço do passo 6a2 (T2 entra no G6a2): o corpo da soltura da migração ainda não existe.
+            return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+        }
+        // Fora do enum: o retorno fail-closed de T1 entra no G6a2; até lá, o esboço.
+        return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
     }
 
 private:

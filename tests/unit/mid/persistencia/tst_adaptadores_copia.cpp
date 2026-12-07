@@ -190,6 +190,10 @@ void TstAdaptadoresCopia::semTextoDoServidorEmTodoCodigoDoBanco()
         for (const char* pedaco : pedacos) {
             QVERIFY2(!mensagem.contains(QString::fromUtf8(pedaco)), codigo);
         }
+        // Texto fixo do migracao.trava_falhou (NL-3.1d, passo 6a2, T5): a soltura e a tomada falham no servidor.
+        if (QByteArray(codigo) == QByteArrayLiteral("migracao.trava_falhou")) {
+            QCOMPARE(mensagem, QStringLiteral("a trava da migração falhou no servidor"));
+        }
     }
 }
 

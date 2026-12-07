@@ -105,7 +105,7 @@ target_link_libraries(tst_travas_banco PRIVATE Qt6::Core Qt6::Test nl_foundation
 foreach(slot IN ITEMS
         travaDaBaseReentranteNasDuasFamilias posseDaTravaConferidaPeloServidor travaAtravessaOCommitDoDdl
         travaDaMigracaoEmCursoVistaPorOutraSessao usoSemBancoNaConexaoNaoEhLivre escritaAlheiaEsperaATrava
-        solturaQueASessaoNaoSeguraRecusada)
+        solturaQueASessaoNaoSeguraRecusada travaDaMigracaoPelaConexaoDaCopia)
   nl_registra_teste_qt(NAME integracao.banco.travas.${slot} COMMAND tst_travas_banco ${slot})
   set_tests_properties(integracao.banco.travas.${slot} PROPERTIES
                        LABELS banco

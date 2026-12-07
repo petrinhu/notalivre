@@ -42,8 +42,9 @@ class BancoDeTrabalho;
 /// Linhas por transação de inserção no temporário: uma transação por página (DA-3.1c.33).
 inline constexpr std::size_t kLinhasPorPaginaRestauracao = 500;
 
-/// Trava de servidor: a do migrador, com o mesmo nome (plano 1.5), e a da restauração, `nl_restauro` (DA-3.1c.25).
-enum class Trava : unsigned char { BaseDoMigrador, RestauroDoTemporario };
+/// Trava de servidor: a do migrador, com o mesmo nome (plano 1.5), a da restauração, `nl_restauro` (DA-3.1c.25), e a da
+/// migração em curso, `nl_migrando_<SHA>` (plano 11 q). Todo `switch` sobre a trava não tem `default` (NL-I.438).
+enum class Trava : unsigned char { BaseDoMigrador, RestauroDoTemporario, MigracaoEmCurso };
 
 struct IdentidadeDoServidor {
     QByteArray familia;   // "MySQL" ou "MariaDB"

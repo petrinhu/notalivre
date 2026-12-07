@@ -78,6 +78,8 @@ foreach(nome IN ITEMS
     descarteSemDropDatabase
     descarteApagaAMarcaPorUltimo
     restoComMarcaEParteDoCatalogoApagadoPorTabela
+    excecaoLimpaComoOErro
+    restoNoSegundoNomeRecolhido
     segundoNomeNasGuardasDoReservado
     segundoNomeSoComOPrimeiroPreso
     descarteSemPreparoConfereOsLiterais)

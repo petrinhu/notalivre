@@ -18,7 +18,10 @@
 #include <nl/foundation/sql/executor.h>
 #include <nl/foundation/sql/migrador.h>
 #include <nl/foundation/sql/parametro.h>
+#include <nl/mid/persistencia/copia_seguranca.h>
 #include <nl/mid/persistencia/escrita_no_banco.h>
+#include <nl/mid/persistencia/operacoes_copia_banco.h>
+#include <nl/mid/persistencia/pasta_copias.h>
 
 #include <mysql.h>
 
@@ -26,13 +29,16 @@
 #include <QElapsedTimer>
 #include <QList>
 #include <QString>
+#include <QTemporaryDir>
 #include <QtTest>
 
 #include <array>
 #include <expected>
 #include <optional>
+#include <utility>
 #include <vector>
 
+namespace mid = nl::mid::persistencia;
 namespace sql = nl::foundation::sql;
 
 namespace {
@@ -189,6 +195,7 @@ private slots:
     void usoSemBancoNaConexaoNaoEhLivre();
     void escritaAlheiaEsperaATrava();
     void solturaQueASessaoNaoSeguraRecusada();
+    void travaDaMigracaoPelaConexaoDaCopia();
 };
 
 // Registro do Connector/C deste processo: uma linha NL-CONECTOR por processo, antes das asserções.
@@ -434,6 +441,42 @@ void TesteTravasBanco::solturaQueASessaoNaoSeguraRecusada()
                                "migracao.trava_falhou migracao.trava_falhou"));
     QVERIFY2(posseNoMeio.has_value() && *posseNoMeio,
              "a posse da base não é da primeira sessão entre a soltura da segunda e a da primeira (B soltou a de A)");
+}
+
+// Trava da migração pela conexão da cópia (NL-3.1d, passo 6a2, T2): a conexão que a cópia usa toma e solta a trava da migração
+// em curso e a base, e a outra sessão vê a posse. Texto composto; a primeira QCOMPARE é esse texto.
+void TesteTravasBanco::travaDaMigracaoPelaConexaoDaCopia()
+{
+    const auto a = arranjoDoSlot("travaDaMigracaoPelaConexaoDaCopia");
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    auto setup = abrir(a, a.dados->base.toUtf8(), "travaDaMigracaoPelaConexaoDaCopia");
+    QVERIFY(setup.has_value());
+    QVERIFY(prepararBanco(*setup));
+    auto primeira = abrirSemLinha(a, kBancoDeTeste);
+    auto segunda = abrirSemLinha(a, kBancoDeTeste);
+    QVERIFY(primeira.has_value());
+    QVERIFY(segunda.has_value());
+
+    QTemporaryDir pastaTemp{QStringLiteral("/var/tmp/nl-travas-XXXXXX")};
+    QVERIFY2(pastaTemp.isValid(), "a pasta temporária do slot em /var/tmp não foi criada");
+    auto pasta = mid::abrirPastaCopias(pastaTemp.path() + QStringLiteral("/notalivre/copias"));
+    QVERIFY2(pasta.has_value(), qPrintable(QString::fromStdString(pasta.error().codigo())));
+    const mid::AbrirConexaoPeloNome semAbrir = [](QByteArrayView) -> std::expected<sql::Executor, nl::base::Erro> {
+        return std::unexpected(nl::base::Erro{"teste.sem_abrir", std::nullopt, "o slot não abre outra conexão"});
+    };
+    mid::OperacoesReaisDaCopia ops(*primeira, std::move(*pasta), semAbrir, {});
+    mid::OperacoesDaGeracao geracao = ops.geracao();
+    mid::ConexaoDoBancoReal& conexaoDaCopia = geracao.conexao;
+
+    QList<QByteArray> resultados;
+    resultados.append(textoDe(conexaoDaCopia.travar(mid::Trava::BaseDoMigrador)));
+    resultados.append(textoDe(conexaoDaCopia.travar(mid::Trava::MigracaoEmCurso)));
+    resultados.append(textoDe(sql::migracaoEmCurso(*segunda)));
+    resultados.append(textoDe(conexaoDaCopia.destravar(mid::Trava::MigracaoEmCurso)));
+    resultados.append(textoDe(sql::migracaoEmCurso(*segunda)));
+    resultados.append(textoDe(conexaoDaCopia.destravar(mid::Trava::MigracaoEmCurso)));
+    resultados.append(textoDe(conexaoDaCopia.destravar(mid::Trava::BaseDoMigrador)));
+    QCOMPARE(juntar(resultados), QByteArrayLiteral("ok ok sim ok nao migracao.trava_falhou ok"));
 }
 
 QTEST_GUILESS_MAIN(TesteTravasBanco)
