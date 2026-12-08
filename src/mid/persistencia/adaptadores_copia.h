@@ -47,7 +47,8 @@ namespace nl::mid::persistencia {
 [[nodiscard]] nl::base::Erro erroDaTroca(const nl::base::Erro& erro);
 
 /// Átomo puro do DROP do anterior (NL-3.1d, 7b, DA-3.1d.7): o texto tem de ser um dos literais do registro para k e lugar
-/// (literaisDoDropDoAnterior). Qualquer outro texto recusa com migracao.ddl_fora_da_lista .
+/// (literaisDoDropDoAnterior). Qualquer outro texto recusa com migracao.ddl_fora_da_lista. Lugar ou versão sem registro devolve o
+/// erro de literaisDoDropDoAnterior como veio.
 [[nodiscard]] Resultado<void> dropConferido(const nl::foundation::sql::Ddl& apagar, int k, nl::foundation::sql::LugarAnterior lugar,
                                             const CatalogoDeCopia& produto);
 

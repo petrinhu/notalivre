@@ -422,17 +422,19 @@ Resultado<std::optional<int>> lerResultadoGravado(Executor& executor, nl::founda
 
 } // namespace
 
-// Átomo do DROP do anterior (NL-3.1d, 7b, DA-3.1d.7): o texto tem de ser, por igualdade, um dos literais do registro para a
-// versão k e o lugar. Qualquer outro texto, ou um lugar e versão sem registro, recusa antes de a conexão ser usada.
+// Átomo do DROP do anterior (NL-3.1d, 7b, DA-3.1d.7): o texto tem de ser, por igualdade, um dos literais do registro para a versão
+// k e o lugar; texto fora dessa lista recusa com migracao.ddl_fora_da_lista antes de a conexão ser usada. Lugar ou versão sem registro
+// devolve o erro de literaisDoDropDoAnterior como veio (S5 e T3 da revisão do G7b: a causa não se mascara).
 Resultado<void> dropConferido(const nl::foundation::sql::Ddl& apagar, int k, nl::foundation::sql::LugarAnterior lugar,
                               const CatalogoDeCopia& produto)
 {
     const auto literais = nl::foundation::sql::literaisDoDropDoAnterior(produto.dropsDoAnterior, k, lugar);
-    if (literais) {
-        for (const nl::foundation::sql::Ddl& literal : *literais) {
-            if (literal.texto() == apagar.texto()) {
-                return {};
-            }
+    if (!literais) {
+        return std::unexpected(literais.error());
+    }
+    for (const nl::foundation::sql::Ddl& literal : *literais) {
+        if (literal.texto() == apagar.texto()) {
+            return {};
         }
     }
     return std::unexpected(Erro{"migracao.ddl_fora_da_lista", std::nullopt,
@@ -452,6 +454,11 @@ nl::base::Erro erroDaLimpeza(const nl::base::Erro& erro)
 LimpezaSqlNoReal::LimpezaSqlNoReal(Executor& executor, const CatalogoDeCopia& produto) : executor_(executor), produto_(produto) {}
 
 // DROP do anterior: só o literal conferido por dropConferido, com a espera limitada do átomo (E15 b).
+// Janela registrada (ordem 3.7, S1): a guarda de retencao_abertura.cpp roda antes desta chamada, e o SET da espera entra depois dela.
+// A conexão é aberta com MYSQL_OPT_RECONNECT desligado (src/foundation/sql/opcoes_sessao.cpp:19-23), então uma queda de sessão entre
+// a guarda e o DDL vira erro na mesma sessão, e o DDL falha ali. A troca de banco só pela própria conexão, que nada faz entre os dois
+// passos. A janela vai à ADR-0010 do passo 13 e ao aceite do Narciso. Mover a guarda para dentro desta função mudaria a frente
+// LimpezaNoReal e a falsa, por isso não se muda agora.
 Resultado<void> LimpezaSqlNoReal::apagarDoAnterior(const nl::foundation::sql::Ddl& apagar, nl::foundation::sql::LugarAnterior lugar,
                                                    int versaoAnterior)
 {
@@ -459,6 +466,18 @@ Resultado<void> LimpezaSqlNoReal::apagarDoAnterior(const nl::foundation::sql::Dd
         return std::unexpected(conferido.error());
     }
     return executarComEsperaLimitada(executor_, apagar, erroDaLimpeza);
+}
+
+TrocaSqlNoReal::TrocaSqlNoReal(Executor& executor, const CatalogoDeCopia& produto) : executor_(executor), produto_(produto) {}
+
+// O RENAME só com o literal conferido, com espera de 30 s; a espera volta ao padrão em todo caminho (ressalva 3 do CISO).
+Resultado<void> TrocaSqlNoReal::executarTroca(const nl::foundation::sql::Ddl& renomear, nl::foundation::sql::ParVersoes par,
+                                              nl::foundation::sql::LugarAnterior lugar, nl::foundation::sql::BancoDeTrabalho banco)
+{
+    if (auto conferido = renomearConferido(renomear, par, lugar, banco, produto_); !conferido) {
+        return std::unexpected(conferido.error());
+    }
+    return executarComEsperaLimitada(executor_, renomear, erroDaTroca);
 }
 
 // Resultado da pós-troca na marca do anterior, por literal fixo de cada lugar (ressalva (c) do tech-lead). Sem resultado não grava.
