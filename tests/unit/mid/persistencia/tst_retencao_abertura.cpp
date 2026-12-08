@@ -7,10 +7,13 @@
 #include "falsa_copia.h"
 #include "nl/mid/persistencia/migracao_banco.h"
 
+#include <QDateTime>
 #include <QStringList>
+#include <QTimeZone>
 #include <QtTest>
 
 #include <chrono>
+#include <cstdint>
 
 namespace {
 
@@ -72,6 +75,37 @@ bool temTabelaDoAnterior(Mundo& m)
     return false;
 }
 
+constexpr qint64 kDia = 24 * kHora;
+
+// Nome de cópia com a geração no instante `instante` e o aleatório fixo (o formato de nomeDaCopia).
+QByteArray nomeDeCopiaEm(std::chrono::system_clock::time_point instante, std::uint64_t aleatorio)
+{
+    return mid::nomeDaCopia(instante, aleatorio).texto().toLatin1();
+}
+
+// O mesmo nome com R de saída `saida`, no formato de renomearComR (a falsa usa o mesmo carimbo).
+QByteArray nomeComREm(const QByteArray& nome, std::chrono::system_clock::time_point saida)
+{
+    const QString carimbo = QDateTime::fromSecsSinceEpoch(segundosDo(saida), QTimeZone::utc())
+                                .toString(QStringLiteral("yyyyMMdd'T'HHmmss'Z'"));
+    QString comR = QString::fromLatin1(nome).chopped(QStringLiteral(".nlcopia").size());
+    comR += QStringLiteral("-R") + carimbo + QStringLiteral(".nlcopia");
+    return comR.toLatin1();
+}
+
+void plantaCopia(Mundo& m, const QByteArray& nome)
+{
+    m.ops.arquivos[QString::fromLatin1(nome)] = QByteArray("copia guardada");
+}
+
+// Cópia sem anterior vencida na abertura de L1 = T0 + 48 h: geração em L1 menos 48 h menos 30 dias menos 1 s.
+QByteArray plantaOrfaVencida(Mundo& m)
+{
+    const QByteArray nome = nomeDeCopiaEm(localEm(-30 * kDia - 1), 0x2222222222222222ULL);
+    plantaCopia(m, nome);
+    return nome;
+}
+
 } // namespace
 
 class TstRetencaoAbertura : public QObject {
@@ -93,6 +127,11 @@ private slots:
     // Prazo do anterior pelo instante do servidor, nunca pelo local; cofre atrasado e cópia citada ausente não apagam.
     void prazoDoAnteriorNaAbertura_data();
     void prazoDoAnteriorNaAbertura();
+    // Só a abertura limpa: a cópia sem anterior vencida sai na abertura, e a migração de nada a migrar não apaga nada.
+    void limpezaSoNaAbertura();
+    // Prazo da cópia na abertura: pela geração (sem anterior) ou pelo R, e nunca só pelo relógio local.
+    void prazoDaCopiaNaAbertura_data();
+    void prazoDaCopiaNaAbertura();
 };
 
 void TstRetencaoAbertura::limpezaNaOrdemDadosArquivoMarca_data()
@@ -109,6 +148,10 @@ void TstRetencaoAbertura::limpezaNaOrdemDadosArquivoMarca_data()
                                                << QStringLiteral("migracao.banco_trocado");
     QTest::newRow("copia_some_entre_drops") << QByteArray("copia_some_entre_drops")
                                             << QStringLiteral("apagados=0 gravados=0 retidos=0 semcopia=1 renomeadas=0");
+    QTest::newRow("copia_corrompida_fica") << QByteArray("copia_corrompida_fica")
+                                           << QStringLiteral("apagados=0 gravados=0 retidos=0 semcopia=1 renomeadas=0");
+    QTest::newRow("integridade_com_falha_fica") << QByteArray("integridade_com_falha_fica")
+                                                << QStringLiteral("apagados=0 gravados=0 retidos=0 semcopia=1 renomeadas=0");
 }
 
 void TstRetencaoAbertura::limpezaNaOrdemDadosArquivoMarca()
@@ -137,6 +180,12 @@ void TstRetencaoAbertura::limpezaNaOrdemDadosArquivoMarca()
     }
     if (caso == "copia_some_entre_drops") {
         m.ops.copiaSomeDepoisDoPrimeiroDrop = true;
+    }
+    if (caso == "copia_corrompida_fica") {
+        m.ops.copiasCorrompidas.insert(nomeDaMarcaPrimeira(m));
+    }
+    if (caso == "integridade_com_falha_fica") {
+        m.ops.falhas.append(QStringLiteral("arquivo:integridade"));
     }
     m.ops.agoraSegundosUtc = servidor;
     m.ops.agoraLocal = localEm(48 * kHora);
@@ -168,6 +217,11 @@ void TstRetencaoAbertura::limpezaNaOrdemDadosArquivoMarca()
     } else if (caso == "copia_some_entre_drops") {
         // A cópia sumiu depois do primeiro DROP: a conferência antes do segundo DROP para o lugar, sem DROP e sem R.
         QCOMPARE(contagemDe(diario, QStringLiteral("real:drop:")), 1);
+        QCOMPARE(contagemDe(diario, QStringLiteral("arquivo:renomear:")), 0);
+        QVERIFY(m.ops.travas.empty());
+    } else if (caso == "copia_corrompida_fica" || caso == "integridade_com_falha_fica") {
+        // A cópia não passa na conferência de integridade (ou a conferência falha): o lugar fica, sem DROP e sem R.
+        QCOMPARE(contagemDe(diario, QStringLiteral("real:drop:")), 0);
         QCOMPARE(contagemDe(diario, QStringLiteral("arquivo:renomear:")), 0);
         QVERIFY(m.ops.travas.empty());
     } else {
@@ -353,6 +407,113 @@ void TstRetencaoAbertura::prazoDoAnteriorNaAbertura()
     if (caso != "anterior_48h_sai") {
         QCOMPARE(contagemDe(m.ops.diario, QStringLiteral("real:drop:")), 0);
         QCOMPARE(contagemDe(m.ops.diario, QStringLiteral("arquivo:renomear:")), 0);
+    }
+}
+
+void TstRetencaoAbertura::limpezaSoNaAbertura()
+{
+    // Mundo A: a abertura limpa o anterior vencido e a cópia sem anterior vencida, e guarda a cópia do R.
+    Mundo a;
+    anteriorGuardado(a);
+    const QByteArray orfa = plantaOrfaVencida(a);
+    a.ops.agoraSegundosUtc = servidorEm(48 * kHora);
+    a.ops.agoraLocal = localEm(48 * kHora);
+    a.ops.diario.clear();
+    ObservadorFalso observadorA{a.ops};
+    auto operacoesA = operacoesDe(a);
+    const auto resultadoA = mid::retencaoNaAbertura(operacoesA, a.catalogo, observadorA);
+    const QString textoA = textoDoAnterior(resultadoA) + QStringLiteral(" | ") + textoDasCopias(resultadoA);
+    QCOMPARE(textoA, QStringLiteral("apagados=1 gravados=0 retidos=0 semcopia=0 renomeadas=1 | removidas=1 guardadas=1 ignoradas=0"));
+    QVERIFY(!a.ops.arquivos.contains(QString::fromLatin1(orfa)));
+
+    // Mundo B, igual: a migração de nada a migrar não apaga o anterior, nem a cópia, nem sai R ou remoção.
+    Mundo b;
+    anteriorGuardado(b);
+    plantaOrfaVencida(b);
+    b.ops.agoraSegundosUtc = servidorEm(48 * kHora);
+    b.ops.agoraLocal = localEm(48 * kHora);
+    b.ops.diario.clear();
+    mid::ObservadorDaMigracao observadorB;
+    auto operacoesB = operacoesDe(b);
+    const auto migrado = mid::migrarBanco(operacoesB, b.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observadorB);
+    QVERIFY2(migrado.has_value(), "a migração de nada a migrar deu erro");
+    QCOMPARE(contagemDe(b.ops.diario, QStringLiteral("real:drop:")), 0);
+    QCOMPARE(contagemDe(b.ops.diario, QStringLiteral("arquivo:renomear:")), 0);
+    QCOMPARE(contagemDe(b.ops.diario, QStringLiteral("arquivo:remover:")), 0);
+    QVERIFY(temTabelaDoAnterior(b));
+    QCOMPARE(static_cast<int>(b.ops.arquivos.size()), 2);
+}
+
+void TstRetencaoAbertura::prazoDaCopiaNaAbertura_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::addColumn<QString>("esperado");
+    QTest::newRow("sem_anterior_vencida_sai") << QByteArray("sem_anterior_vencida_sai")
+                                              << QStringLiteral("removidas=1 guardadas=0 ignoradas=0");
+    QTest::newRow("sem_anterior_um_segundo_antes_fica") << QByteArray("sem_anterior_um_segundo_antes_fica")
+                                                        << QStringLiteral("removidas=0 guardadas=1 ignoradas=0");
+    QTest::newRow("com_r_vencida_sai") << QByteArray("com_r_vencida_sai") << QStringLiteral("removidas=1 guardadas=0 ignoradas=0");
+    QTest::newRow("citada_fica") << QByteArray("citada_fica") << QStringLiteral("removidas=0 guardadas=1 ignoradas=0");
+    QTest::newRow("fora_do_padrao_fica") << QByteArray("fora_do_padrao_fica") << QStringLiteral("removidas=0 guardadas=0 ignoradas=1");
+    QTest::newRow("relogio_local_atras_nao_remove") << QByteArray("relogio_local_atras_nao_remove")
+                                                    << QStringLiteral("removidas=0 guardadas=1 ignoradas=0");
+    QTest::newRow("insegura_ignorada") << QByteArray("insegura_ignorada") << QStringLiteral("removidas=1 guardadas=0 ignoradas=1");
+    QTest::newRow("salto_local_adiante_nao_remove") << QByteArray("salto_local_adiante_nao_remove")
+                                                    << QStringLiteral("removidas=0 guardadas=1 ignoradas=0");
+    QTest::newRow("sem_servidor_nao_remove") << QByteArray("sem_servidor_nao_remove") << QStringLiteral("teste.falha.estado:agora");
+}
+
+void TstRetencaoAbertura::prazoDaCopiaNaAbertura()
+{
+    QFETCH(QByteArray, caso);
+    QFETCH(QString, esperado);
+    Mundo m;
+    // Abertura em L = T0 + 100 dias, com o servidor em L (S = L), salvo nas linhas que dizem outro.
+    qint64 servidor = servidorEm(100 * kDia);
+    std::chrono::system_clock::time_point local = localEm(100 * kDia);
+    if (caso == "citada_fica") {
+        anteriorGuardado(m);
+        servidor = servidorEm(kHora);
+    } else {
+        realEmK1(m);
+    }
+    if (caso == "sem_anterior_vencida_sai") {
+        plantaCopia(m, nomeDeCopiaEm(localEm(68 * kDia), 0x1111111111111111ULL));
+    } else if (caso == "sem_anterior_um_segundo_antes_fica") {
+        plantaCopia(m, nomeDeCopiaEm(localEm(68 * kDia + 1), 0x1111111111111111ULL));
+    } else if (caso == "com_r_vencida_sai") {
+        const QByteArray base = nomeDeCopiaEm(localEm(60 * kDia), 0x1111111111111111ULL);
+        plantaCopia(m, nomeComREm(base, localEm(70 * kDia)));
+    } else if (caso == "fora_do_padrao_fica") {
+        plantaCopia(m, QByteArrayLiteral("notas.txt"));
+    } else if (caso == "relogio_local_atras_nao_remove") {
+        plantaCopia(m, nomeDeCopiaEm(localEm(100 * kDia + kHora), 0x1111111111111111ULL));
+    } else if (caso == "insegura_ignorada") {
+        plantaCopia(m, nomeDeCopiaEm(localEm(68 * kDia), 0x1111111111111111ULL));
+        const QByteArray insegura = nomeDeCopiaEm(localEm(68 * kDia), 0x2222222222222222ULL);
+        plantaCopia(m, insegura);
+        m.ops.removerInseguro.insert(insegura);
+    } else if (caso == "salto_local_adiante_nao_remove") {
+        // S = T0 e L = S mais 100 dias: a geração em S menos 1 h é vencida pelo relógio local, nunca pelo do servidor.
+        servidor = servidorEm(0);
+        plantaCopia(m, nomeDeCopiaEm(localEm(-kHora), 0x1111111111111111ULL));
+    } else if (caso == "sem_servidor_nao_remove") {
+        plantaCopia(m, nomeDeCopiaEm(localEm(68 * kDia), 0x1111111111111111ULL));
+        m.ops.falhas.append(QStringLiteral("estado:agora"));
+    }
+    m.ops.agoraSegundosUtc = servidor;
+    m.ops.agoraLocal = local;
+    m.ops.diario.clear();
+    ObservadorFalso observador{m.ops};
+    auto operacoes = operacoesDe(m);
+    const auto resultado = mid::retencaoNaAbertura(operacoes, m.catalogo, observador);
+    QCOMPARE(textoDasCopias(resultado), esperado);
+
+    if (caso == "fora_do_padrao_fica") {
+        QVERIFY2(m.ops.arquivos.contains(QStringLiteral("notas.txt")), "a cópia fora do padrão tem de ficar na pasta");
+    }
+    if (esperado.startsWith(QStringLiteral("removidas=0")) || esperado.startsWith(QStringLiteral("teste."))) {
+        QCOMPARE(contagemDe(m.ops.diario, QStringLiteral("arquivo:remover:")), 0);
     }
 }
 

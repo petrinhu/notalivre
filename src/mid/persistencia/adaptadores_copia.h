@@ -202,6 +202,7 @@ public:
     [[nodiscard]] Resultado<void> conferirCopia(const QByteArray& nome) override;
     [[nodiscard]] Resultado<QByteArray> renomearComR(const QByteArray& nome, std::chrono::system_clock::time_point saida) override;
     [[nodiscard]] Resultado<void> removerCopia(const QByteArray& nome) override;
+    [[nodiscard]] Resultado<void> conferirIntegridade(const QByteArray& nome) override;
 
 private:
     PastaCopias pasta_;

@@ -22,7 +22,7 @@ foreach(nome IN ITEMS
 endforeach()
 
 add_executable(tst_arquivo_copia tst_arquivo_copia.cpp)
-target_link_libraries(tst_arquivo_copia PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_warnings)
+target_link_libraries(tst_arquivo_copia PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_warnings)
 
 foreach(nome IN ITEMS
     arquivoNasceSoDoDono
@@ -44,7 +44,8 @@ foreach(nome IN ITEMS
     renomeacaoComRNuncaSobrescreve
     conferenciaDaCopiaNaoMudaNada
     remocaoNaoSegueLinkSimbolico
-    remocaoSoDeArquivoRegularDoDono)
+    remocaoSoDeArquivoRegularDoDono
+    integridadeDaCopiaListadaPeloRodape)
     nl_registra_teste_qt(NAME mid.persistencia.arquivo.${nome} COMMAND tst_arquivo_copia ${nome})
     # TIMEOUT: a FIFO sem O_NONBLOCK bloquearia o slot até outra ponta abrir (fifo(7)); o teto é a rede de segurança.
     set_tests_properties(mid.persistencia.arquivo.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!" TIMEOUT 120)
@@ -166,7 +167,9 @@ foreach(nome IN ITEMS
     limpezaNaOrdemDadosArquivoMarca
     morteNaLimpezaRefazComRConservador
     posTrocaSemResultadoRefeitaNaAbertura
-    prazoDoAnteriorNaAbertura)
+    prazoDoAnteriorNaAbertura
+    limpezaSoNaAbertura
+    prazoDaCopiaNaAbertura)
     nl_registra_teste_qt(NAME mid.persistencia.abertura.${nome} COMMAND tst_retencao_abertura ${nome})
     set_tests_properties(mid.persistencia.abertura.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()

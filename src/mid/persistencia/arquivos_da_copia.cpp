@@ -111,4 +111,13 @@ Resultado<void> ArquivosDaRetencaoEmDisco::removerCopia(const QByteArray& nome)
     return {};
 }
 
+Resultado<void> ArquivosDaRetencaoEmDisco::conferirIntegridade(const QByteArray& nome)
+{
+    auto conferida = nl::mid::persistencia::conferirIntegridadeDaCopia(pasta_, nome);
+    if (!conferida) {
+        return std::unexpected(semTextoDoServidor(conferida.error()));
+    }
+    return {};
+}
+
 } // namespace nl::mid::persistencia

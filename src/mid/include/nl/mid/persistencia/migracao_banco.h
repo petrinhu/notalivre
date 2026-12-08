@@ -151,6 +151,7 @@ public:
     [[nodiscard]] virtual Resultado<QByteArray> renomearComR(const QByteArray& nome,
                                                              std::chrono::system_clock::time_point saida) = 0;
     [[nodiscard]] virtual Resultado<void> removerCopia(const QByteArray& nome) = 0;
+    [[nodiscard]] virtual Resultado<void> conferirIntegridade(const QByteArray& nome) = 0;
 };
 
 /// Operações da migração: as seis frentes de hoje, mais o estado real, os cofres, as frentes da pré-troca (6c2), a troca

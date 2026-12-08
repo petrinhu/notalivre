@@ -571,4 +571,11 @@ std::expected<void, nl::base::Erro> removerCopia(const PastaCopias& pasta, const
     return {};
 }
 
+// Esboço do R7c (ordem 3.8, S-1): só para compilar e deixar o teste vermelho pela primeira asserção. O G7c põe a conferência
+// do rodapé depois da guarda de nome, de arquivo regular do dono e de um vínculo.
+std::expected<void, nl::base::Erro> conferirIntegridadeDaCopia(const PastaCopias& /*pasta*/, const QByteArray& /*nome*/)
+{
+    return {};
+}
+
 } // namespace nl::mid::persistencia

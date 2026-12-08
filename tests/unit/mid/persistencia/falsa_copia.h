@@ -595,6 +595,8 @@ public:
     // marca do lugar (com ou sem R) sai do mapa `arquivos`, como se alguém a tivesse apagado da pasta.
     bool copiaSomeDepoisDoPrimeiroDrop = false;
     std::set<QByteArray> removerInseguro;
+    // Integridade (ordem 3.8, S-1, opt-in): as cópias deste conjunto têm o rodapé que não confere.
+    std::set<QByteArray> copiasCorrompidas;
 
     mid::Resultado<nl::foundation::sql::Linhas> lerMarca(nl::foundation::sql::LugarAnterior lugar) override
     {
@@ -1245,6 +1247,17 @@ public:
         return {};
     }
 
+    mid::Resultado<void> conferirIntegridade(const QByteArray& nome) override
+    {
+        if (falha(QStringLiteral("arquivo:integridade"))) {
+            return std::unexpected(falsoErro("arquivo:integridade"));
+        }
+        if (copiasCorrompidas.contains(nome)) {
+            return std::unexpected(erroComCodigo("copia.arquivo_corrompido"));
+        }
+        return {};
+    }
+
     bool falha(const QString& ponto) const
     {
         if (lancar.contains(ponto)) {
@@ -1650,6 +1663,19 @@ QString textoDoAnterior(const std::expected<mid::ResumoDaRetencao, nl::base::Err
         .arg(r.retidos)
         .arg(r.anterioresSemCopia)
         .arg(r.copiasRenomeadas);
+}
+
+// Texto dos contadores da remoção de cópias (ordem 4.3, 7c): removidas, guardadas e ignoradas, ou o código do erro.
+QString textoDasCopias(const std::expected<mid::ResumoDaRetencao, nl::base::Erro>& resultado)
+{
+    if (!resultado) {
+        return QString::fromStdString(resultado.error().codigo());
+    }
+    const mid::ResumoDaRetencao& r = *resultado;
+    return QStringLiteral("removidas=%1 guardadas=%2 ignoradas=%3")
+        .arg(r.copiasRemovidas)
+        .arg(r.copiasGuardadas)
+        .arg(r.copiasIgnoradas);
 }
 
 // Linha da marca no formato do real (seis colunas, na ordem do SELECT): dona, k, N, troca, nome e resultado.

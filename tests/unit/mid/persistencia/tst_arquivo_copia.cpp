@@ -5,6 +5,7 @@
 // das partes, devolve código próprio para falta de espaço, nomeia o arquivo sem dado pessoal, recebe cada parte na hora
 // e não segue link simbólico na leitura. Escrita falsa entra pela costura de ArquivoCopiaNovo.
 
+#include <QBuffer>
 #include <QByteArray>
 #include <QDate>
 #include <QDateTime>
@@ -33,6 +34,7 @@
 
 #include <nl/base/erro.h>
 #include <nl/mid/persistencia/arquivo_copia.h>
+#include <nl/foundation/sql/copia_formato.h>
 #include <nl/mid/persistencia/pasta_copias.h>
 
 namespace mid = nl::mid::persistencia;
@@ -192,6 +194,50 @@ bool criaLink(const QString& alvo, const QString& ligacao)
     return ::symlink(alvoBruto.constData(), ligacaoBruta.constData()) == 0;
 }
 
+// Cópia de uma seção, uma coluna e uma linha, gravada pelo escritor da Foundation (o formato do rodapé, DA-3.1c.26).
+QByteArray copiaGravada()
+{
+    namespace sql = nl::foundation::sql;
+    sql::CabecalhoCopia cabecalho;
+    cabecalho.instanteUtcSegundos = 1798761600;
+    cabecalho.versaoApp = QByteArray("1.0.0");
+    cabecalho.familiaServidor = QByteArray("MySQL");
+    cabecalho.versaoServidor = QByteArray("8.4.7");
+    cabecalho.migracoes = {sql::MigracaoCopia{1, QByteArray(32, 'A')}};
+    const std::vector<sql::ColunaCopia> colunas = {sql::ColunaCopia{QByteArray("id"), sql::TipoColunaCopia::Inteiro}};
+    const sql::Linha linha{sql::Valor(qint64(7))};
+    QByteArray bytes;
+    QBuffer destino(&bytes);
+    if (!destino.open(QIODevice::WriteOnly)) {
+        return {};
+    }
+    sql::EscritorCopia escritor(destino);
+    if (!escritor.iniciar(cabecalho, 1)) {
+        return {};
+    }
+    if (!escritor.abrirSecao(QByteArray("tabela_minima"), colunas, 1)) {
+        return {};
+    }
+    if (!escritor.escreverLinha(linha) || !escritor.fecharSecao() || !escritor.terminar()) {
+        return {};
+    }
+    return bytes;
+}
+
+// "ok" ou o código do erro, para a linha de integridade (ordem 3.8, S-1).
+QString textoDaConferencia(const std::expected<void, nl::base::Erro>& resultado)
+{
+    return resultado.has_value() ? QStringLiteral("ok") : QString::fromStdString(resultado.error().codigo());
+}
+
+// Nome com R, no formato de renomearCopiaComR (o carimbo é fixo: o slot não depende dele).
+QByteArray nomeComRFixo(const QByteArray& nome)
+{
+    QString comR = QString::fromLatin1(nome).chopped(QStringLiteral(".nlcopia").size());
+    comR += QStringLiteral("-R20261201T000000Z.nlcopia");
+    return comR.toLatin1();
+}
+
 } // namespace
 
 class TstArquivoCopia : public QObject
@@ -221,6 +267,8 @@ private slots:
     void conferenciaDaCopiaNaoMudaNada_data();
     void remocaoNaoSegueLinkSimbolico();
     void remocaoSoDeArquivoRegularDoDono();
+    void integridadeDaCopiaListadaPeloRodape_data();
+    void integridadeDaCopiaListadaPeloRodape();
     void remocaoSoDeArquivoRegularDoDono_data();
 };
 
@@ -801,6 +849,69 @@ void TstArquivoCopia::remocaoSoDeArquivoRegularDoDono()
     if (caso == QStringLiteral("hardlink_nao_remove")) {
         QCOMPARE(lerArquivo(caminhoRegular), conteudo);
     }
+}
+
+void TstArquivoCopia::integridadeDaCopiaListadaPeloRodape_data()
+{
+    QTest::addColumn<QString>("caso");
+    QTest::addColumn<QString>("esperado");
+    QTest::newRow("truncada") << QStringLiteral("truncada") << QStringLiteral("integra=ok alterada=copia.arquivo_corrompido");
+    QTest::newRow("byte_trocado") << QStringLiteral("byte_trocado") << QStringLiteral("integra=ok alterada=copia.arquivo_corrompido");
+    QTest::newRow("com_r_truncada") << QStringLiteral("com_r_truncada") << QStringLiteral("integra=ok alterada=copia.arquivo_corrompido");
+}
+
+void TstArquivoCopia::integridadeDaCopiaListadaPeloRodape()
+{
+    // Conferência pelo rodapé (ordem 3.8, S-1): a cópia íntegra passa; a truncada ou com um byte trocado é recusada.
+    QFETCH(QString, caso);
+    QFETCH(QString, esperado);
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto pasta = mid::abrirPastaCopias(caminhoDaPasta(tmp));
+    QVERIFY2(pasta.has_value(), qPrintable(codigoDe(pasta)));
+
+    // Montagem: a cópia íntegra passa mesmo na conferência do formato, senão o teste não prova nada.
+    const QByteArray bytes = copiaGravada();
+    QVERIFY2(!bytes.isEmpty(), "a cópia de teste tem de ser gravada pelo escritor da Foundation");
+    QByteArray paraLeitura = bytes;
+    QBuffer leitor(&paraLeitura);
+    QVERIFY(leitor.open(QIODevice::ReadOnly));
+    QVERIFY2(nl::foundation::sql::conferirArquivoCopia(leitor).has_value(), "a cópia íntegra tem de passar no rodapé");
+
+    const QString pastaPath = caminhoDaPasta(tmp);
+    const auto integra = mid::nomeDaCopia(instanteUtc(2026, 11, 28, 18, 39, 0), 0x0001020304050607ULL);
+    const auto estragada = mid::nomeDaCopia(instanteUtc(2026, 11, 28, 18, 39, 0), 0x3333333333333333ULL);
+    QByteArray nomeIntegra = integra.texto().toLatin1();
+    QByteArray nomeEstragada = estragada.texto().toLatin1();
+    QByteArray alterada = bytes;
+    if (caso == QStringLiteral("truncada")) {
+        alterada.chop(1);
+    } else if (caso == QStringLiteral("byte_trocado")) {
+        const qsizetype meio = alterada.size() / 2;
+        alterada[meio] = static_cast<char>(alterada[meio] ^ 0x01);
+    } else if (caso == QStringLiteral("com_r_truncada")) {
+        nomeIntegra = nomeComRFixo(nomeIntegra);
+        nomeEstragada = nomeComRFixo(nomeEstragada);
+        alterada.chop(1);
+    }
+
+    // Pré-condição da fixture: a cópia alterada tem de ser recusada pelo leitor real do rodapé, antes de qualquer conferência.
+    QByteArray paraLeituraAlterada = alterada;
+    QBuffer leitorAlterada(&paraLeituraAlterada);
+    QVERIFY(leitorAlterada.open(QIODevice::ReadOnly));
+    QVERIFY2(!nl::foundation::sql::conferirArquivoCopia(leitorAlterada).has_value(),
+             "a cópia alterada tem de ser recusada pelo rodapé (pré-condição da fixture)");
+
+    QVERIFY2(gravaArquivo(pastaPath + QStringLiteral("/") + QString::fromLatin1(nomeIntegra), bytes),
+             "a cópia íntegra tem de ser gravada");
+    QVERIFY2(gravaArquivo(pastaPath + QStringLiteral("/") + QString::fromLatin1(nomeEstragada), alterada),
+             "a cópia alterada tem de ser gravada");
+    const auto conferidaIntegra = mid::conferirIntegridadeDaCopia(*pasta, nomeIntegra);
+    const auto conferidaAlterada = mid::conferirIntegridadeDaCopia(*pasta, nomeEstragada);
+    const QString texto = QStringLiteral("integra=%1 alterada=%2")
+                              .arg(textoDaConferencia(conferidaIntegra))
+                              .arg(textoDaConferencia(conferidaAlterada));
+    QCOMPARE(texto, esperado);
 }
 
 QTEST_APPLESS_MAIN(TstArquivoCopia)

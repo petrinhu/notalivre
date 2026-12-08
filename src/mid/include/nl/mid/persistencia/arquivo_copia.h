@@ -141,6 +141,11 @@ abrirCopiaParaLeitura(const PastaCopias& pasta, const NomeDaCopia& nome)
 /// copia.leitura (falha ao abrir o nome para a conferência que não seja ENOENT).
 [[nodiscard]] std::expected<void, nl::base::Erro> conferirCopia(const PastaCopias& pasta, const QByteArray& nome);
 
+/// Conferência de integridade da cópia `nome` (ordem 3.8, S-1): nome do padrão (com ou sem R), arquivo regular do dono com um
+/// vínculo, e SHA-256 do corpo contra o rodapé (conferirArquivoCopia). Erros, todos sem caminho: copia.nome_fora_do_padrao,
+/// copia.ausente, copia.arquivo_inseguro, copia.leitura e copia.arquivo_corrompido. Só lê; nunca muda nada.
+[[nodiscard]] std::expected<void, nl::base::Erro> conferirIntegridadeDaCopia(const PastaCopias& pasta, const QByteArray& nome);
+
 /// Remove a cópia `nome` só se for do padrão (com ou sem R) e arquivo regular do dono com um vínculo só, conferido de
 /// novo logo antes. Nunca segue link. Erros, todos sem caminho: copia.nome_fora_do_padrao, copia.ausente,
 /// copia.arquivo_inseguro, copia.leitura (falha ao abrir o nome para a conferência que não seja ENOENT), copia.gravacao
