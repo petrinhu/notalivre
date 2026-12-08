@@ -45,6 +45,10 @@ namespace nl::mid::persistencia {
 /// devolve o erro como veio em todos os casos).
 [[nodiscard]] nl::base::Erro erroDaTroca(const nl::base::Erro& erro);
 
+/// Átomo puro da gravação do resultado na marca do anterior (NL-3.1d, 6c3c): uma linha afetada passa; zero linhas passa só se a
+/// releitura trouxer o valor esperado; qualquer outro caso é migracao.resultado_invalido (esboço do R: só uma linha passa).
+[[nodiscard]] Resultado<void> gravacaoDoResultadoConfere(std::uint64_t afetadas, std::optional<int> lidoDepois, int esperado);
+
 /// As n primeiras migrações embutidas, para migrarAsPrimeiras. n além da lista recusa com copia.schema_mais_novo (um
 /// first() além do tamanho de um std::span é comportamento indefinido, por isso a checagem é antes).
 [[nodiscard]] std::expected<std::span<const nl::foundation::sql::MigracaoEmbutida>, nl::base::Erro>

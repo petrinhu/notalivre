@@ -338,6 +338,17 @@ nl::base::Erro erroDaTroca(const nl::base::Erro& erro)
     return erro;
 }
 
+// Átomo da gravação do resultado (NL-3.1d, 6c3c). Esboço do R: reproduz o `!= 1` de hoje, só uma linha afetada passa.
+Resultado<void> gravacaoDoResultadoConfere(std::uint64_t afetadas, std::optional<int> lidoDepois, int esperado)
+{
+    static_cast<void>(lidoDepois);
+    static_cast<void>(esperado);
+    if (afetadas == 1) {
+        return {};
+    }
+    return std::unexpected(Erro{"migracao.resultado_invalido", std::nullopt, "a marca do anterior não recebeu o resultado da conferência"});
+}
+
 namespace {
 
 // Volta a espera ao padrão do servidor na exceção: exceção secundária dessa volta é engolida, a primária segue (T3).

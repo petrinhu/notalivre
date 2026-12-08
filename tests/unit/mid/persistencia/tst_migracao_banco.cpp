@@ -380,6 +380,8 @@ private slots:
     void leituraDoPosTrocaFalhaSemResultado();
     void erroNaTrocaReleOEstado_data();
     void erroNaTrocaReleOEstado();
+    void descarteFalhaDepoisDaTrocaMantemOResultado_data();
+    void descarteFalhaDepoisDaTrocaMantemOResultado();
 };
 
 void TstMigracaoBanco::semConfirmacaoNaoMigra()
@@ -1750,6 +1752,41 @@ void TstMigracaoBanco::erroNaTrocaReleOEstado()
              "a releitura do estado tem de vir depois do real:troca:");
     QVERIFY(mundo.ops.travas.empty());
     QVERIFY(mundo.ops.nomesTemp().isEmpty());
+}
+
+void TstMigracaoBanco::descarteFalhaDepoisDaTrocaMantemOResultado_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::addColumn<QString>("esperado");
+    QTest::addColumn<QString>("gravado");
+    QTest::newRow("migrado") << QByteArray("migrado") << QStringLiteral("migrado") << QStringLiteral("real:resultado:primeiro:aprovada");
+    QTest::newRow("retido") << QByteArray("retido") << QStringLiteral("migrado_retido") << QStringLiteral("real:resultado:primeiro:retido");
+}
+
+void TstMigracaoBanco::descarteFalhaDepoisDaTrocaMantemOResultado()
+{
+    QFETCH(QByteArray, caso);
+    QFETCH(QString, esperado);
+    QFETCH(QString, gravado);
+    Mundo mundo;
+    realEmK1(mundo);
+    ObservadorFalso observador{mundo.ops};
+    // Falha posta em P7: depois de P7, temp:ler só é lido pelo descarte do temporário (medido na sonda do caminho feliz).
+    observador.mudaEm = mid::PontoDaMigracao::P7;
+    if (caso == "retido") {
+        observador.mudanca = [](FalsaOperacoes& ops) {
+            ops.tabelaOrigem("t_itens")->linhas[0][1] = sql::Valor(QByteArray("trocada"));
+            ops.falhas << QStringLiteral("temp:ler");
+        };
+    } else {
+        observador.mudanca = [](FalsaOperacoes& ops) { ops.falhas << QStringLiteral("temp:ler"); };
+    }
+    auto operacoes = operacoesDe(mundo);
+    const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    // Primeira asserção: a falha do descarte depois da troca não derruba o desfecho da migração.
+    QCOMPARE(textoDaMigracao(resultado), esperado);
+    QCOMPARE(entradasComPrefixo(mundo.ops.diario, QStringLiteral("real:resultado:")), (QStringList{gravado}));
+    QVERIFY(mundo.ops.travas.empty());
 }
 
 QTEST_APPLESS_MAIN(TstMigracaoBanco)

@@ -80,6 +80,7 @@ private slots:
     void ehDdlDoRealAceitaSoOsLiterais();
     void trocaSoComOLiteralDoPar();
     void esperaDoRenameViraTrocaOcupada();
+    void resultadoRegravadoComOMesmoValorConfere();
     void primeirasEmbutidasRecusaAlemDoSchema();
     void marcaDoLeitorSoAceitaDezesseisBytes();
     void marcaDoLeitorSoAceitaDezesseisBytes_data();
@@ -319,6 +320,31 @@ void TstAdaptadoresCopia::esperaDoRenameViraTrocaOcupada()
     const nl::base::Erro execucao{"sql.execucao", std::nullopt, "falha de execução"};
     const std::string resposta = mid::erroDaTroca(esgotada).codigo() + " " + mid::erroDaTroca(execucao).codigo();
     QCOMPARE(QByteArray::fromStdString(resposta), QByteArray("migracao.troca_ocupada sql.execucao"));
+}
+
+void TstAdaptadoresCopia::resultadoRegravadoComOMesmoValorConfere()
+{
+    // Casos (linhas afetadas, valor lido depois, valor esperado), em ordem. Respostas juntadas numa QCOMPARE só.
+    const auto veredicto = [](std::uint64_t afetadas, std::optional<int> lido, int esperado) -> std::string {
+        auto conferido = mid::gravacaoDoResultadoConfere(afetadas, lido, esperado);
+        return conferido ? std::string("ok") : conferido.error().codigo();
+    };
+    const std::string partes[] = {
+        veredicto(1, std::nullopt, 1),
+        veredicto(0, 1, 1),
+        veredicto(0, 2, 1),
+        veredicto(0, std::nullopt, 1),
+        veredicto(2, std::nullopt, 1),
+    };
+    std::string resposta;
+    for (const std::string& parte : partes) {
+        if (!resposta.empty()) {
+            resposta += ' ';
+        }
+        resposta += parte;
+    }
+    QCOMPARE(QByteArray::fromStdString(resposta),
+             QByteArray("ok ok migracao.resultado_invalido migracao.resultado_invalido migracao.resultado_invalido"));
 }
 
 void TstAdaptadoresCopia::primeirasEmbutidasRecusaAlemDoSchema()
