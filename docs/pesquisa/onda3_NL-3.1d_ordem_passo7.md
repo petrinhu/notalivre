@@ -14,6 +14,7 @@ Caetano (CTO), 08/12/2026, em modo autônomo do líder. Worktree `worktrees/NL-3
 | Parte | Camada | Assunto |
 |---|---|---|
 | 7a | Mid (arquivo) | a listagem da pasta de cópias, a renomeação com R por `renameat2` com `RENAME_NOREPLACE` e a remoção por `unlinkat`, só de nome do padrão e só de arquivo regular do dono, com um só vínculo, conferido de novo logo antes; um único sítio de `renameat2` para a publicação e para o R |
+| 7a2 | Mid (arquivo) | ressalvas da revisão do G7a (seção 2.5): `O_PATH` na conferência, `nomeComR` que confere o nome novo, ENOENT como `copia.ausente`, `DIR` em `unique_ptr`, comentários; sete linhas novas; nenhuma assinatura pública muda |
 | 7b | Mid (orquestração) | `retencaoNaAbertura`: trava da base, leitura do estado e travas extraídas do `migrarBanco` (L-17), pós-troca refeita antes de tudo (P7), limpeza do anterior vencido na ordem dados, R, marca, com posse e banco conferidos antes de cada DROP e do R, e só com a cópia citada presente; a refeitura conservadora depois de morte (P8); as frentes `LimpezaNoReal` e `ArquivosDaRetencao` e o adaptador real do DROP do anterior |
 | 7c | Mid (orquestração) | a remoção das cópias vencidas na abertura, pelo relógio local e pelo do servidor juntos (seção 16, ponto L2), e a prova de que só a abertura limpa |
 | 7d | Mid (log) | a trilha de cada remoção no log (evento `migracao.limpeza`, seção 16, ponto L3) |
@@ -40,7 +41,7 @@ Pare e devolva ao CTO se: `literaisDoDropDoAnterior` não devolver a marca como 
 - `fdopendir(3p)`, man7.org (https://man7.org/linux/man-pages/man3/fdopendir.3p.html): depois do `fdopendir`, "the file descriptor is under the control of the system", e o `closedir` o fecha; o deslocamento do descritor no momento da chamada decide as entradas lidas. Consequência (ressalva S7): a listagem abre um descritor próprio da pasta, `openat(pasta, ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)`, que nasce no início e não divide deslocamento com o `PastaCopias`; sem `dup`, sem `lseek`.
 - Corrida entre a conferência e o `unlinkat` ou o `renameat2` (ressalva S6): a pasta é 0700 e do dono (`pasta_copias.h`). A conferência abre o nome com `O_NOFOLLOW`, confere o descritor por `fstat` e, logo antes do `unlinkat` ou do `renameat2`, repete `fstatat` sem seguir link e compara `st_dev` e `st_ino`. A janela que sobra, entre o último `fstatat` e a chamada, só um processo do próprio usuário usa. Residual BAIXO, declarado (decisão 12), para a ADR-0010 do passo 13.
 - MySQL e MariaDB: o DROP TABLE espera o metadata lock como o RENAME (mesmas fontes da ordem do 6c, seção 1); por isso o DROP do anterior usa a mesma espera limitada do `TrocaSqlNoReal` (decisão 8). Os literais `DROP TABLE nl_ant_<tabela>` não levam nome de banco (`copia_catalogo.h:130-160`): valem para o banco da conexão, que por isso é conferido antes de cada DROP (ressalvas S2 e E2; DA-3.1d.7, "o banco da conexão, conferido logo antes").
-- NL-I.434, M3: FATO, `tst_arquivo_copia.cpp:166` fixa o umask em 0 (`UmaskZero`) desde `5200561` (NL-3.1c, passo 3), antes do parecer do CISO de 29/11/2026; com umask 0, o mutante `0644` cria o arquivo com 0644 e o `QCOMPARE(modoDe(arquivo), 0600)` o mata, qualquer que seja o umask do runner. A 7a não muda o slot; o Narciso confirma essa leitura na revisão da 7a (decisão 11).
+- NL-I.434, M3: FATO, `tst_arquivo_copia.cpp:231` (era `:166` antes da 7a) fixa o umask em 0 (`UmaskZero`) desde `5200561` (NL-3.1c, passo 3), antes do parecer do CISO de 29/11/2026; com umask 0, o mutante `0644` cria o arquivo com 0644 e o `QCOMPARE(modoDe(arquivo), 0600)` o mata, qualquer que seja o umask do runner. A 7a não muda o slot; o Narciso confirma essa leitura na revisão da 7a (decisão 11).
 
 ## 2. Parte 7a (Mid): listagem, renomeação com R e remoção
 
@@ -62,14 +63,14 @@ Nomes são `QByteArray` em toda a camada nova (E6): `lerNomeDaCopia` recebe `QBy
 Quatro funções públicas novas em `arquivo_copia.h`, implementadas em `arquivo_copia.cpp` (que inclui o cabeçalho privado `retencao.h`, como `.cpp` do mesmo alvo; o cabeçalho público não o inclui, NF-02):
 
 - `[[nodiscard]] std::expected<std::vector<QByteArray>, nl::base::Erro> listarCopias(const PastaCopias& pasta);` Todos os nomes da pasta, menos `.` e `..`, em ordem crescente de bytes, sem filtro (o filtro é da retenção). Descritor próprio por `openat(pasta.descritor(), ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)`, `fdopendir`, `readdir`, `closedir` (S7). Falha: `copia.leitura` ("não foi possível ler a pasta das cópias"), sem caminho.
-- `[[nodiscard]] std::expected<QByteArray, nl::base::Erro> renomearCopiaComR(const PastaCopias& pasta, const QByteArray& nome, std::chrono::system_clock::time_point saida);` Na ordem: (1) `lerNomeDaCopia(nome)` válido e sem R; senão `copia.nome_fora_do_padrao` ("o nome não é de uma cópia do app; nada foi mudado"). (2) `conferirEntradaRegularDoDono` (abaixo). (3) Nome novo: o nome sem `.nlcopia`, mais `-R`, mais `textoDoInstanteUtc(saida)`, mais `.nlcopia`. (4) `mesmaEntrada` (abaixo), e então `renomearSemSobrescrever`: EEXIST é `copia.destino_existe` ("já existe uma cópia com esse nome; nada foi mudado"); qualquer outro errno, EINVAL inclusive, passa por `erroDeGravacao(errno)` de hoje (ENOSPC e EDQUOT viram `copia.sem_espaco`; o resto, `copia.gravacao`) (E10). (5) `fsync` da pasta; falha depois do nome trocado passa por `erroDeGravacao` e o nome novo fica. Devolve o nome novo.
+- `[[nodiscard]] std::expected<QByteArray, nl::base::Erro> renomearCopiaComR(const PastaCopias& pasta, const QByteArray& nome, std::chrono::system_clock::time_point saida);` Na ordem: (1) `lerNomeDaCopia(nome)` válido e sem R; senão `copia.nome_fora_do_padrao` ("o nome não é de uma cópia do app; nada foi mudado"). (2) `conferirEntradaRegularDoDono` (abaixo). (3) Nome novo: o nome sem `.nlcopia`, mais `-R`, mais `textoDoInstanteUtc(saida)`, mais `.nlcopia` (**nota da 7a2:** a partir do G7a2, pelo átomo `nomeComR`, que confere o nome novo, seção 2.5, itens 3 e 8). (4) `mesmaEntrada` (abaixo), e então `renomearSemSobrescrever`: EEXIST é `copia.destino_existe` ("já existe uma cópia com esse nome; nada foi mudado"); qualquer outro errno, EINVAL inclusive, passa por `erroDeGravacao(errno)` de hoje (ENOSPC e EDQUOT viram `copia.sem_espaco`; o resto, `copia.gravacao`) (E10). (5) `fsync` da pasta; falha depois do nome trocado passa por `erroDeGravacao` e o nome novo fica. Devolve o nome novo.
 - `[[nodiscard]] std::expected<void, nl::base::Erro> conferirCopia(const PastaCopias& pasta, const QByteArray& nome);` Só leitura (S5, usada pelo pré-voo da 7b): `lerNomeDaCopia(nome)` válido, com ou sem R, senão `copia.nome_fora_do_padrao`; e `conferirEntradaRegularDoDono`.
 - `[[nodiscard]] std::expected<void, nl::base::Erro> removerCopia(const PastaCopias& pasta, const QByteArray& nome);` Na ordem: (1) `lerNomeDaCopia(nome)` válido, com ou sem R; senão `copia.nome_fora_do_padrao`. (2) `conferirEntradaRegularDoDono`. (3) `mesmaEntrada`, e então `unlinkat(pasta, nome, 0)`; falha passa por `erroDeGravacao`. (4) `fsync` da pasta; falha passa por `erroDeGravacao` (o nome já saiu).
 
 **Átomos (NF-32, L-17), em `arquivo_copia.cpp`:**
 - `renomearSemSobrescrever(int descritorDaPasta, const std::string& de, const std::string& para) -> int` (0 ou o errno): o **único** `renameat2` do arquivo, usado pelo caminho alternativo de `publicar` (`:285-287` hoje) e por `renomearCopiaComR`. O D19 do 12b muta este sítio e morre por `fallbackNuncaSobrescreve` e por `renomeacaoComRNuncaSobrescreve`.
 - `textoDoInstanteUtc(std::chrono::system_clock::time_point) -> QByteArray` (`AAAAMMDDTHHMMSSZ`): usado por `nomeDaCopia` e pelo nome com R.
-- `conferirEntradaRegularDoDono(int descritorDaPasta, const std::string& nome) -> std::expected<IdentidadeDaEntrada, Erro>` (S6, S8): `openat(pasta, nome, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)`; ENOENT é `copia.ausente`; ELOOP é `copia.arquivo_inseguro`; `fstat` no descritor: não regular, outro dono ou `st_nlink` diferente de 1 é `copia.arquivo_inseguro`; fecha o descritor; devolve `IdentidadeDaEntrada{st_dev, st_ino}`. Abrir diretório com `O_RDONLY` é permitido e cai no "não regular".
+- `conferirEntradaRegularDoDono(int descritorDaPasta, const std::string& nome) -> std::expected<IdentidadeDaEntrada, Erro>` (S6, S8): `openat(pasta, nome, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)` (**nota da 7a2:** a partir do G7a2, `O_PATH | O_NOFOLLOW | O_CLOEXEC`, seção 2.5, item 4); ENOENT é `copia.ausente`; ELOOP é `copia.arquivo_inseguro`; `fstat` no descritor: não regular, outro dono ou `st_nlink` diferente de 1 é `copia.arquivo_inseguro`; fecha o descritor; devolve `IdentidadeDaEntrada{st_dev, st_ino}`. Abrir diretório com `O_RDONLY` é permitido e cai no "não regular".
 - `mesmaEntrada(int descritorDaPasta, const std::string& nome, IdentidadeDaEntrada) -> std::expected<void, Erro>`: `fstatat(..., AT_SYMLINK_NOFOLLOW)` logo antes da chamada; `st_dev` ou `st_ino` diferente, ou erro, é `copia.arquivo_inseguro`.
 
 As âncoras do `mutante_copia.sh` em `arquivo_copia.cpp` não mudam de texto nem aparecem de novo (E12). M3: `'constexpr mode_t modoArquivoPrivado = 0600;'`. M4: `'if (::linkat(AT_FDCWD, origem.c_str(), e.descritorDaPasta_, destino.c_str(), AT_SYMLINK_FOLLOW) != 0) {'`. O executor confere com `grep -c -F` que cada uma dá 1, antes e depois.
@@ -90,6 +91,42 @@ Arquivo de outro dono não se monta sem root: fica pela leitura do diff, com a m
 
 - **R7a:** os cinco slots e as cinco entradas de CMake; as quatro funções declaradas, com esboço: a listagem devolve vetor vazio, as outras três devolvem `copia.nao_implementado` (E11). Esperado: **15 linhas vermelhas pela primeira asserção** (1 + 4 + 3 + 1 + 6), o resto verde, nenhuma nascida verde.
 - **G7a:** o código e os átomos da 2.2, sem mudar teste; o CI do G mostra os 17 mutantes da cópia mortos (M3 e M4 inclusive). Pisos na seção 8.
+
+### 2.5 Parte 7a2 (Mid): ressalvas da revisão de segurança do G7a (decisão do CTO, 08/12/2026)
+
+Revisão do Narciso sobre o G7a (`7accd78`): sem achado bloqueante, dez itens. **Não muda assinatura pública:** `listarCopias`, `conferirCopia`, `renomearCopiaComR` e `removerCopia` ficam como estão, com os mesmos códigos; o R7b, que corre sobre `7accd78`, não é afetado. A 7a2 entra depois do G7b, ou antes dele se o main preferir, sem tocar arquivo da 7b. Arquivos: `src/mid/include/nl/mid/persistencia/arquivo_copia.h`, `src/mid/persistencia/arquivo_copia.cpp`, `tests/unit/mid/persistencia/tst_arquivo_copia.cpp`; no G, os dois arquivos de piso. As âncoras M3 e M4 continuam com contagem 1.
+
+| Item | Decisão | Onde |
+|---|---|---|
+| 1 (média) renomeação e conferência sem prova de não regular e de segundo vínculo | par R7a2/G7a2, linhas de cobertura | abaixo |
+| 2 (média-baixa) cabeçalho sem `copia.leitura`, `copia.sem_espaco`, o `fsync` depois da mudança e a regra de um vínculo | só texto, no G7a2 | comentários de `arquivo_copia.h` das quatro funções |
+| 3 (baixa-média) nome de destino não conferido | par R7a2/G7a2 | átomo `nomeComR`, com o item 8 |
+| 4 (baixa-média) `O_RDONLY` na conferência (modo 000 nunca sai; FIFO ou dispositivo aberto de verdade) | par R7a2/G7a2 | `O_PATH | O_NOFOLLOW | O_CLOEXEC`; o `fstat` vale no descritor `O_PATH`, e um link aberto assim é o próprio link (`S_IFLNK`), que cai em `copia.arquivo_inseguro` como hoje; o `ELOOP` deixa de existir nesse caminho |
+| 5 (baixa) ENOENT no meio vira `copia.gravacao` ou `copia.arquivo_inseguro` | só código, no G7a2, sem linha | ENOENT do `renameat2`, do `unlinkat` e do `fstatat` de `mesmaEntrada` vira `copia.ausente`; a corrida não se monta em unidade, e a mudança só troca o código de um erro que já é erro |
+| 6 (baixa) comentário "nada entre `mesmaEntrada` e o `renameat2`" falso | só código, no G7a2 | a conversão do nome novo para `std::string` sai para antes de `mesmaEntrada` |
+| 7 (baixa) `bad_alloc` pula o `closedir` | só código, no G7a2 | `std::unique_ptr<DIR, decltype(&closedir)>`; sem teste (a falta de memória não se simula em unidade) |
+| 8 (baixa, NF-32) `renomearCopiaComR` com cinco assuntos | par R7a2/G7a2, com o item 3 | `nomeComR(const QByteArray& nome, std::chrono::system_clock::time_point saida) -> std::expected<QByteArray, Erro>`: monta o nome e exige `lerNomeDaCopia(novo)` com `saidaDoAnterior` presente; senão `copia.nome_fora_do_padrao` |
+| 9 (baixa) janela residual só na ordem | só comentário, no G7a2 | acima de `renomearCopiaComR` e de `removerCopia`: a janela entre o último `fstatat` e a chamada, pasta 0700 do dono, decisão 12 desta ordem e ADR-0010 do passo 13 |
+| 10 (baixa, doc) linha velha e o M3 em `AUDITORIAS.md:119` e na ADR-0009 (`:86`) | linha da ordem corrigida aqui (seção 1); o resto ao passo 13 | `AUDITORIAS.md` e a ADR-0009 mudam quando a NL-I.434 fechar, depois do aceite do Narciso (decisão 11) |
+
+**Linhas novas (R7a2), todas em slots que já existem (cada uma conta 1, sem entrada nova de CTest):**
+
+| Slot | Linha nova | Montagem | Primeira asserção (esperado exato) | Depois | No G7a |
+|---|---|---|---|---|---|
+| `renomeacaoComRNuncaSobrescreve` | `diretorio` | subpasta com nome do padrão sem R | `copia.arquivo_inseguro` | a subpasta segue com o mesmo nome | verde (cobertura) |
+| idem | `fifo` | `mkfifo` com nome do padrão sem R | `copia.arquivo_inseguro` | a FIFO segue com o mesmo nome | verde (cobertura) |
+| idem | `hardlink_nao_renomeia` | cópia gravada e um segundo vínculo dela, por `link`, com outro nome do padrão | `copia.arquivo_inseguro` | os dois nomes seguem, com o conteúdo de antes | verde (cobertura) |
+| idem | `saida_fora_da_faixa` | cópia gravada; `saida` = 10000-01-01 00:00:00 UTC | `copia.nome_fora_do_padrao` | o nome de antes segue, e nenhum nome com `-R` existe | **vermelha** (o G7a renomeia para um nome fora do padrão) |
+| `conferenciaDaCopiaNaoMudaNada` | `diretorio` | subpasta com nome do padrão | `copia.arquivo_inseguro` | a pasta lista os mesmos nomes de antes | verde (cobertura) |
+| idem | `hardlink` | cópia gravada e um segundo vínculo dela | `copia.arquivo_inseguro` | idem | verde (cobertura) |
+| `remocaoSoDeArquivoRegularDoDono` | `sem_permissao_de_leitura` | cópia gravada e depois `chmod 000` | `<ok>` | o arquivo sumiu | **vermelha** (o `O_RDONLY` do G7a dá EACCES) |
+
+**Prova das cinco de cobertura (molde do 6c1b):** rodam no host, pela trava, sobre a árvore do R7a (`66502d8`), cujo esboço devolve `copia.nao_implementado`: lá ficam vermelhas pela primeira asserção; no G7a, verdes. Os dois resultados vão no relatório. Não é sabotagem: usa o vermelho que já existe.
+
+**`sem_permissao_de_leitura` e o usuário do CI:** root ignora o modo 000 (`CAP_DAC_OVERRIDE`), e a linha ficaria verde no G7a se o teste rodar como root. O executor confere com que usuário os testes de unidade rodam no CI; se for root, a linha fica (ela continua certa), e a prova do vermelho é a do host, como usuário comum, gravada no relatório.
+
+- **R7a2:** as sete linhas; nenhum esboço novo. Esperado: **2 vermelhas pela primeira asserção** sobre o G7a (`saida_fora_da_faixa` e `sem_permissao_de_leitura`), mais as 5 de cobertura provadas sobre o R7a.
+- **G7a2:** `nomeComR`, o `O_PATH`, o ENOENT como `copia.ausente`, o `unique_ptr` do `DIR`, a ordem da conversão e os comentários dos itens 2 e 9, sem mudar teste. Pisos na seção 8.
 
 ## 3. Parte 7b (Mid): a abertura, o anterior e a pós-troca refeita
 
@@ -240,9 +277,10 @@ Regra do cabeçalho de `tests/funcoes_esperadas_por_distro.txt`: entrada nova co
 | Parte | Conta | Vermelhas no R | Nativo | Flatpak | `piso_suite` |
 |---|---|---|---|---|---|
 | 7a | `listagemTrazOsNomesDaPasta` 3; `renomeacaoComRNuncaSobrescreve` 4 + 2 = 6; `conferenciaDaCopiaNaoMudaNada` 3 + 2 = 5; `remocaoNaoSegueLinkSimbolico` 3; `remocaoSoDeArquivoRegularDoDono` 6 + 2 = 8; total +25 | 15 | 2773 | 2491 | 560 |
-| 7b | `limpezaNaOrdemDadosArquivoMarca` 5 + 2 = 7; `morteNaLimpezaRefazComRConservador` 2 + 2 = 4; `posTrocaSemResultadoRefeitaNaAbertura` 3 + 2 = 5; `prazoDoAnteriorNaAbertura` 8 + 2 = 10; `dropDoAnteriorSoComOLiteralDaVersao` 3; `esperaDoDropViraLimpezaOcupada` 3; total +32 | 20 (5 + 2 + 3 + 8 + 1 + 1) | 2805 | 2523 | 566 |
-| 7c | `limpezaSoNaAbertura` 3; `prazoDaCopiaNaAbertura` 9 + 2 = 11; total +14 | 10 | 2819 | 2537 | 568 |
-| 7d | `limpezaDeixaTrilhaNoLog` 3 + 2 = 5; `camposDaLimpezaSoDaAllowlist` 3; total +8 | 4 | 2827 | 2545 | 570 |
+| 7a2 | sete linhas novas em entradas existentes; total +7 | 2 (mais 5 de cobertura provadas sobre o R7a) | 2780 | 2498 | 560 |
+| 7b | `limpezaNaOrdemDadosArquivoMarca` 5 + 2 = 7; `morteNaLimpezaRefazComRConservador` 2 + 2 = 4; `posTrocaSemResultadoRefeitaNaAbertura` 3 + 2 = 5; `prazoDoAnteriorNaAbertura` 8 + 2 = 10; `dropDoAnteriorSoComOLiteralDaVersao` 3; `esperaDoDropViraLimpezaOcupada` 3; total +32 | 20 (5 + 2 + 3 + 8 + 1 + 1) | 2812 | 2530 | 566 |
+| 7c | `limpezaSoNaAbertura` 3; `prazoDaCopiaNaAbertura` 9 + 2 = 11; total +14 | 10 | 2826 | 2544 | 568 |
+| 7d | `limpezaDeixaTrilhaNoLog` 3 + 2 = 5; `camposDaLimpezaSoDaAllowlist` 3; total +8 | 4 | 2834 | 2552 | 570 |
 
 Todos ESTIMADOS. O executor confirma por script, antes do G, que `tst_arquivo_copia`, `tst_retencao_abertura` e `tst_adaptadores_copia` rodam no Flatpak (nenhuma linha em `flatpak/testes_fora_do_flatpak.txt`) e recalcula; o run mede.
 
