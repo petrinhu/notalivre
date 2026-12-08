@@ -120,11 +120,24 @@ struct EventoDaMigracao {
     qint64 duracaoMs = 0;
 };
 
-/// Frente do registro de eventos da migração (NL-3.1d, 6c4, 1 método). No produto é o adaptador sobre o Log da Foundation.
+/// Ação da limpeza do anterior e das cópias (NL-3.1d, 7d, seção 16 ponto L3): nome fixo, sem tabela, arquivo nem valor.
+enum class AcaoDaLimpeza { ApagarTabelaDoAnterior, RenomearCopia, ApagarMarcaDoAnterior, RemoverCopia, LugarParado };
+
+/// Evento de log da limpeza (NL-3.1d, 7d): lugar 1 ou 2 (0 para cópia sem anterior), instante do servidor e o código
+/// do Erro (vazio no sucesso). Nenhum nome, caminho, banco ou valor entra aqui.
+struct EventoDaLimpeza {
+    AcaoDaLimpeza acao;
+    int lugar = 0;
+    qint64 instanteServidor = 0;
+    QByteArray codigo;
+};
+
+/// Frente do registro de eventos da migração (NL-3.1d, 6c4, 2 métodos, 7d). No produto é o adaptador sobre o Log da Foundation.
 class RegistroDaMigracao {
 public:
     virtual ~RegistroDaMigracao() = default;
     virtual void registrar(const EventoDaMigracao& evento) noexcept = 0;
+    virtual void registrarLimpeza(const EventoDaLimpeza& evento) noexcept = 0;
 };
 
 /// Relógio da duração da migração (NL-3.1d, 6c4, 1 método): milissegundos de um relógio monotônico, injetado.

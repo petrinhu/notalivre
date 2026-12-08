@@ -152,7 +152,8 @@ foreach(nome IN ITEMS
     frentesDoRegistroNaoLancam
     codigoForaDoFormatoNaoVaiAoLog
     dropDoAnteriorSoComOLiteralDaVersao
-    esperaDoDropViraLimpezaOcupada)
+    esperaDoDropViraLimpezaOcupada
+    camposDaLimpezaSoDaAllowlist)
     nl_registra_teste_qt(NAME mid.persistencia.adaptadores.${nome} COMMAND tst_adaptadores_copia ${nome})
     set_tests_properties(mid.persistencia.adaptadores.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
@@ -169,7 +170,8 @@ foreach(nome IN ITEMS
     posTrocaSemResultadoRefeitaNaAbertura
     prazoDoAnteriorNaAbertura
     limpezaSoNaAbertura
-    prazoDaCopiaNaAbertura)
+    prazoDaCopiaNaAbertura
+    limpezaDeixaTrilhaNoLog)
     nl_registra_teste_qt(NAME mid.persistencia.abertura.${nome} COMMAND tst_retencao_abertura ${nome})
     set_tests_properties(mid.persistencia.abertura.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()

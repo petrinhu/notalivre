@@ -99,6 +99,7 @@ private slots:
     void familiaPelaVersao_data();
     void dadosDaTrocaComInstanteDoServidor();
     void camposDoEventoSoDaAllowlist();
+    void camposDaLimpezaSoDaAllowlist();
     void frentesDoRegistroNaoLancam();
     void codigoForaDoFormatoNaoVaiAoLog();
     void dropDoAnteriorSoComOLiteralDaVersao();
@@ -575,6 +576,36 @@ void TstAdaptadoresCopia::camposDoEventoSoDaAllowlist()
                                  QStringLiteral("tamanhoBytes"), QStringLiteral("versaoAnterior"),
                                  QStringLiteral("versaoNova")}));
     QCOMPARE(static_cast<qint64>(log.descartados()), qint64{0});
+}
+
+// Trilha da limpeza no log (NL-3.1d, 7d, ADR-0005 seção 1 e S4): só os quatro campos da trilha entram na linha.
+void TstAdaptadoresCopia::camposDaLimpezaSoDaAllowlist()
+{
+    std::ostringstream destino;
+    nl::foundation::log::Log log{destino, "notalivre", nl::mid::persistencia::allowlistDaMigracao(),
+                                 nl::mid::persistencia::catalogoDeEventosDaMigracao()};
+    nl::mid::persistencia::RegistroEmLog registro{log};
+    registro.registrarLimpeza(nl::mid::persistencia::EventoDaLimpeza{
+        nl::mid::persistencia::AcaoDaLimpeza::RenomearCopia, 1, 1796040000, QByteArray()});
+    const QJsonObject linha = QJsonDocument::fromJson(QByteArray::fromStdString(destino.str())).object();
+    QStringList nomes = linha.value(QStringLiteral("campos")).toObject().keys();
+    nomes.sort();
+    QCOMPARE(nomes, (QStringList{QStringLiteral("acao"), QStringLiteral("codigo"), QStringLiteral("instanteServidor"),
+                                 QStringLiteral("lugar")}));
+    QCOMPARE(static_cast<qint64>(log.descartados()), qint64{0});
+
+    // Código fora de [a-z0-9._] (um caminho e um texto do servidor) nunca sai cru: sai como o código fixo de codigoParaOLog.
+    std::ostringstream destinoSujo;
+    nl::foundation::log::Log logSujo{destinoSujo, "notalivre", nl::mid::persistencia::allowlistDaMigracao(),
+                                     nl::mid::persistencia::catalogoDeEventosDaMigracao()};
+    nl::mid::persistencia::RegistroEmLog registroSujo{logSujo};
+    registroSujo.registrarLimpeza(nl::mid::persistencia::EventoDaLimpeza{
+        nl::mid::persistencia::AcaoDaLimpeza::RemoverCopia, 0, 1796040000, QByteArray("copia.x/home/u")});
+    const QByteArray linhaSuja = QByteArray::fromStdString(destinoSujo.str());
+    QVERIFY2(!linhaSuja.contains("/home"), "o caminho do código não pode sair no log");
+    const QJsonObject campos = QJsonDocument::fromJson(linhaSuja).object().value(QStringLiteral("campos")).toObject();
+    QCOMPARE(campos.value(QStringLiteral("codigo")).toString(), QStringLiteral("migracao.codigo_fora_do_catalogo"));
+    QCOMPARE(static_cast<qint64>(logSujo.descartados()), qint64{0});
 }
 
 // Frentes da migração que não lançam (NL-3.1d, 6c4, ADR-0005 seção 3): o relógio e o registro são noexcept. Respostas juntadas.

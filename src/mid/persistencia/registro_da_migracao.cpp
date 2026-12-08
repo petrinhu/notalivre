@@ -100,4 +100,9 @@ void RegistroEmLog::registrar(const EventoDaMigracao& evento) noexcept
     }
 }
 
+void RegistroEmLog::registrarLimpeza(const EventoDaLimpeza&) noexcept
+{
+    // Stub do R7d: o evento migracao.limpeza ainda não é gravado no log (G7d).
+}
+
 } // namespace nl::mid::persistencia

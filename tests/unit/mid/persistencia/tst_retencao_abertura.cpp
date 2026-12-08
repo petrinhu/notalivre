@@ -132,6 +132,9 @@ private slots:
     // Prazo da cópia na abertura: pela geração (sem anterior) ou pelo R, e nunca só pelo relógio local.
     void prazoDaCopiaNaAbertura_data();
     void prazoDaCopiaNaAbertura();
+    // Trilha da limpeza no log (NL-3.1d, 7d, S4 e S-2): cada remoção e cada lugar parado sai como migracao.limpeza.
+    void limpezaDeixaTrilhaNoLog_data();
+    void limpezaDeixaTrilhaNoLog();
 };
 
 void TstRetencaoAbertura::limpezaNaOrdemDadosArquivoMarca_data()
@@ -536,6 +539,83 @@ void TstRetencaoAbertura::prazoDaCopiaNaAbertura()
     }
     if (esperado.startsWith(QStringLiteral("removidas=0")) || esperado.startsWith(QStringLiteral("teste."))) {
         QCOMPARE(contagemDe(m.ops.diario, QStringLiteral("arquivo:remover:")), 0);
+    }
+}
+
+void TstRetencaoAbertura::limpezaDeixaTrilhaNoLog_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::addColumn<QString>("esperado");
+    // Instantes do servidor: T0 + 48 h = 1796040000 e T0 + 100 dias = 1804507200, com T0 = 1795867200 (2026-11-28 12:00 UTC).
+    QTest::newRow("anterior_apagado")
+        << QByteArray("anterior_apagado")
+        << QStringLiteral("migracao.limpeza acao=apagar_tabela_do_anterior lugar=1 instanteServidor=1796040000 codigo=|"
+                          "migracao.limpeza acao=apagar_tabela_do_anterior lugar=1 instanteServidor=1796040000 codigo=|"
+                          "migracao.limpeza acao=renomear_copia lugar=1 instanteServidor=1796040000 codigo=|"
+                          "migracao.limpeza acao=apagar_marca_do_anterior lugar=1 instanteServidor=1796040000 codigo=");
+    QTest::newRow("copia_removida")
+        << QByteArray("copia_removida")
+        << QStringLiteral("migracao.limpeza acao=remover_copia lugar=0 instanteServidor=1804507200 codigo=");
+    // Os códigos com ':' ficam como estão: este teste prova o evento que a retenção emite; a filtragem do código no log
+    // é provada pela linha de código fora do padrão em tst_adaptadores_copia (camposDaLimpezaSoDaAllowlist).
+    QTest::newRow("drop_falha")
+        << QByteArray("drop_falha")
+        << QStringLiteral("migracao.limpeza acao=apagar_tabela_do_anterior lugar=1 instanteServidor=1796040000 codigo=teste.falha.real:drop");
+    QTest::newRow("copia_some_entre_drops_registra")
+        << QByteArray("copia_some_entre_drops_registra")
+        << QStringLiteral("migracao.limpeza acao=apagar_tabela_do_anterior lugar=1 instanteServidor=1796040000 codigo=|"
+                          "migracao.limpeza acao=lugar_parado lugar=1 instanteServidor=1796040000 codigo=copia.ausente");
+    QTest::newRow("copia_corrompida_registra")
+        << QByteArray("copia_corrompida_registra")
+        << QStringLiteral("migracao.limpeza acao=lugar_parado lugar=1 instanteServidor=1796040000 codigo=copia.arquivo_corrompido");
+    // Mesmo caso dos códigos com ':' (ver o comentário de drop_falha).
+    QTest::newRow("integridade_com_falha_registra")
+        << QByteArray("integridade_com_falha_registra")
+        << QStringLiteral("migracao.limpeza acao=lugar_parado lugar=1 instanteServidor=1796040000 codigo=teste.falha.arquivo:integridade");
+}
+
+void TstRetencaoAbertura::limpezaDeixaTrilhaNoLog()
+{
+    QFETCH(QByteArray, caso);
+    QFETCH(QString, esperado);
+    Mundo m;
+    mid::CatalogoDeCopia produto = m.catalogo;
+    qint64 servidor = servidorEm(48 * kHora);
+    std::chrono::system_clock::time_point local = localEm(48 * kHora);
+    if (caso == "copia_removida") {
+        // Montagem da sem_anterior_vencida_sai: sem anterior, a cópia de 68 dias sai na abertura de 100 dias.
+        realEmK1(m);
+        plantaCopia(m, nomeDeCopiaEm(localEm(68 * kDia), 0x1111111111111111ULL));
+        servidor = servidorEm(100 * kDia);
+        local = localEm(100 * kDia);
+    } else {
+        anteriorGuardado(m);
+    }
+    if (caso == "drop_falha") {
+        m.ops.falhas.append(QStringLiteral("real:drop"));
+    }
+    if (caso == "copia_some_entre_drops_registra") {
+        m.ops.copiaSomeDepoisDoPrimeiroDrop = true;
+    }
+    if (caso == "copia_corrompida_registra") {
+        m.ops.copiasCorrompidas.insert(nomeDaMarcaPrimeira(m));
+    }
+    if (caso == "integridade_com_falha_registra") {
+        m.ops.falhas.append(QStringLiteral("arquivo:integridade"));
+    }
+    m.ops.agoraSegundosUtc = servidor;
+    m.ops.agoraLocal = local;
+    m.ops.diario.clear();
+    ObservadorFalso observador{m.ops};
+    auto operacoes = operacoesDe(m);
+    static_cast<void>(mid::retencaoNaAbertura(operacoes, produto, observador));
+
+    const QStringList limpezas = m.ops.eventos.filter(QStringLiteral("migracao.limpeza"));
+    QCOMPARE(limpezas.join(QLatin1Char('|')), esperado);
+    for (const QString& linha : limpezas) {
+        QVERIFY2(!linha.contains(QLatin1String("nl_ant")) && !linha.contains(QLatin1String("copia-"))
+                     && !linha.contains(QLatin1Char('/')) && !linha.contains(QLatin1String("notalivre_produto")),
+                 "a trilha não leva nome de tabela, de arquivo, caminho nem banco");
     }
 }
 

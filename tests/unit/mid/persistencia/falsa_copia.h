@@ -1073,6 +1073,24 @@ public:
                                 QString::number(evento.tamanhoBytes), QString::number(evento.duracaoMs)));
     }
 
+    // RegistroDaMigracao da limpeza (NL-3.1d, 7d): grava migracao.limpeza com a ação em texto fixo, o lugar, o instante e o código.
+    void registrarLimpeza(const mid::EventoDaLimpeza& evento) noexcept override
+    {
+        const QString acao = [&evento] {
+            switch (evento.acao) {
+            case mid::AcaoDaLimpeza::ApagarTabelaDoAnterior: return QStringLiteral("apagar_tabela_do_anterior");
+            case mid::AcaoDaLimpeza::RenomearCopia: return QStringLiteral("renomear_copia");
+            case mid::AcaoDaLimpeza::ApagarMarcaDoAnterior: return QStringLiteral("apagar_marca_do_anterior");
+            case mid::AcaoDaLimpeza::RemoverCopia: return QStringLiteral("remover_copia");
+            case mid::AcaoDaLimpeza::LugarParado: return QStringLiteral("lugar_parado");
+            }
+            return QStringLiteral("acao_desconhecida");
+        }();
+        eventos.append(QStringLiteral("migracao.limpeza acao=%1 lugar=%2 instanteServidor=%3 codigo=%4")
+                           .arg(acao, QString::number(evento.lugar), QString::number(evento.instanteServidor),
+                                QString::fromUtf8(evento.codigo)));
+    }
+
     // RelogioDaMigracao (NL-3.1d, 6c4): começa em 1000 e soma 7 a cada leitura.
     std::int64_t agoraMs() noexcept override
     {

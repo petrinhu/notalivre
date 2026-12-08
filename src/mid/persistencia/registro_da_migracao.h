@@ -38,6 +38,7 @@ class RegistroEmLog final : public RegistroDaMigracao {
 public:
     explicit RegistroEmLog(nl::foundation::log::Log& log) : log_{log} {}
     void registrar(const EventoDaMigracao& evento) noexcept override;
+    void registrarLimpeza(const EventoDaLimpeza& evento) noexcept override;
 
 private:
     nl::foundation::log::Log& log_;
