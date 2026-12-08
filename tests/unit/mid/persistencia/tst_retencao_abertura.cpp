@@ -107,6 +107,8 @@ void TstRetencaoAbertura::limpezaNaOrdemDadosArquivoMarca_data()
     QTest::newRow("posse_cai_entre_drops") << QByteArray("posse_cai_entre_drops") << QStringLiteral("migracao.trava_perdida");
     QTest::newRow("banco_trocado_entre_drops") << QByteArray("banco_trocado_entre_drops")
                                                << QStringLiteral("migracao.banco_trocado");
+    QTest::newRow("copia_some_entre_drops") << QByteArray("copia_some_entre_drops")
+                                            << QStringLiteral("apagados=0 gravados=0 retidos=0 semcopia=1 renomeadas=0");
 }
 
 void TstRetencaoAbertura::limpezaNaOrdemDadosArquivoMarca()
@@ -132,6 +134,9 @@ void TstRetencaoAbertura::limpezaNaOrdemDadosArquivoMarca()
     }
     if (caso == "banco_trocado_entre_drops") {
         m.ops.conexaoMudaDepoisDoPrimeiroDrop = true;
+    }
+    if (caso == "copia_some_entre_drops") {
+        m.ops.copiaSomeDepoisDoPrimeiroDrop = true;
     }
     m.ops.agoraSegundosUtc = servidor;
     m.ops.agoraLocal = localEm(48 * kHora);
@@ -160,6 +165,11 @@ void TstRetencaoAbertura::limpezaNaOrdemDadosArquivoMarca()
     } else if (caso == "trava_perdida_nao_apaga") {
         QCOMPARE(contagemDe(diario, QStringLiteral("real:drop:")), 0);
         QCOMPARE(contagemDe(diario, QStringLiteral("arquivo:renomear:")), 0);
+    } else if (caso == "copia_some_entre_drops") {
+        // A cópia sumiu depois do primeiro DROP: a conferência antes do segundo DROP para o lugar, sem DROP e sem R.
+        QCOMPARE(contagemDe(diario, QStringLiteral("real:drop:")), 1);
+        QCOMPARE(contagemDe(diario, QStringLiteral("arquivo:renomear:")), 0);
+        QVERIFY(m.ops.travas.empty());
     } else {
         // posse_cai_entre_drops e banco_trocado_entre_drops: sai um DROP só, e nenhum R.
         QCOMPARE(contagemDe(diario, QStringLiteral("real:drop:")), 1);
@@ -176,6 +186,9 @@ void TstRetencaoAbertura::morteNaLimpezaRefazComRConservador_data()
                                       << QStringLiteral("apagados=1 gravados=0 retidos=0 semcopia=0 renomeadas=1");
     QTest::newRow("morte_depois_do_r") << QByteArray("morte_depois_do_r") << QStringLiteral("real:drop_marca")
                                        << QStringLiteral("apagados=1 gravados=0 retidos=0 semcopia=0 renomeadas=0");
+    QTest::newRow("interrompida_com_cofre_atrasado_fica") << QByteArray("interrompida_com_cofre_atrasado_fica")
+                                                          << QStringLiteral("arquivo:renomear")
+                                                          << QStringLiteral("apagados=0 gravados=0 retidos=0 semcopia=0 renomeadas=0");
 }
 
 void TstRetencaoAbertura::morteNaLimpezaRefazComRConservador()
@@ -196,7 +209,13 @@ void TstRetencaoAbertura::morteNaLimpezaRefazComRConservador()
     m.ops.falhas.clear();
     m.ops.agoraLocal = localEm(49 * kHora);
     m.ops.diario.clear();
-    const auto resultado = mid::retencaoNaAbertura(operacoes, produto, observador);
+    mid::CatalogoDeCopia segunda = produto;
+    if (caso == "interrompida_com_cofre_atrasado_fica") {
+        // A segunda abertura vê um cofre atrasado e um produto com cifrada que sai: o lugar em LimpezaInterrompida fica.
+        segunda = produtoComCifradaQueSai(m.catalogo);
+        m.ops.cofreAtrasadoResposta = true;
+    }
+    const auto resultado = mid::retencaoNaAbertura(operacoes, segunda, observador);
     QCOMPARE(textoDoAnterior(resultado), esperado);
 
     if (caso == "morte_antes_do_r") {
@@ -204,6 +223,10 @@ void TstRetencaoAbertura::morteNaLimpezaRefazComRConservador()
         QCOMPARE(entradasComPrefixo(m.ops.diario, QStringLiteral("real:drop:")),
                  (QStringList{QStringLiteral("real:drop:DROP TABLE nl_ant_marca")}));
         QCOMPARE(contaComSufixo(m, QStringLiteral("-R20261130T130000Z.nlcopia")), 1);
+    } else if (caso == "interrompida_com_cofre_atrasado_fica") {
+        QCOMPARE(contagemDe(m.ops.diario, QStringLiteral("real:drop:")), 0);
+        QCOMPARE(contagemDe(m.ops.diario, QStringLiteral("arquivo:renomear:")), 0);
+        QVERIFY2(contagemDe(m.ops.diario, QStringLiteral("cofres:atrasado")) > 0, "o cofre atrasado foi consultado");
     } else {
         QCOMPARE(contagemDe(m.ops.diario, QStringLiteral("arquivo:renomear:")), 0);
     }

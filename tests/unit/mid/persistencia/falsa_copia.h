@@ -591,6 +591,9 @@ public:
     bool trocaGravaInstante = false;
     bool posseCaiDepoisDoPrimeiroDrop = false;
     bool conexaoMudaDepoisDoPrimeiroDrop = false;
+    // Gancho do R7b3 (opt-in, desligado por padrão): logo depois do primeiro DROP do real entrar no diário, a cópia citada pela
+    // marca do lugar (com ou sem R) sai do mapa `arquivos`, como se alguém a tivesse apagado da pasta.
+    bool copiaSomeDepoisDoPrimeiroDrop = false;
     std::set<QByteArray> removerInseguro;
 
     mid::Resultado<nl::foundation::sql::Linhas> lerMarca(nl::foundation::sql::LugarAnterior lugar) override
@@ -1146,6 +1149,18 @@ public:
     {
         const QString texto = QString::fromUtf8(apagar.texto());
         diario << QStringLiteral("real:drop:") + texto;
+        if (copiaSomeDepoisDoPrimeiroDrop) {
+            const auto& marcaDoLugar = lugar == sql::LugarAnterior::Primeiro ? marcaPrimeiro : marcaSegundo;
+            if (marcaDoLugar && !marcaDoLugar->isEmpty()) {
+                const QByteArray citada = std::get<QByteArray>(marcaDoLugar->first().at(marcaDoLugar->first().size() == 8 ? 6 : 4));
+                const QString radical = QString::fromUtf8(citada.chopped(QByteArray(".nlcopia").size()));
+                for (auto it = arquivos.begin(); it != arquivos.end();) {
+                    const bool mesmaCopia = it->first == radical + QStringLiteral(".nlcopia")
+                                            || (it->first.startsWith(radical + QStringLiteral("-R")) && it->first.endsWith(QStringLiteral(".nlcopia")));
+                    it = mesmaCopia ? arquivos.erase(it) : std::next(it);
+                }
+            }
+        }
         const bool marca = texto.endsWith(QStringLiteral("marca"));
         const QString ponto = marca ? QStringLiteral("real:drop_marca") : QStringLiteral("real:drop");
         if (falha(ponto)) {
