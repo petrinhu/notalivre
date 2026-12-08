@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
 // Arquivo de cópia por partes (NL-3.1c, DA-3.1c.7 e DA-3.1c.33). A escrita entra pelo QIODevice de ArquivoCopiaNovo, que
-// manda cada parte ao descritor na hora. A leitura abre a cópia como QIODevice, sem seguir link. Esta fatia não apaga
-// nem sobrescreve cópia.
+// manda cada parte ao descritor na hora. A leitura abre a cópia como QIODevice, sem seguir link. Nenhuma função
+// sobrescreve cópia. A remoção e a renomeação com R (passo 7a) só mexem em nome do padrão e em arquivo regular do dono
+// com um vínculo, conferido de novo logo antes, e nunca seguem link; quem decide quando remover é a retenção.
 
 #ifndef NL_MID_PERSISTENCIA_ARQUIVO_COPIA_H
 #define NL_MID_PERSISTENCIA_ARQUIVO_COPIA_H
@@ -76,8 +77,8 @@ public:
 
     /// Publica o arquivo com o nome final. Devolve a falha de escrita guardada, se houver, sem publicar.
     /// Erros: copia.gravacao e copia.sem_espaco (ENOSPC ou EDQUOT), sem caminho nem conteúdo na mensagem.
-    /// Se o fsync da pasta falha depois de publicar o nome, o arquivo já existe: o chamador não o apaga, porque esta
-    /// fatia não apaga cópia.
+    /// Se o fsync da pasta falha depois de publicar o nome, o arquivo já existe: o chamador não o apaga, porque a remoção
+    /// de cópia passa só por removerCopia, com a regra dela.
     [[nodiscard]] std::expected<void, nl::base::Erro> publicar();
 
 private:

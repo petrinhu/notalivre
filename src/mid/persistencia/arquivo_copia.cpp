@@ -8,6 +8,7 @@
 // em teste de unidade; ficam para a revisão do diff.
 
 #include "nl/mid/persistencia/arquivo_copia.h"
+#include "retencao.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -16,15 +17,19 @@
 #include <QString>
 #include <QTimeZone>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
+#include <cstring>
 #include <expected>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -38,6 +43,17 @@ namespace {
 constexpr mode_t modoArquivoPrivado = 0600;
 // RENAME_NOREPLACE de linux/fs.h: valor 1 da ABI do kernel, fixo. Recusa o destino que já existe (renameat2(2)).
 constexpr unsigned renomeiaSemSobrescrever = 1U;
+
+// Texto AAAAMMDDTHHMMSSZ do instante UTC: o do nome da cópia e o do R.
+QByteArray textoDoInstanteUtc(std::chrono::system_clock::time_point instante)
+{
+    const auto segundos = std::chrono::duration_cast<std::chrono::seconds>(instante.time_since_epoch()).count();
+    const QDateTime momento = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(segundos), QTimeZone::utc());
+    return momento.toString(QStringLiteral("yyyyMMdd'T'HHmmss'Z'")).toLatin1();
+}
+
+constexpr QByteArrayView kSufixoDaCopia{".nlcopia"};
+constexpr QByteArrayView kSeparadorDeR{"-R"};
 
 nl::base::Erro erroDeGravacao(int codigoDoSistema)
 {
@@ -155,6 +171,71 @@ private:
     std::optional<nl::base::Erro> falha_;
 };
 
+nl::base::Erro erroDeNomeForaDoPadrao()
+{
+    return nl::base::Erro("copia.nome_fora_do_padrao", std::nullopt,
+                          "o nome não é de uma cópia do app; nada foi mudado");
+}
+
+nl::base::Erro erroDeLeituraDaPasta()
+{
+    return nl::base::Erro("copia.leitura", std::nullopt, "não foi possível ler a pasta das cópias");
+}
+
+// Identidade do inode conferido: st_dev e st_ino, para mesmaEntrada repetir a conferência logo antes da mudança.
+struct IdentidadeDaEntrada {
+    dev_t dispositivo = 0;
+    ino_t inode = 0;
+};
+
+// Renomeação sem sobrescrita: o único renameat2 do arquivo (D19). Devolve 0 ou o errno da chamada, sem tradução.
+int renomearSemSobrescrever(int descritorDaPasta, const std::string& de, const std::string& para)
+{
+    if (::renameat2(descritorDaPasta, de.c_str(), descritorDaPasta, para.c_str(), renomeiaSemSobrescrever) == 0) {
+        return 0;
+    }
+    return errno;
+}
+
+// Abre o nome sem seguir link (O_NOFOLLOW), confere por fstat que é arquivo regular do dono com um vínculo só, e fecha o
+// descritor em todo caminho. Devolve a identidade do inode.
+std::expected<IdentidadeDaEntrada, nl::base::Erro> conferirEntradaRegularDoDono(int descritorDaPasta,
+                                                                                const std::string& nome)
+{
+    const int descritor = ::openat(descritorDaPasta, nome.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (descritor < 0) {
+        return std::unexpected(erroDeAberturaDaCopia(errno));
+    }
+    struct stat estado{};
+    const bool regularDoDono = ::fstat(descritor, &estado) == 0 && S_ISREG(estado.st_mode) &&
+                               estado.st_uid == ::geteuid() && estado.st_nlink == 1;
+    ::close(descritor);
+    if (!regularDoDono) {
+        return std::unexpected(erroDeCopiaInseguro());
+    }
+    return IdentidadeDaEntrada{estado.st_dev, estado.st_ino};
+}
+
+// Repete a conferência do inode sem seguir link, logo antes da mudança do nome. Qualquer diferença ou erro recusa.
+std::expected<void, nl::base::Erro> mesmaEntrada(int descritorDaPasta, const std::string& nome,
+                                                 IdentidadeDaEntrada esperada)
+{
+    struct stat atual{};
+    if (::fstatat(descritorDaPasta, nome.c_str(), &atual, AT_SYMLINK_NOFOLLOW) != 0 ||
+        atual.st_dev != esperada.dispositivo || atual.st_ino != esperada.inode) {
+        return std::unexpected(erroDeCopiaInseguro());
+    }
+    return {};
+}
+
+// Ordem crescente de bytes sem sinal (o char do Qt é com sinal em algumas plataformas).
+bool antesEmBytes(const QByteArray& a, const QByteArray& b)
+{
+    return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) {
+        return static_cast<unsigned char>(x) < static_cast<unsigned char>(y);
+    });
+}
+
 // Confere que o descritor é arquivo regular do dono do processo (fstat, depois do O_NOFOLLOW da abertura).
 std::expected<void, nl::base::Erro> conferirRegularDoDono(int descritor)
 {
@@ -169,9 +250,7 @@ std::expected<void, nl::base::Erro> conferirRegularDoDono(int descritor)
 
 NomeDaCopia nomeDaCopia(std::chrono::system_clock::time_point agora, std::uint64_t aleatorio)
 {
-    const auto segundos = std::chrono::duration_cast<std::chrono::seconds>(agora.time_since_epoch()).count();
-    const QDateTime instante = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(segundos), QTimeZone::utc());
-    const QString marca = instante.toString(QStringLiteral("yyyyMMdd'T'HHmmss'Z'"));
+    const QString marca = QString::fromLatin1(textoDoInstanteUtc(agora));
     const QString hexadecimal =
         QStringLiteral("%1").arg(static_cast<qulonglong>(aleatorio), 16, 16, QLatin1Char('0'));
     return NomeDaCopia(QStringLiteral("copia-%1-%2.nlcopia").arg(marca, hexadecimal));
@@ -283,9 +362,8 @@ std::expected<void, nl::base::Erro> ArquivoCopiaNovo::publicar()
         }
     } else {
         // renameat2(2): RENAME_NOREPLACE devolve EEXIST se o destino existe, e a cópia anterior fica intacta.
-        if (::renameat2(e.descritorDaPasta_, e.temporario_.c_str(), e.descritorDaPasta_, destino.c_str(),
-                        renomeiaSemSobrescrever) != 0) {
-            return std::unexpected(erroDeGravacao(errno));
+        if (const int codigo = renomearSemSobrescrever(e.descritorDaPasta_, e.temporario_, destino); codigo != 0) {
+            return std::unexpected(erroDeGravacao(codigo));
         }
     }
     e.publicado_ = true;
@@ -339,27 +417,105 @@ QIODevice& ArquivoCopiaLeitura::dispositivo() noexcept
     return estado_->arquivo;
 }
 
-// Esboços do R7a (ordem do passo 7, seção 2.4 e emenda E11): ainda não implementados. Só existem para o teste compilar
-// e ficar vermelho pela primeira asserção.
-std::expected<std::vector<QByteArray>, nl::base::Erro> listarCopias(const PastaCopias&)
+std::expected<std::vector<QByteArray>, nl::base::Erro> listarCopias(const PastaCopias& pasta)
 {
-    return std::vector<QByteArray>{};
+    // Descritor próprio por openat(".") (S7): abertura nova, com deslocamento próprio, sem dup nem lseek.
+    const int descritor = ::openat(pasta.descritor(), ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (descritor < 0) {
+        return std::unexpected(erroDeLeituraDaPasta());
+    }
+    DIR* diretorio = ::fdopendir(descritor);
+    if (diretorio == nullptr) {
+        ::close(descritor);
+        return std::unexpected(erroDeLeituraDaPasta());
+    }
+    std::vector<QByteArray> nomes;
+    for (;;) {
+        errno = 0;
+        const struct dirent* entrada = ::readdir(diretorio);
+        if (entrada == nullptr) {
+            const bool falhou = errno != 0;
+            static_cast<void>(::closedir(diretorio));
+            if (falhou) {
+                return std::unexpected(erroDeLeituraDaPasta());
+            }
+            break;
+        }
+        if (std::strcmp(entrada->d_name, ".") == 0 || std::strcmp(entrada->d_name, "..") == 0) {
+            continue;
+        }
+        nomes.emplace_back(entrada->d_name);
+    }
+    std::ranges::sort(nomes, antesEmBytes);
+    return nomes;
 }
 
-std::expected<QByteArray, nl::base::Erro> renomearCopiaComR(const PastaCopias&, const QByteArray&,
-                                                           std::chrono::system_clock::time_point)
+std::expected<QByteArray, nl::base::Erro> renomearCopiaComR(const PastaCopias& pasta, const QByteArray& nome,
+                                                           std::chrono::system_clock::time_point saida)
 {
-    return std::unexpected(nl::base::Erro("copia.nao_implementado", std::nullopt, "operação ainda não implementada"));
+    const std::optional<NomeDaCopiaLido> lido = lerNomeDaCopia(nome);
+    if (!lido || lido->saidaDoAnterior) {
+        return std::unexpected(erroDeNomeForaDoPadrao());
+    }
+    const std::string de = nome.toStdString();
+    auto identidade = conferirEntradaRegularDoDono(pasta.descritor(), de);
+    if (!identidade) {
+        return std::unexpected(identidade.error());
+    }
+    // O nome novo sai pronto antes da última conferência: nada entre mesmaEntrada e o renameat2.
+    QByteArray novo = nome.chopped(kSufixoDaCopia.size());
+    novo += kSeparadorDeR;
+    novo += textoDoInstanteUtc(saida);
+    novo += kSufixoDaCopia;
+    if (auto seguro = mesmaEntrada(pasta.descritor(), de, *identidade); !seguro) {
+        return std::unexpected(seguro.error());
+    }
+    const int codigo = renomearSemSobrescrever(pasta.descritor(), de, novo.toStdString());
+    if (codigo == EEXIST) {
+        return std::unexpected(nl::base::Erro("copia.destino_existe", std::nullopt,
+                                              "já existe uma cópia com esse nome; nada foi mudado"));
+    }
+    if (codigo != 0) {
+        return std::unexpected(erroDeGravacao(codigo));
+    }
+    if (::fsync(pasta.descritor()) != 0) {
+        return std::unexpected(erroDeGravacao(errno));
+    }
+    return novo;
 }
 
-std::expected<void, nl::base::Erro> conferirCopia(const PastaCopias&, const QByteArray&)
+std::expected<void, nl::base::Erro> conferirCopia(const PastaCopias& pasta, const QByteArray& nome)
 {
-    return std::unexpected(nl::base::Erro("copia.nao_implementado", std::nullopt, "operação ainda não implementada"));
+    if (!lerNomeDaCopia(nome)) {
+        return std::unexpected(erroDeNomeForaDoPadrao());
+    }
+    auto identidade = conferirEntradaRegularDoDono(pasta.descritor(), nome.toStdString());
+    if (!identidade) {
+        return std::unexpected(identidade.error());
+    }
+    return {};
 }
 
-std::expected<void, nl::base::Erro> removerCopia(const PastaCopias&, const QByteArray&)
+std::expected<void, nl::base::Erro> removerCopia(const PastaCopias& pasta, const QByteArray& nome)
 {
-    return std::unexpected(nl::base::Erro("copia.nao_implementado", std::nullopt, "operação ainda não implementada"));
+    if (!lerNomeDaCopia(nome)) {
+        return std::unexpected(erroDeNomeForaDoPadrao());
+    }
+    const std::string alvo = nome.toStdString();
+    auto identidade = conferirEntradaRegularDoDono(pasta.descritor(), alvo);
+    if (!identidade) {
+        return std::unexpected(identidade.error());
+    }
+    if (auto seguro = mesmaEntrada(pasta.descritor(), alvo, *identidade); !seguro) {
+        return std::unexpected(seguro.error());
+    }
+    if (::unlinkat(pasta.descritor(), alvo.c_str(), 0) != 0) {
+        return std::unexpected(erroDeGravacao(errno));
+    }
+    if (::fsync(pasta.descritor()) != 0) {
+        return std::unexpected(erroDeGravacao(errno));
+    }
+    return {};
 }
 
 } // namespace nl::mid::persistencia

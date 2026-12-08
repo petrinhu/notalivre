@@ -1,4 +1,5 @@
-555
+560
+# NL-3.1d, passo 7a (G, medido por conta.py contra a base 374d0f9, o run mede): +25 por distro (tst_arquivo_copia, 5 entradas novas: listagem 3, renomeação com R 4 + 2, conferência 3 + 2, remoção que não segue link 3, remoção só de arquivo regular 6 + 2). Nativo 2748 -> 2773 (4 distros), Flatpak 2466 -> 2491. O piso_suite sobe 555 -> 560.
 # NL-3.1d, passo 6c4b (G, ESTIMADO; o próximo run mede): +2 nomes novos nas listas de testes de tests/unit/mid/persistencia/CMakeLists.txt (frentesDoRegistroNaoLancam e codigoForaDoFormatoNaoVaiAoLog, sem guarda NL_FLATPAK_BUILD; contados por conta.py contra a base dae9bb4, antes dos slots do R; base de cada parte 3984042): 553 -> 555.
 # NL-3.1d, passo 6c4 (G, ESTIMADO; o próximo run mede): +2 nomes novos nas listas de testes de tests/unit/mid/persistencia/CMakeLists.txt (eventosSemCaminhoNomeOuValor e camposDoEventoSoDaAllowlist, sem guarda NL_FLATPAK_BUILD; contados por conta.py contra a base cfd46b9 sem os dois slots do R (arquivo 879b1f3)): 551 -> 553.
 # NL-3.1d, passo 6c3c (G, ESTIMADO; o próximo run mede): +2 nomes novos nas listas de testes de tests/unit/mid/persistencia/CMakeLists.txt (resultadoRegravadoComOMesmoValorConfere e descarteFalhaDepoisDaTrocaMantemOResultado, contados contra a base f764193; sem guarda NL_FLATPAK_BUILD): 549 -> 551.
