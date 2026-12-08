@@ -12,6 +12,7 @@
 #include <expected>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace nl::mid::persistencia {
 namespace {
@@ -67,6 +68,29 @@ Resultado<std::unique_ptr<LeituraCopia>> ArquivosEmDisco::abrirArquivoParaLeitur
         return std::unexpected(semTextoDoServidor(arquivo.error()));
     }
     return std::unique_ptr<LeituraCopia>(std::make_unique<LeituraEmDisco>(std::move(*arquivo)));
+}
+
+// Esboço do R7b: a retenção em disco ainda não sai do adaptador.
+ArquivosDaRetencaoEmDisco::ArquivosDaRetencaoEmDisco(PastaCopias pasta) : pasta_(std::move(pasta)) {}
+
+Resultado<std::vector<QByteArray>> ArquivosDaRetencaoEmDisco::listarCopias()
+{
+    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "retenção em disco ainda não implementada"});
+}
+
+Resultado<void> ArquivosDaRetencaoEmDisco::conferirCopia(const QByteArray&)
+{
+    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "retenção em disco ainda não implementada"});
+}
+
+Resultado<QByteArray> ArquivosDaRetencaoEmDisco::renomearComR(const QByteArray&, std::chrono::system_clock::time_point)
+{
+    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "retenção em disco ainda não implementada"});
+}
+
+Resultado<void> ArquivosDaRetencaoEmDisco::removerCopia(const QByteArray&)
+{
+    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "retenção em disco ainda não implementada"});
 }
 
 } // namespace nl::mid::persistencia

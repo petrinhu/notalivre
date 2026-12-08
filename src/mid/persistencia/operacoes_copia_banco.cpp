@@ -394,6 +394,26 @@ Resultado<std::optional<int>> lerResultadoGravado(Executor& executor, nl::founda
 
 } // namespace
 
+// Átomo do DROP do anterior (NL-3.1d, 7b): esboço do R, sucesso sem conferir (o G compara com o literal do registro).
+Resultado<void> dropConferido(const nl::foundation::sql::Ddl&, int, nl::foundation::sql::LugarAnterior, const CatalogoDeCopia&)
+{
+    return {};
+}
+
+// Átomo da limpeza (NL-3.1d, 7b): esboço do R devolve o erro como veio.
+nl::base::Erro erroDaLimpeza(const nl::base::Erro& erro)
+{
+    return erro;
+}
+
+LimpezaSqlNoReal::LimpezaSqlNoReal(Executor& executor, const CatalogoDeCopia& produto) : executor_(executor), produto_(produto) {}
+
+// Esboço do R7b: o DROP do anterior ainda não sai do adaptador.
+Resultado<void> LimpezaSqlNoReal::apagarDoAnterior(const nl::foundation::sql::Ddl&, nl::foundation::sql::LugarAnterior, int)
+{
+    return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "limpeza do anterior ainda não implementada"});
+}
+
 TrocaSqlNoReal::TrocaSqlNoReal(Executor& executor, const CatalogoDeCopia& produto) : executor_(executor), produto_(produto) {}
 
 // O RENAME só com o literal conferido, com espera de 30 s; a espera volta ao padrão em todo caminho (ressalva 3 do CISO).

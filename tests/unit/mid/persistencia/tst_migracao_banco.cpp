@@ -85,13 +85,6 @@ sql::Linha marcaLinha(const QByteArray& dona, qint64 k, qint64 n, qint64 troca,
 
 sql::Valor nulo() { return sql::Valor(sql::Nulo{}); }
 
-// Operações da migração sobre o mundo falso (NL-3.1d, 6c1; frentes da pré-troca no 6c2). As partes seguintes acrescentam frentes só aqui.
-mid::OperacoesDaMigracao operacoesDe(Mundo& mundo)
-{
-    return mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
-                                    mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops};
-}
-
 // DROP do anterior com a tabela de itens sem o prefixo do lugar (NL-3.1d, 6c1; caso drop_do_anterior_sem_prefixo).
 const sql::Ddl kApagarSemPrefixo[] = {sql::Ddl::de("DROP TABLE t_itens"), sql::Ddl::de("DROP TABLE nl_ant_nl_migracao"),
                                       sql::Ddl::de("DROP TABLE nl_ant_marca")};
@@ -234,12 +227,6 @@ sql::Linhas linhasDoInstante(const QByteArray& forma)
         return sql::Linhas{sql::Linha{sql::Valor(qint64{-1})}};
     }
     return sql::Linhas{}; // sem_linha
-}
-
-// Real em k=1: a migração de número 2 some da origem (a origem só tem as duas primeiras).
-void realEmK1(Mundo& m)
-{
-    m.ops.tabelaOrigem("nl_migracao")->linhas.removeLast();
 }
 
 // Cópia da tabela com outro nome (o anterior, nl_ant_), mesmas colunas e sem linhas.

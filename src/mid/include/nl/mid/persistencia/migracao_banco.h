@@ -14,10 +14,12 @@
 
 #include <QByteArray>
 
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace nl::foundation::sql {
 class Executor;
@@ -132,6 +134,25 @@ public:
     [[nodiscard]] virtual std::int64_t agoraMs() noexcept = 0;
 };
 
+/// Frente da limpeza do anterior no real (NL-3.1d, 7b, 1 método): o único DROP do anterior, sempre com o literal do registro.
+class LimpezaNoReal {
+public:
+    virtual ~LimpezaNoReal() = default;
+    [[nodiscard]] virtual Resultado<void> apagarDoAnterior(const nl::foundation::sql::Ddl& apagar,
+                                                           nl::foundation::sql::LugarAnterior lugar, int versaoAnterior) = 0;
+};
+
+/// Frente dos arquivos da retenção (NL-3.1d, 7b, 4 métodos): listagem, conferência, renomeação com R e remoção, pela pasta de cópias.
+class ArquivosDaRetencao {
+public:
+    virtual ~ArquivosDaRetencao() = default;
+    [[nodiscard]] virtual Resultado<std::vector<QByteArray>> listarCopias() = 0;
+    [[nodiscard]] virtual Resultado<void> conferirCopia(const QByteArray& nome) = 0;
+    [[nodiscard]] virtual Resultado<QByteArray> renomearComR(const QByteArray& nome,
+                                                             std::chrono::system_clock::time_point saida) = 0;
+    [[nodiscard]] virtual Resultado<void> removerCopia(const QByteArray& nome) = 0;
+};
+
 /// Operações da migração: as seis frentes de hoje, mais o estado real, os cofres, as frentes da pré-troca (6c2), a troca
 /// no real (6c3) e o registro e o relógio dos eventos (6c4), por referência.
 struct OperacoesDaMigracao {
@@ -148,6 +169,8 @@ struct OperacoesDaMigracao {
     TrocaNoReal& trocaNoReal;
     RegistroDaMigracao& registro;
     RelogioDaMigracao& relogio;
+    LimpezaNoReal& limpeza;
+    ArquivosDaRetencao& retencao;
 };
 
 /// Recusa com o instante de vencimento, que não cabe no Erro (molde de LugaresOcupados do passo 3).
@@ -167,6 +190,23 @@ enum class ResultadoDaMigracao { NadaAMigrar, Migrado, MigradoComAnteriorRetido 
 [[nodiscard]] std::expected<ResultadoDaMigracao, RecusaDaMigracao> migrarBanco(
     OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto, std::optional<ConfirmacaoDaMigracao> confirmacao,
     ObservadorDaMigracao& observador);
+
+/// Resumo da retenção na abertura (NL-3.1d, 7b): contadores; os três últimos ficam 0 até a 7c.
+struct ResumoDaRetencao {
+    int anterioresApagados = 0;
+    int resultadosGravados = 0;
+    int retidos = 0;
+    int anterioresSemCopia = 0;
+    int copiasRenomeadas = 0;
+    int copiasRemovidas = 0;
+    int copiasGuardadas = 0;
+    int copiasIgnoradas = 0;
+};
+
+/// Retenção na abertura (NL-3.1d, 7b): limpa o anterior vencido e refaz a pós-troca sem resultado, antes de migrar.
+[[nodiscard]] std::expected<ResumoDaRetencao, nl::base::Erro> retencaoNaAbertura(OperacoesDaMigracao& operacoes,
+                                                                                 const CatalogoDeCopia& produto,
+                                                                                 ObservadorDaMigracao& observador);
 
 /// Fábrica real do estado: a conexão do app é a do executor dado. Adaptador real sobre o executor (SQL literal).
 [[nodiscard]] std::unique_ptr<EstadoDoReal> estadoDoRealSobre(nl::foundation::sql::Executor& executor);

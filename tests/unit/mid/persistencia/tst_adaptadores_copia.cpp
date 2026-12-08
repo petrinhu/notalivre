@@ -101,6 +101,8 @@ private slots:
     void camposDoEventoSoDaAllowlist();
     void frentesDoRegistroNaoLancam();
     void codigoForaDoFormatoNaoVaiAoLog();
+    void dropDoAnteriorSoComOLiteralDaVersao();
+    void esperaDoDropViraLimpezaOcupada();
 };
 
 void TstAdaptadoresCopia::semTextoDoServidorTrocaOTexto_data()
@@ -602,6 +604,30 @@ void TstAdaptadoresCopia::codigoForaDoFormatoNaoVaiAoLog()
     QCOMPARE(QByteArray::fromStdString(resposta),
              QByteArray("|migracao.preservacao_divergente|sql.execucao|migracao.codigo_fora_do_catalogo|"
                         "migracao.codigo_fora_do_catalogo|migracao.codigo_fora_do_catalogo"));
+}
+
+// DROP do anterior só com o literal da versão e do lugar (NL-3.1d, 7b, DA-3.1d.7). Respostas juntadas por espaço, uma por DDL.
+void TstAdaptadoresCopia::dropDoAnteriorSoComOLiteralDaVersao()
+{
+    const mid::CatalogoDeCopia produto = catalogoDeTeste();
+    const auto sim = [&produto](const sql::Ddl& ddl, int k, sql::LugarAnterior lugar) {
+        return mid::dropConferido(ddl, k, lugar, produto).has_value() ? std::string("sim") : std::string("nao");
+    };
+    const std::string resposta = sim(kApagarPrimeiro[0], 1, sql::LugarAnterior::Primeiro) + " " +
+                                 sim(kApagarPrimeiro[2], 1, sql::LugarAnterior::Primeiro) + " " +
+                                 sim(kApagarSegundo[0], 1, sql::LugarAnterior::Primeiro) + " " +
+                                 sim(kRenomearSemNovas[0], 1, sql::LugarAnterior::Primeiro) + " " +
+                                 sim(sql::Ddl::de("DROP TABLE t_itens"), 1, sql::LugarAnterior::Primeiro) + " " +
+                                 sim(kApagarPrimeiro[0], 2, sql::LugarAnterior::Primeiro);
+    QCOMPARE(QByteArray::fromStdString(resposta), QByteArray("sim sim nao nao nao nao"));
+}
+
+// Erro do DROP do anterior: a espera esgotada vira limpeza ocupada; o resto sai como veio (NL-3.1d, 7b, E15 b).
+void TstAdaptadoresCopia::esperaDoDropViraLimpezaOcupada()
+{
+    const std::string espera = mid::erroDaLimpeza(nl::base::Erro{"sql.espera_esgotada", std::nullopt, "x"}).codigo();
+    const std::string execucao = mid::erroDaLimpeza(nl::base::Erro{"sql.execucao", std::nullopt, "x"}).codigo();
+    QCOMPARE(QByteArray::fromStdString(espera + " " + execucao), QByteArray("migracao.limpeza_ocupada sql.execucao"));
 }
 
 QTEST_APPLESS_MAIN(TstAdaptadoresCopia)

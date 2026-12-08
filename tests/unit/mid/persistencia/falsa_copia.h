@@ -30,7 +30,9 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <algorithm>
 #include <set>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -45,6 +47,8 @@
 #include <nl/mid/persistencia/copia_seguranca.h>
 
 #include "banco_temporario.h"
+#include "entrada_do_estado.h"
+#include "estado_migracao.h"
 #include "nl/mid/persistencia/migracao_banco.h"
 #include "restauracao.h"
 #include "retencao.h"
@@ -541,7 +545,9 @@ class FalsaOperacoes final : public mid::FonteDeTempo,
                              public mid::TrocaNoTemporario,
                              public mid::TrocaNoReal,
                              public mid::RegistroDaMigracao,
-                             public mid::RelogioDaMigracao {
+                             public mid::RelogioDaMigracao,
+                             public mid::LimpezaNoReal,
+                             public mid::ArquivosDaRetencao {
 public:
     QStringList diario;
     // Registro e relógio da migração (NL-3.1d, 6c4): cada evento vira texto, na ordem, com o nome que o tipo dá.
@@ -579,6 +585,13 @@ public:
     int chamadasDeMigrar = 0;
     int migracaoFalhaNaChamada = 0;  // 0 nunca; 2 falha a segunda chamada com teste.falha.sessao:migrar
     std::function<void(std::vector<Tabela>&)> alterarNaMigracaoParaN;  // monta o N do temporário na segunda chamada
+    // Retenção na abertura (NL-3.1d, 7b): relógio local injetado; o instante do servidor entra na gravação da troca (desligado por
+    // padrão: o anteriorGuardado liga); posse e banco que caem depois do primeiro DROP; cópias que a remoção recusa.
+    std::optional<std::chrono::system_clock::time_point> agoraLocal;
+    bool trocaGravaInstante = false;
+    bool posseCaiDepoisDoPrimeiroDrop = false;
+    bool conexaoMudaDepoisDoPrimeiroDrop = false;
+    std::set<QByteArray> removerInseguro;
 
     mid::Resultado<nl::foundation::sql::Linhas> lerMarca(nl::foundation::sql::LugarAnterior lugar) override
     {
@@ -588,8 +601,20 @@ public:
         if (falha(ponto)) {
             return std::unexpected(falsoErro(ponto));
         }
+        // Como o SELECT do adaptador real: as seis colunas da tabela-marca (dona ... resultado_pos_troca). A linha de oito colunas
+        // do temporário sai pela projeção; linha de seis montada à mão passa como está (NL-3.1d, 7b, emenda 3.5).
         const auto& marca = primeiro ? marcaPrimeiro : marcaSegundo;
-        return marca ? *marca : nl::foundation::sql::Linhas{};
+        nl::foundation::sql::Linhas saida;
+        if (marca) {
+            for (const nl::foundation::sql::Linha& linha : *marca) {
+                if (linha.size() == 8) {
+                    saida.append(nl::foundation::sql::Linha{linha.at(2), linha.at(3), linha.at(4), linha.at(5), linha.at(6), linha.at(7)});
+                } else {
+                    saida.append(linha);
+                }
+            }
+        }
+        return saida;
     }
 
     mid::Resultado<qint64> agoraDoServidor() override
@@ -632,7 +657,7 @@ public:
     std::uint64_t contadorAleatorio = 0x1122334455667788ULL;
 
     // FonteDeTempo
-    std::chrono::system_clock::time_point agora() override { return instanteFixo(); }
+    std::chrono::system_clock::time_point agora() override { return agoraLocal ? *agoraLocal : instanteFixo(); }
     std::uint64_t aleatorio64() override { return ++contadorAleatorio; }
     int bytesDaMarca = mid::kTamanhoDaMarca;
     QByteArray aleatorio16() override { return QByteArray(bytesDaMarca, 'M'); }
@@ -651,6 +676,9 @@ public:
         // Gancho da troca (6c3): o banco da conexão muda depois da gravação dos dados da troca.
         if (conexaoMudaDepoisDaGravacao && gravouDadosDaTroca()) {
             return QByteArray("notalivre_produto_trocado");
+        }
+        if (conexaoMudaDepoisDoPrimeiroDrop && temEntradaComPrefixo(QStringLiteral("real:drop:"))) {
+            return QByteArray("outro_banco");
         }
         return conexao;
     }
@@ -762,6 +790,9 @@ public:
         if (falha(QStringLiteral("posse:base"))) {
             return std::unexpected(falsoErro("posse:base"));
         }
+        if (posseCaiDepoisDoPrimeiroDrop && temEntradaComPrefixo(QStringLiteral("real:drop:"))) {
+            return false;
+        }
         return posseDaBase;
     }
 
@@ -824,7 +855,7 @@ public:
         (*alvo)[2] = sql::Valor(dados.dona);
         (*alvo)[3] = sql::Valor(qint64(dados.versaoAnterior));
         (*alvo)[4] = sql::Valor(qint64(dados.versaoNova));
-        (*alvo)[5] = sql::Valor(sql::Nulo{});
+        (*alvo)[5] = trocaGravaInstante ? sql::Valor(agoraSegundosUtc) : sql::Valor(sql::Nulo{});
         (*alvo)[6] = sql::Valor(nome.toUtf8());
         (*alvo)[7] = sql::Valor(sql::Nulo{});
         // Gancho da troca (6c3, emenda E7b): a marca muda depois da gravação; a conferência de antes do RENAME a acha.
@@ -866,7 +897,9 @@ public:
         }
         std::optional<sql::Linhas>& marca = primeiro ? marcaPrimeiro : marcaSegundo;
         if (marca && !marca->empty()) {
-            (*marca)[0][5] = sql::Valor(qint64(aprovada ? 1 : 2));
+            // Linha de oito colunas do temporário: resultado_pos_troca é a última (índice 7); de seis, o índice 5.
+            const qsizetype coluna = (*marca)[0].size() == 8 ? 7 : 5;
+            (*marca)[0][coluna] = sql::Valor(qint64(aprovada ? 1 : 2));
         }
         return {};
     }
@@ -1105,6 +1138,95 @@ public:
             return std::unexpected(erroComCodigo("teste.ja_existe"));
         }
         do_banco = TemporarioFalso{};
+        return {};
+    }
+
+    // LimpezaNoReal (NL-3.1d, 7b): o DROP do anterior no real; o DROP da marca zera a marca do lugar.
+    mid::Resultado<void> apagarDoAnterior(const sql::Ddl& apagar, sql::LugarAnterior lugar, int) override
+    {
+        const QString texto = QString::fromUtf8(apagar.texto());
+        diario << QStringLiteral("real:drop:") + texto;
+        const bool marca = texto.endsWith(QStringLiteral("marca"));
+        const QString ponto = marca ? QStringLiteral("real:drop_marca") : QStringLiteral("real:drop");
+        if (falha(ponto)) {
+            return std::unexpected(falsoErro(ponto));
+        }
+        const QByteArray nome = texto.mid(QStringLiteral("DROP TABLE ").size()).toUtf8();
+        for (auto it = origem.begin(); it != origem.end(); ++it) {
+            if (it->descricao.nome == nome) {
+                origem.erase(it);
+                if (marca) {
+                    (lugar == sql::LugarAnterior::Primeiro ? marcaPrimeiro : marcaSegundo).reset();
+                }
+                return {};
+            }
+        }
+        return std::unexpected(erroComCodigo("teste.sem_tabela"));
+    }
+
+    // ArquivosDaRetencao (NL-3.1d, 7b): a pasta de cópias da falsa é o mapa `arquivos`.
+    mid::Resultado<std::vector<QByteArray>> listarCopias() override
+    {
+        diario << QStringLiteral("arquivo:listar");
+        if (falha(QStringLiteral("arquivo:listar"))) {
+            return std::unexpected(falsoErro("arquivo:listar"));
+        }
+        std::vector<QByteArray> nomes;
+        for (const auto& par : arquivos) {
+            nomes.push_back(par.first.toUtf8());
+        }
+        return nomes;
+    }
+
+    mid::Resultado<void> conferirCopia(const QByteArray& nome) override
+    {
+        diario << QStringLiteral("arquivo:conferir:") + QString::fromUtf8(nome);
+        if (falha(QStringLiteral("arquivo:conferir"))) {
+            return std::unexpected(falsoErro("arquivo:conferir"));
+        }
+        if (arquivos.find(QString::fromUtf8(nome)) == arquivos.end()) {
+            return std::unexpected(erroComCodigo("copia.ausente"));
+        }
+        return {};
+    }
+
+    mid::Resultado<QByteArray> renomearComR(const QByteArray& nome, std::chrono::system_clock::time_point saida) override
+    {
+        const qint64 segundos = std::chrono::duration_cast<std::chrono::seconds>(saida.time_since_epoch()).count();
+        const QString carimbo = QDateTime::fromSecsSinceEpoch(segundos, QTimeZone::utc()).toString(QStringLiteral("yyyyMMdd'T'HHmmss'Z'"));
+        const QString de = QString::fromUtf8(nome);
+        const QString para = de.chopped(QStringLiteral(".nlcopia").size()) + QStringLiteral("-R") + carimbo + QStringLiteral(".nlcopia");
+        diario << QStringLiteral("arquivo:renomear:%1:%2").arg(de, para);
+        if (falha(QStringLiteral("arquivo:renomear"))) {
+            return std::unexpected(falsoErro("arquivo:renomear"));
+        }
+        const auto encontrada = arquivos.find(de);
+        if (encontrada == arquivos.end()) {
+            return std::unexpected(erroComCodigo("copia.ausente"));
+        }
+        if (arquivos.find(para) != arquivos.end()) {
+            return std::unexpected(erroComCodigo("copia.destino_existe"));
+        }
+        const QByteArray bytes = encontrada->second;
+        arquivos.erase(encontrada);
+        arquivos[para] = bytes;
+        return para.toUtf8();
+    }
+
+    mid::Resultado<void> removerCopia(const QByteArray& nome) override
+    {
+        diario << QStringLiteral("arquivo:remover:") + QString::fromUtf8(nome);
+        if (falha(QStringLiteral("arquivo:remover"))) {
+            return std::unexpected(falsoErro("arquivo:remover"));
+        }
+        if (removerInseguro.contains(nome)) {
+            return std::unexpected(erroComCodigo("copia.arquivo_inseguro"));
+        }
+        const auto encontrada = arquivos.find(QString::fromUtf8(nome));
+        if (encontrada == arquivos.end()) {
+            return std::unexpected(erroComCodigo("copia.ausente"));
+        }
+        arquivos.erase(encontrada);
         return {};
     }
 
@@ -1466,6 +1588,170 @@ const QStringList kDiarioDeTrocaNaPrimeiraPassada = {
     QStringLiteral("trava:restauro:destravar"),
     QStringLiteral("trava:base:destravar"),
 };
+
+// NL-3.1d, 7b (R7b): operações da migração sobre a falsa, o estado lido por estadoDoBanco e as fixtures da retenção na abertura.
+// Os ajudantes conferem a própria montagem (QVERIFY2) antes da primeira asserção de cada linha (emenda 3 da ordem, seção 3.5).
+
+mid::OperacoesDaMigracao operacoesDe(Mundo& mundo)
+{
+    return mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
+                                    mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops};
+}
+
+// Real em k=1: a migração de número 2 some da origem (a origem só tem as duas primeiras).
+void realEmK1(Mundo& m)
+{
+    m.ops.tabelaOrigem("nl_migracao")->linhas.removeLast();
+}
+
+sql::TabelaBanco renomeadaFalsa(sql::TabelaBanco t, const char* nome)
+{
+    t.nome = nome;
+    return t;
+}
+
+qint64 segundosDo(std::chrono::system_clock::time_point instante)
+{
+    return std::chrono::duration_cast<std::chrono::seconds>(instante.time_since_epoch()).count();
+}
+
+// T0 da retenção: os segundos de instanteFixo(), o instante do servidor da montagem.
+qint64 segundosT0()
+{
+    return segundosDo(instanteFixo());
+}
+
+// Texto do resumo da retenção: os cinco contadores pedidos pela linha, ou o código do erro.
+QString textoDoAnterior(const std::expected<mid::ResumoDaRetencao, nl::base::Erro>& resultado)
+{
+    if (!resultado) {
+        return QString::fromStdString(resultado.error().codigo());
+    }
+    const mid::ResumoDaRetencao& r = *resultado;
+    return QStringLiteral("apagados=%1 gravados=%2 retidos=%3 semcopia=%4 renomeadas=%5")
+        .arg(r.anterioresApagados)
+        .arg(r.resultadosGravados)
+        .arg(r.retidos)
+        .arg(r.anterioresSemCopia)
+        .arg(r.copiasRenomeadas);
+}
+
+// Linha da marca no formato do real (seis colunas, na ordem do SELECT): dona, k, N, troca, nome e resultado.
+sql::Linha marcaDoRealDaFalsa(const QByteArray& dona, qint64 k, qint64 n, qint64 troca, const QByteArray& nome, qint64 resultado)
+{
+    return sql::Linha{sql::Valor(dona), sql::Valor(k), sql::Valor(n), sql::Valor(troca), sql::Valor(nome), sql::Valor(resultado)};
+}
+
+QByteArray nomeDaMarcaPrimeira(Mundo& m)
+{
+    const sql::Linha& linha = m.ops.marcaPrimeiro->first();
+    return std::get<QByteArray>(linha.at(linha.size() == 8 ? 6 : 4));
+}
+
+// Estado lido do banco da falsa, pela função de decisão do estado (estado_migracao.h): não é erro quando o estado é legível.
+bool estadoLegivel(Mundo& m, const mid::CatalogoDeCopia& produto)
+{
+    const std::vector<sql::EntradaCatalogo> catalogo = mid::entradasDoCatalogo(produto);
+    std::vector<QByteArray> reais;
+    qint64 versaoDoReal = 0;
+    for (const Tabela& tabela : m.ops.origem) {
+        reais.push_back(tabela.descricao.nome);
+    }
+    if (Tabela* migracoes = m.ops.tabelaOrigem("nl_migracao"); migracoes != nullptr) {
+        for (const Linha& linha : migracoes->linhas) {
+            versaoDoReal = std::max(versaoDoReal, std::get<qint64>(linha.at(0)));
+        }
+    }
+    const auto primeiro = mid::marcaDaLinha(m.ops.lerMarca(sql::LugarAnterior::Primeiro).value_or(sql::Linhas{}));
+    const auto segundo = mid::marcaDaLinha(m.ops.lerMarca(sql::LugarAnterior::Segundo).value_or(sql::Linhas{}));
+    if (!primeiro || !segundo) {
+        return false;
+    }
+    mid::EntradaDoEstado entrada;
+    entrada.bancoDaConexao = m.ops.conexao;
+    entrada.versaoDoReal = static_cast<int>(versaoDoReal);
+    entrada.versaoDoBinario = static_cast<int>(produto.migracoes.size());
+    entrada.tabelasDoReal = std::span<const QByteArray>(reais);
+    entrada.marcaPrimeiro = *primeiro;
+    entrada.marcaSegundo = *segundo;
+    entrada.restoNoTrabalho = false;
+    entrada.catalogo = std::span<const sql::EntradaCatalogo>(catalogo);
+    return mid::estadoDoBanco(entrada).has_value();
+}
+
+// Real com um anterior guardado no lugar 1: a migração de k=1 para N=2, com o instante do servidor em T0. Confere o resultado.
+void anteriorGuardado(Mundo& m)
+{
+    realEmK1(m);
+    m.ops.trocaGravaInstante = true;
+    m.ops.agoraSegundosUtc = segundosT0();
+    mid::ObservadorDaMigracao observador;
+    auto operacoes = operacoesDe(m);
+    const auto resultado = mid::migrarBanco(operacoes, m.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    QVERIFY2(resultado.has_value() && *resultado == mid::ResultadoDaMigracao::Migrado,
+             "a montagem do anterior guardado não deu migrado");
+    QVERIFY2(estadoLegivel(m, m.catalogo), "a leitura do estado depois do anterior guardado deu erro");
+    m.ops.diario.clear();
+}
+
+// Real com dois anteriores: o lugar 1 ocupado por (k=1, N=2) com troca em T0 menos 1 h e a cópia no mapa, e a migração de
+// (2, 3) guarda o lugar 2 com troca em T0. Devolve em `produto` o da migração (3 versões); a abertura usa outro, com os DROP de k=1 e k=2.
+void doisAnterioresGuardados(Mundo& m, mid::CatalogoDeCopia& produto)
+{
+    produto = m.catalogo;
+    sql::Migracao tres;
+    tres.versao = 3;
+    tres.descricao = QStringLiteral("tres");
+    tres.checksum = checksumDe('C');
+    produto.migracoes.push_back(tres);
+    m.ops.migracoesDoBinario = produto.migracoes;
+    comTrocas(produto, conjuntoDoPar(sql::ParVersoes{2, 3}, false));
+    m.ops.origem.push_back(Tabela{renomeadaFalsa(tabelaItensBanco(), "nl_ant_t_itens"), sql::Linhas{}});
+    m.ops.origem.push_back(Tabela{renomeadaFalsa(tabelaMigracaoBanco(), "nl_ant_nl_migracao"), sql::Linhas{}});
+    m.ops.origem.push_back(Tabela{renomeadaFalsa(tabelaMarcaBanco(), "nl_ant_marca"), sql::Linhas{}});
+    const QByteArray nome = mid::nomeDaCopia(instanteFixo() - std::chrono::hours(24), 0x1111111111111111ULL).texto().toLatin1();
+    m.ops.arquivos[QString::fromLatin1(nome)] = QByteArray("copia do lugar 1");
+    m.ops.marcaPrimeiro = sql::Linhas{marcaDoRealDaFalsa("notalivre_produto", 1, 2, segundosT0() - 3600, nome, 1)};
+    m.ops.trocaGravaInstante = true;
+    m.ops.agoraSegundosUtc = segundosT0();
+    mid::ObservadorDaMigracao observador;
+    auto operacoes = operacoesDe(m);
+    const auto resultado = mid::migrarBanco(operacoes, produto, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    QVERIFY2(resultado.has_value() && *resultado == mid::ResultadoDaMigracao::Migrado,
+             "a montagem dos dois anteriores não deu migrado");
+    QVERIFY2(estadoLegivel(m, produto), "a leitura do estado com os dois anteriores deu erro");
+    m.ops.diario.clear();
+}
+
+// Produto da abertura com os DROP de k=1 e k=2 nos dois lugares (emenda 5 da ordem): a união dos dois pares.
+mid::CatalogoDeCopia comOsDropsDeDoisPares(const mid::CatalogoDeCopia& produto)
+{
+    mid::CatalogoDeCopia saida = produto;
+    const ConjuntoDeTroca um = conjuntoDoPar(sql::ParVersoes{1, 2}, false);
+    const ConjuntoDeTroca dois = conjuntoDoPar(sql::ParVersoes{2, 3}, false);
+    saida.dropsDoAnterior = um.dropsDoAnterior;
+    saida.dropsDoAnterior.insert(saida.dropsDoAnterior.end(), dois.dropsDoAnterior.begin(), dois.dropsDoAnterior.end());
+    return saida;
+}
+
+// Produto da abertura com a coluna cifrada na versão 1 e sem ela na versão 2 (emenda 6: só para a abertura, nunca para migrar).
+mid::CatalogoDeCopia produtoComCifradaQueSai(const mid::CatalogoDeCopia& base)
+{
+    static const std::vector<sql::ColunaCatalogo> colunas = [] {
+        std::vector<sql::ColunaCatalogo> lista(std::begin(kColunasItens), std::end(kColunasItens));
+        lista.push_back(sql::ColunaCatalogo{"segredo", kColunasItens[1].tipo, true});
+        return lista;
+    }();
+    mid::EntradaDeCopia cifrada = entradaItens();
+    cifrada.catalogo.colunas = std::span<const sql::ColunaCatalogo>(colunas);
+    cifrada.catalogo.versaoInicial = 1;
+    cifrada.catalogo.versaoFinal = 1;
+    mid::EntradaDeCopia v2 = entradaItens();
+    v2.catalogo.versaoInicial = 2;
+    mid::CatalogoDeCopia saida = base;
+    saida.tabelas = {cifrada, v2};
+    return saida;
+}
 
 } // namespace
 

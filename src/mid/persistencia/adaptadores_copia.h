@@ -20,6 +20,7 @@
 #include <span>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace nl::mid::persistencia {
 
@@ -44,6 +45,15 @@ namespace nl::mid::persistencia {
 /// Átomo puro (NL-3.1d, 6c3): troca sql.espera_esgotada por migracao.troca_ocupada e devolve o outro erro como veio (esboço do R
 /// devolve o erro como veio em todos os casos).
 [[nodiscard]] nl::base::Erro erroDaTroca(const nl::base::Erro& erro);
+
+/// Átomo puro do DROP do anterior (NL-3.1d, 7b, DA-3.1d.7): o texto tem de ser um dos literais do registro para k e lugar
+/// (literaisDoDropDoAnterior). Qualquer outro texto recusa com migracao.ddl_fora_da_lista (esboço do R devolve sucesso).
+[[nodiscard]] Resultado<void> dropConferido(const nl::foundation::sql::Ddl& apagar, int k, nl::foundation::sql::LugarAnterior lugar,
+                                            const CatalogoDeCopia& produto);
+
+/// Átomo puro (NL-3.1d, 7b, E15 b): troca sql.espera_esgotada por migracao.limpeza_ocupada e devolve o outro erro como veio
+/// (esboço do R devolve o erro como veio em todos os casos).
+[[nodiscard]] nl::base::Erro erroDaLimpeza(const nl::base::Erro& erro);
 
 /// Átomo puro da gravação do resultado na marca do anterior (NL-3.1d, 6c3c): uma linha afetada passa; zero linhas passa só se a
 /// releitura trouxer o valor esperado; qualquer outro caso é migracao.resultado_invalido.
@@ -168,6 +178,32 @@ public:
 private:
     nl::foundation::sql::Executor& executor_;
     const CatalogoDeCopia& produto_;
+};
+
+/// DROP do anterior pela conexão do app (NL-3.1d, 7b): só o literal conferido por dropConferido, com a espera limitada de 30 s
+/// que volta ao padrão em todo caminho. Esboço do R: os métodos devolvem migracao.nao_implementado.
+class LimpezaSqlNoReal final : public LimpezaNoReal {
+public:
+    LimpezaSqlNoReal(nl::foundation::sql::Executor& executor, const CatalogoDeCopia& produto);
+    [[nodiscard]] Resultado<void> apagarDoAnterior(const nl::foundation::sql::Ddl& apagar, nl::foundation::sql::LugarAnterior lugar,
+                                                   int versaoAnterior) override;
+
+private:
+    nl::foundation::sql::Executor& executor_;
+    const CatalogoDeCopia& produto_;
+};
+
+/// Arquivos da retenção sobre a pasta privada (NL-3.1d, 7b). Esboço do R: os métodos devolvem migracao.nao_implementado.
+class ArquivosDaRetencaoEmDisco final : public ArquivosDaRetencao {
+public:
+    explicit ArquivosDaRetencaoEmDisco(PastaCopias pasta);
+    [[nodiscard]] Resultado<std::vector<QByteArray>> listarCopias() override;
+    [[nodiscard]] Resultado<void> conferirCopia(const QByteArray& nome) override;
+    [[nodiscard]] Resultado<QByteArray> renomearComR(const QByteArray& nome, std::chrono::system_clock::time_point saida) override;
+    [[nodiscard]] Resultado<void> removerCopia(const QByteArray& nome) override;
+
+private:
+    PastaCopias pasta_;
 };
 
 /// Arquivos da cópia sobre a pasta privada (DA-3.1c.54). Dono da pasta: a pasta fica aberta enquanto o adaptador viver.

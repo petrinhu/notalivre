@@ -149,9 +149,26 @@ foreach(nome IN ITEMS
     resultadoRegravadoComOMesmoValorConfere
     camposDoEventoSoDaAllowlist
     frentesDoRegistroNaoLancam
-    codigoForaDoFormatoNaoVaiAoLog)
+    codigoForaDoFormatoNaoVaiAoLog
+    dropDoAnteriorSoComOLiteralDaVersao
+    esperaDoDropViraLimpezaOcupada)
     nl_registra_teste_qt(NAME mid.persistencia.adaptadores.${nome} COMMAND tst_adaptadores_copia ${nome})
     set_tests_properties(mid.persistencia.adaptadores.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+endforeach()
+
+# Retenção na abertura (NL-3.1d, passo 7b, ordem seção 3.3): sem servidor, com as frentes falsas. Um teste no CTest por slot
+# (mid.persistencia.abertura.<slot>), sem vírgula no nome (L-45).
+add_executable(tst_retencao_abertura tst_retencao_abertura.cpp)
+target_include_directories(tst_retencao_abertura PRIVATE ${CMAKE_SOURCE_DIR}/src/mid/persistencia)
+target_link_libraries(tst_retencao_abertura PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_foundation_log nl_warnings)
+
+foreach(nome IN ITEMS
+    limpezaNaOrdemDadosArquivoMarca
+    morteNaLimpezaRefazComRConservador
+    posTrocaSemResultadoRefeitaNaAbertura
+    prazoDoAnteriorNaAbertura)
+    nl_registra_teste_qt(NAME mid.persistencia.abertura.${nome} COMMAND tst_retencao_abertura ${nome})
+    set_tests_properties(mid.persistencia.abertura.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
 
 # Porta de escrita (NL-3.1d, passo 5b, DA-3.1d.3): sem servidor, com a frente falsa. Um teste no CTest por slot (mid.persistencia.escrita.<slot>), sem vírgula no nome (L-45).

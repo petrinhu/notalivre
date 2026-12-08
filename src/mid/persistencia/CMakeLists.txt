@@ -27,7 +27,8 @@ add_library(nl_mid_persistencia STATIC
     comparacao_de_linhas.cpp
     pre_troca.cpp
     troca_do_banco.cpp
-    registro_da_migracao.cpp)
+    registro_da_migracao.cpp
+    retencao_abertura.cpp)
 target_include_directories(nl_mid_persistencia PUBLIC ${CMAKE_SOURCE_DIR}/src/mid/include)
 target_link_libraries(nl_mid_persistencia PUBLIC nl_foundation_base nl_foundation_sql nl_foundation_pkcs12)
 target_link_libraries(nl_mid_persistencia PRIVATE nl_foundation_log)
