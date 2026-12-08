@@ -6,7 +6,7 @@
 include("${CMAKE_SOURCE_DIR}/src/foundation/sql/nl_conector_mariadb.cmake")
 
 add_executable(tst_sql_validacao tst_sql_validacao.cpp)
-target_include_directories(tst_sql_validacao PRIVATE ${CMAKE_SOURCE_DIR}/src/foundation/sql/privado)
+target_include_directories(tst_sql_validacao PRIVATE ${CMAKE_SOURCE_DIR}/src/foundation/sql/privado ${NL_MARIADB_INCLUDE_DIR})
 target_link_libraries(tst_sql_validacao PRIVATE Qt6::Test nl_foundation_sql nl_foundation_sql_costura nl_warnings)
 nl_registra_teste_qt(NAME tst_sql_validacao COMMAND tst_sql_validacao)
 
@@ -64,3 +64,16 @@ add_executable(tst_copia_catalogo tst_copia_catalogo.cpp)
 target_link_libraries(tst_copia_catalogo PRIVATE Qt6::Test nl_foundation_sql nl_warnings)
 nl_registra_teste_qt(NAME tst_copia_catalogo COMMAND tst_copia_catalogo)
 set_tests_properties(tst_copia_catalogo PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+
+# Preservação das linhas na restauração, sem servidor (NL-3.1d, passo 2, DA-3.1d.6).
+add_executable(tst_copia_preservacao tst_copia_preservacao.cpp)
+target_link_libraries(tst_copia_preservacao PRIVATE Qt6::Test nl_foundation_sql nl_warnings)
+nl_registra_teste_qt(NAME tst_copia_preservacao COMMAND tst_copia_preservacao)
+set_tests_properties(tst_copia_preservacao PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+
+# Transação da Foundation sql, sem servidor (NL-3.1d, passo 5c): conduzirTransacao sobre um dublê da sessão.
+add_executable(tst_transacao tst_transacao.cpp)
+target_include_directories(tst_transacao PRIVATE ${CMAKE_SOURCE_DIR}/src/foundation/sql/privado)
+target_link_libraries(tst_transacao PRIVATE Qt6::Test nl_foundation_sql nl_warnings)
+nl_registra_teste_qt(NAME tst_transacao COMMAND tst_transacao)
+set_tests_properties(tst_transacao PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")

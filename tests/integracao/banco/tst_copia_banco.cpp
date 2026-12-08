@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Testes de integração da cópia no banco (NL-3.1c, passos 5b2 e 5b3, DA-3.1c.58, .60 e .61): 16 slots, um por comportamento,
+// Testes de integração da cópia no banco (NL-3.1c, passos 5b2 e 5b3, DA-3.1c.58, .60 e .61): 18 slots (NL-3.1d, 6a3: 2 do estado real), um por comportamento,
 // contra o servidor do par. Todo slot conecta pela conta do produto (8 privilégios), cria e apaga o banco real
 // notalivre_teste_copia e o reservado notalivre_restauro, e guarda as cópias numa pasta temporária em /var/tmp.
 // Cada processo (um slot) imprime uma linha NL-TLS: a primeira conexão do processo; as outras não imprimem, porque o
@@ -9,6 +9,8 @@
 // No R, os adaptadores do temporário e a trava nl_restauro são esboços que devolvem copia.nao_implementado.
 
 #include "ambiente_banco.h"
+#include "banco_temporario.h"
+#include "entrada_do_estado.h"
 #include "impressao_banco.h"
 #include "registro_conector.h"
 
@@ -23,11 +25,13 @@
 #include <nl/foundation/sql/parametro.h>
 #include <nl/mid/persistencia/catalogo_copia_produto.h>
 #include <nl/mid/persistencia/copia_seguranca.h>
+#include <nl/mid/persistencia/migracao_banco.h>
 #include <nl/mid/persistencia/operacoes_copia_banco.h>
 #include <nl/mid/persistencia/pasta_copias.h>
 
 #include <mysql.h>
 
+#include <array>
 #include <QByteArray>
 #include <QDate>
 #include <QDir>
@@ -319,13 +323,20 @@ mid::CatalogoDeCopia catalogoDeTeste(std::span<const sql::MigracaoEmbutida> migr
 {
     mid::CatalogoDeCopia catalogo = mid::catalogoDoProduto(QByteArray("teste"));
     catalogo.tabelas.push_back(mid::EntradaDeCopia{
-        kEntradaTipos, sql::Consulta::de("SELECT COUNT(*) FROM nl_teste_copia_tipos"), false});
+        kEntradaTipos, sql::Consulta::de("SELECT COUNT(*) FROM nl_teste_copia_tipos"), false,
+        sql::Ddl::de("DROP TABLE notalivre_restauro.nl_teste_copia_tipos"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro2.nl_teste_copia_tipos")});
     catalogo.tabelas.push_back(mid::EntradaDeCopia{
-        kEntradaOutra, sql::Consulta::de("SELECT COUNT(*) FROM nl_teste_copia_outra"), false});
+        kEntradaOutra, sql::Consulta::de("SELECT COUNT(*) FROM nl_teste_copia_outra"), false,
+        sql::Ddl::de("DROP TABLE notalivre_restauro.nl_teste_copia_outra"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro2.nl_teste_copia_outra")});
     if (migracoes.size() == 3) {
         catalogo.tabelas.push_back(mid::EntradaDeCopia{
-            kEntradaGrande, sql::Consulta::de("SELECT COUNT(*) FROM nl_teste_copia_grande"), false});
+            kEntradaGrande, sql::Consulta::de("SELECT COUNT(*) FROM nl_teste_copia_grande"), false,
+            sql::Ddl::de("DROP TABLE notalivre_restauro.nl_teste_copia_grande"),
+            sql::Ddl::de("DROP TABLE notalivre_restauro2.nl_teste_copia_grande")});
     }
+    catalogo.tabelasDoDescarte = catalogo.tabelas;   // cópia explícita: o descarte de hoje vê as mesmas tabelas (6b1)
     std::vector<sql::ArquivoMigracao> arquivos;
     for (const sql::MigracaoEmbutida& migracao : migracoes) {
         arquivos.push_back(sql::ArquivoMigracao{QString::fromUtf8(migracao.nome), migracao.ddl.texto().toByteArray()});
@@ -497,6 +508,26 @@ bool apagarReservado(sql::Executor& real)
     return real.executarDdl(sql::Ddl::de("DROP DATABASE IF EXISTS notalivre_restauro")).has_value();
 }
 
+// Estado do reservado pela conexão dada: "ausente", "vazio <charset> <collation>" ou "tabelas <n>"; "erro" se a consulta falha.
+QByteArray estadoDoReservado(sql::Executor& conexao, QByteArrayView nome)
+{
+    const auto schemata = sql::lerSchemata(conexao, nome);
+    if (!schemata) {
+        return QByteArrayLiteral("erro");
+    }
+    if (!schemata->has_value()) {
+        return QByteArrayLiteral("ausente");
+    }
+    const auto banco = sql::descreverBanco(conexao, nome);
+    if (!banco) {
+        return QByteArrayLiteral("erro");
+    }
+    if (banco->tabelas.empty()) {
+        return QByteArrayLiteral("vazio ") + (*schemata)->charset + QByteArrayLiteral(" ") + (*schemata)->collation;
+    }
+    return QByteArrayLiteral("tabelas ") + QByteArray::number(static_cast<qsizetype>(banco->tabelas.size()));
+}
+
 // Um catálogo com a tabela alterada: o INSERT trocado da entrada dada, mantendo o resto da entrada.
 mid::CatalogoDeCopia comInsercaoTrocada(const mid::CatalogoDeCopia& original, QByteArrayView tabela,
                                         const sql::EntradaCatalogo& trocada)
@@ -570,7 +601,79 @@ private slots:
     void copiaDeSchemaMaisNovoRecusadaSemEscrita();
     void copiaGrandeMedida();
     void sessaoDoTemporarioConfereOBancoAoAbrir();
+    void restoSemDropDatabase();
+    void estadoDoRealLidoPeloServidor();
+    void instanteDaTrocaLidoComoInteiro();
 };
+
+// Marca do anterior no banco de teste pelo DDL de produção (ddlTabelaDaMarca) e o RENAME para o lugar do anterior,
+// como a troca a deixa (6a3).
+static bool criarMarcaDoAnterior(sql::Executor& real)
+{
+    return real.executarDdl(mid::ddlTabelaDaMarca()).has_value()
+           && real.executarDdl(sql::Ddl::de("RENAME TABLE " NL_TABELA_DA_MARCA " TO " NL_PREFIXO_DO_ANTERIOR "marca"))
+                  .has_value();
+}
+
+void TesteCopiaBanco::estadoDoRealLidoPeloServidor()
+{
+    const auto a = arranjoDoSlot("estadoDoRealLidoPeloServidor");
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    Cenario cenario;
+    montarCenario(a, "estadoDoRealLidoPeloServidor", cenario);
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
+    QVERIFY2(criarMarcaDoAnterior(*cenario.real), "a nl_ant_marca de teste devia ser criada");
+    const std::array parametros{sql::Parametro::inteiro(1), sql::Parametro::bytes(QByteArray(16, 'M')),
+                                sql::Parametro::bytes("notalivre_produto"), sql::Parametro::inteiro(1),
+                                sql::Parametro::inteiro(2), sql::Parametro::bytes("copia_teste"), sql::Parametro::inteiro(1)};
+    const auto inserida = cenario.real->executar(
+        sql::Consulta::de("INSERT INTO nl_ant_marca (id, valor, dona, versao_anterior, versao_nova, troca_em, nome_da_copia, "
+                          "resultado_pos_troca) VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)"),
+        parametros);
+    QVERIFY2(inserida.has_value() && *inserida == 1,
+             inserida ? "a linha de marca devia entrar" : situacao(inserida).constData());
+
+    auto estado = mid::estadoDoRealSobre(*cenario.real);
+    const auto linhas = estado->lerMarca(sql::LugarAnterior::Primeiro);
+    QVERIFY2(linhas.has_value(), situacao(linhas).constData());
+    const auto marca = mid::marcaDaLinha(*linhas);
+    QVERIFY2(marca.has_value() && marca->has_value(), "a marca devia ser lida por forma");
+    const mid::MarcaDoAnterior& m = **marca;
+    const auto agora = estado->agoraDoServidor();
+    QVERIFY2(agora.has_value(), situacao(agora).constData());
+    const bool recente = agora.value() - m.troca->segundosUtc >= 0 && agora.value() - m.troca->segundosUtc <= 300;
+    QCOMPARE(QStringLiteral("%1 %2 %3 %4 %5")
+                 .arg(QString::fromUtf8(*m.dona), QString::number(*m.versaoAnterior), QString::number(*m.versaoNova),
+                      QString::fromUtf8(*m.nomeDaCopia), recente ? QStringLiteral("sim") : QStringLiteral("nao")),
+             QStringLiteral("notalivre_produto 1 2 copia_teste sim"));
+}
+
+void TesteCopiaBanco::instanteDaTrocaLidoComoInteiro()
+{
+    const auto a = arranjoDoSlot("instanteDaTrocaLidoComoInteiro");
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    Cenario cenario;
+    montarCenario(a, "instanteDaTrocaLidoComoInteiro", cenario);
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
+    QVERIFY2(criarMarcaDoAnterior(*cenario.real), "a nl_ant_marca de teste devia ser criada");
+    // MAKEDATE(1970, 2) é 1970-01-02: 86400 segundos depois da origem (62167219200 é TO_SECONDS de 1970-01-01).
+    const std::array parametros{sql::Parametro::inteiro(1), sql::Parametro::bytes(QByteArray(16, 'M')),
+                                sql::Parametro::bytes("notalivre_produto"), sql::Parametro::inteiro(1),
+                                sql::Parametro::inteiro(2), sql::Parametro::bytes("copia_teste"), sql::Parametro::inteiro(1)};
+    const auto inserida = cenario.real->executar(
+        sql::Consulta::de("INSERT INTO nl_ant_marca (id, valor, dona, versao_anterior, versao_nova, troca_em, nome_da_copia, "
+                          "resultado_pos_troca) VALUES (?, ?, ?, ?, ?, MAKEDATE(1970, 2), ?, ?)"),
+        parametros);
+    QVERIFY2(inserida.has_value() && *inserida == 1,
+             inserida ? "a linha de marca devia entrar" : situacao(inserida).constData());
+
+    auto estado = mid::estadoDoRealSobre(*cenario.real);
+    const auto linhas = estado->lerMarca(sql::LugarAnterior::Primeiro);
+    QVERIFY2(linhas.has_value(), situacao(linhas).constData());
+    const auto marca = mid::marcaDaLinha(*linhas);
+    QVERIFY2(marca.has_value() && marca->has_value(), "a marca devia ser lida por forma");
+    QCOMPARE(QString::number((**marca).troca->segundosUtc), QStringLiteral("86400"));
+}
 
 void TesteCopiaBanco::initTestCase()
 {
@@ -759,7 +862,35 @@ void TesteCopiaBanco::copiaERestauracaoIgualLinhaALinha()
     auto outraReal = todasAsLinhas(*cenario.real, kEntradaOutra);
     QVERIFY2(tiposReais && outraReal, "o oráculo devia reler o banco real");
     QCOMPARE(*doReservado, textoDasLinhas(*tiposReais) + textoDasLinhas(*outraReal));
-    QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o reservado devia sumir depois da prova");
+    QCOMPARE(estadoDoReservado(*cenario.real, "notalivre_restauro"), QByteArray("vazio utf8mb4 utf8mb4_bin"));
+}
+
+// Passo 4a da NL-3.1d (DA-3.1d.8): duas provas seguidas, ambas ok, e o reservado fica vazio com as opções da criação,
+// sem DROP DATABASE. O descarte é por tabela, e o banco de trabalho sobrevive vazio para o próximo passo.
+void TesteCopiaBanco::restoSemDropDatabase()
+{
+    const auto a = arranjoDoSlot("restoSemDropDatabase");
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    Cenario cenario;
+    montarCenario(a, "restoSemDropDatabase", cenario);
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
+
+    sql::Linhas linhas;
+    for (qint64 id = 1; id <= 3; ++id) {
+        linhas.append(linhaDe(id, sql::Valor(QByteArray("texto ") + QByteArray::number(id)),
+                              sql::Valor(QByteArray(1, static_cast<char>(id)))));
+    }
+    QVERIFY2(sql::inserirPagina(*cenario.real, kEntradaTipos, linhas).has_value(), "as linhas de teste deviam entrar");
+    auto ops = opsDe(a, cenario);
+    QVERIFY2(ops.has_value(), situacao(ops).constData());
+    const mid::CatalogoDeCopia catalogo = catalogoDeTeste();
+    const auto copia = gerar(**ops, catalogo);
+    QVERIFY2(copia.has_value(), situacao(copia).constData());
+
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("ok"));
+    QCOMPARE(estadoDoReservado(*cenario.real, "notalivre_restauro"), QByteArray("vazio utf8mb4 utf8mb4_bin"));
+    QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("ok"));
+    QCOMPARE(estadoDoReservado(*cenario.real, "notalivre_restauro"), QByteArray("vazio utf8mb4 utf8mb4_bin"));
 }
 
 // Campo cifrado com cifrarAes256Gcm: depois de restaurar, o temporário decifra com a mesma chave e a mesma AAD. A chave não
@@ -846,7 +977,7 @@ void TesteCopiaBanco::bancoRealIntactoDepoisDaProva()
     const auto depois = resumoDo(*cenario.real, kBancoDeTeste);
     QVERIFY2(depois.has_value(), "o resumo do real depois da prova devia sair");
     QCOMPARE(*depois, *antes);
-    QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o reservado devia sumir depois da prova");
+    QCOMPARE(estadoDoReservado(*cenario.real, "notalivre_restauro"), QByteArray("vazio utf8mb4 utf8mb4_bin"));
 
     mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
     const auto dropAlheio = restauracao.ddl.executarDdl(sql::Ddl::de("DROP DATABASE notalivre_teste_copia_inexistente"));
@@ -887,7 +1018,7 @@ void TesteCopiaBanco::estruturaDivergenteRecusada()
     const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
     QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("copia.estrutura_divergente"));
-    QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o temporário devia sumir depois da recusa");
+    QCOMPARE(estadoDoReservado(*cenario.real, "notalivre_restauro"), QByteArray("vazio utf8mb4 utf8mb4_bin"));
 }
 
 // INSERT defeituoso do catálogo de restauração (id e valor_int trocados de posição, as duas não nulas): a linha entra, e a
@@ -915,7 +1046,7 @@ void TesteCopiaBanco::restauracaoDivergenteReprova()
 
     const mid::CatalogoDeCopia defeituoso = comInsercaoTrocada(catalogo, "nl_teste_copia_tipos", kEntradaTiposTrocada);
     QCOMPARE(situacao(provar(**ops, defeituoso, *copia)), QByteArray("copia.restauracao_divergente"));
-    QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o temporário devia sumir depois da recusa");
+    QCOMPARE(estadoDoReservado(*cenario.real, "notalivre_restauro"), QByteArray("vazio utf8mb4 utf8mb4_bin"));
 }
 
 // Três reservados alheios, um por linha, criados pela conexão do real: nenhum é apagado, e a restauração recusa.
@@ -933,7 +1064,7 @@ void TesteCopiaBanco::restoAlheioNaoEApagado()
     const auto copia = gerar(**ops, catalogo);
     QVERIFY2(copia.has_value(), situacao(copia).constData());
     QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("ok"));
-    QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o controle devia deixar o reservado sem banco");
+    QCOMPARE(estadoDoReservado(*cenario.real, "notalivre_restauro"), QByteArray("vazio utf8mb4 utf8mb4_bin"));
 
     static const sql::Ddl criar = sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
 
@@ -1013,7 +1144,7 @@ void TesteCopiaBanco::restoDeTentativaAnteriorEApagado()
     conn.reset();
 
     QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("ok"));
-    QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o reservado devia sumir depois da prova");
+    QCOMPARE(estadoDoReservado(*cenario.real, "notalivre_restauro"), QByteArray("vazio utf8mb4 utf8mb4_bin"));
 }
 
 // Reservado vazio com as opções da criação: reaproveitado, e a prova passa. Sem DROP e sem CREATE (decisão de
@@ -1044,7 +1175,7 @@ void TesteCopiaBanco::restoVazioReaproveitado()
     conn.reset();
 
     QCOMPARE(situacao(provar(**ops, catalogo, *copia)), QByteArray("ok"));
-    QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o reservado devia sumir depois da prova");
+    QCOMPARE(estadoDoReservado(*cenario.real, "notalivre_restauro"), QByteArray("vazio utf8mb4 utf8mb4_bin"));
 }
 
 // Reservado vazio com outra collation (utf8mb4_general_ci): recusa sem DDL, e o banco segue com a mesma collation.
@@ -1213,7 +1344,7 @@ void TesteCopiaBanco::copiaGrandeMedida()
     static_cast<void>(getrusage(RUSAGE_SELF, &uso));
     qInfo("NL-COPIA-MEDIDA tempo_ms=%lld bytes=%lld pico_kib=%ld", static_cast<long long>(tempoMs),
           static_cast<long long>(copia->tamanho), uso.ru_maxrss);
-    QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "o reservado devia sumir depois da prova");
+    QCOMPARE(estadoDoReservado(*cenario.real, "notalivre_restauro"), QByteArray("vazio utf8mb4 utf8mb4_bin"));
 }
 
 // As duas sessões do temporário conferem o DATABASE() ao abrir (B1 e B4): com a fábrica que mente, as duas aberturas
@@ -1241,9 +1372,9 @@ void TesteCopiaBanco::sessaoDoTemporarioConfereOBancoAoAbrir()
         QVERIFY2(ops.has_value(), situacao(ops).constData());
         mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
         mid::OperacoesDaConferencia conferencia = (**ops).conferencia();
-        const auto escrita = restauracao.ddl.abrirSessaoDeEscrita();
+        const auto escrita = restauracao.ddl.abrirSessaoDeEscrita(mid::BancoReservado::Primeiro);
         QVERIFY2(escrita.has_value(), situacao(escrita).constData());
-        const auto leitura = conferencia.consulta.abrirSessaoDeLeitura();
+        const auto leitura = conferencia.consulta.abrirSessaoDeLeitura(mid::BancoReservado::Primeiro);
         QVERIFY2(leitura.has_value(), situacao(leitura).constData());
     }
     QVERIFY2(apagarReservado(*cenario.real), "o reservado do controle devia sair");
@@ -1256,8 +1387,8 @@ void TesteCopiaBanco::sessaoDoTemporarioConfereOBancoAoAbrir()
         QVERIFY2(ops.has_value(), situacao(ops).constData());
         mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
         mid::OperacoesDaConferencia conferencia = (**ops).conferencia();
-        QCOMPARE(situacao(restauracao.ddl.abrirSessaoDeEscrita()), QByteArray("copia.sessao_fora_do_temporario"));
-        QCOMPARE(situacao(conferencia.consulta.abrirSessaoDeLeitura()), QByteArray("copia.sessao_fora_do_temporario"));
+        QCOMPARE(situacao(restauracao.ddl.abrirSessaoDeEscrita(mid::BancoReservado::Primeiro)), QByteArray("copia.sessao_fora_do_temporario"));
+        QCOMPARE(situacao(conferencia.consulta.abrirSessaoDeLeitura(mid::BancoReservado::Primeiro)), QByteArray("copia.sessao_fora_do_temporario"));
         const auto depois = resumoDo(*cenario.real, kBancoDeTeste);
         QVERIFY2(depois.has_value(), "o resumo do banco de teste depois das aberturas devia sair");
         QCOMPARE(*depois, *antes);
@@ -1269,8 +1400,8 @@ void TesteCopiaBanco::sessaoDoTemporarioConfereOBancoAoAbrir()
         QVERIFY2(ops.has_value(), situacao(ops).constData());
         mid::OperacoesDaRestauracao restauracao = (**ops).restauracao();
         mid::OperacoesDaConferencia conferencia = (**ops).conferencia();
-        QCOMPARE(situacao(restauracao.ddl.abrirSessaoDeEscrita()), QByteArray("copia.sessao_fora_do_temporario"));
-        QCOMPARE(situacao(conferencia.consulta.abrirSessaoDeLeitura()), QByteArray("copia.sessao_fora_do_temporario"));
+        QCOMPARE(situacao(restauracao.ddl.abrirSessaoDeEscrita(mid::BancoReservado::Primeiro)), QByteArray("copia.sessao_fora_do_temporario"));
+        QCOMPARE(situacao(conferencia.consulta.abrirSessaoDeLeitura(mid::BancoReservado::Primeiro)), QByteArray("copia.sessao_fora_do_temporario"));
         QVERIFY2(ausente(*cenario.real, "notalivre_restauro"), "nenhum reservado devia existir depois das recusas");
     }
 }

@@ -59,4 +59,10 @@ QByteArray FonteDeTempoDoSistema::aleatorio16()
     return marcaDoLeitor(&::getrandom);
 }
 
+// Relógio da duração da migração (NL-3.1d, passo 8a): o monotônico do sistema, em milissegundos. Não volta no tempo.
+std::int64_t RelogioDaMigracaoDoSistema::agoraMs() noexcept
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 } // namespace nl::mid::persistencia

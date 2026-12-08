@@ -12,7 +12,27 @@ add_library(nl_mid_persistencia STATIC
     operacoes_copia_temporario.cpp
     fonte_de_tempo.cpp
     operacoes_copia_banco.cpp
-    arquivos_da_copia.cpp)
+    arquivos_da_copia.cpp
+    retencao.cpp
+    retencao_nome.cpp
+    estado_migracao.cpp
+    lugar_da_troca.cpp
+    escrita_no_banco.cpp
+    escrita_no_banco_sql.cpp
+    entrada_do_estado.cpp
+    estado_do_real_sql.cpp
+    migracao_banco.cpp
+    operacoes_migracao_banco.cpp
+    conferencia_ao_vivo.cpp
+    preservacao_do_temporario.cpp
+    comparacao_de_linhas.cpp
+    pre_troca.cpp
+    troca_do_banco.cpp
+    registro_da_migracao.cpp
+    retencao_abertura.cpp
+    leitura_do_estado.cpp
+    trava_da_migracao.cpp)
 target_include_directories(nl_mid_persistencia PUBLIC ${CMAKE_SOURCE_DIR}/src/mid/include)
 target_link_libraries(nl_mid_persistencia PUBLIC nl_foundation_base nl_foundation_sql nl_foundation_pkcs12)
+target_link_libraries(nl_mid_persistencia PRIVATE nl_foundation_log)
 target_link_libraries(nl_mid_persistencia PRIVATE nl_warnings)

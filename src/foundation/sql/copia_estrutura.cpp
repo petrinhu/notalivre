@@ -75,7 +75,8 @@ bool tabelasIguais(const TabelaBanco& real, const TabelaBanco& temporario)
 
 std::expected<void, Erro> compararEstrutura(const std::vector<TabelaBanco>& real,
                                             const std::vector<TabelaBanco>& temporario,
-                                            const QByteArray& tabelaMarca)
+                                            const QByteArray& tabelaMarca,
+                                            std::span<const QByteArray> anteriorConhecido)
 {
     std::vector<const TabelaBanco*> restantes;
     for (const TabelaBanco& tabela : temporario) {
@@ -83,10 +84,20 @@ std::expected<void, Erro> compararEstrutura(const std::vector<TabelaBanco>& real
             restantes.push_back(&tabela);
         }
     }
-    if (restantes.size() != real.size()) {
+    // DA-3.1d.16: o anterior conhecido sai só do lado real; o temporário não tem esses nomes e a conta vale sem eles.
+    std::size_t reaisSemConjunto = 0;
+    for (const TabelaBanco& tabela : real) {
+        if (!detalhe::contemNome(anteriorConhecido, detalhe::vista(tabela.nome))) {
+            ++reaisSemConjunto;
+        }
+    }
+    if (restantes.size() != reaisSemConjunto) {
         return std::unexpected(estruturaDivergente());
     }
     for (const TabelaBanco& tabelaReal : real) {
+        if (detalhe::contemNome(anteriorConhecido, detalhe::vista(tabelaReal.nome))) {
+            continue;
+        }
         const auto encontrada = std::find_if(restantes.begin(), restantes.end(),
                                              [&tabelaReal](const TabelaBanco* candidata) {
                                                  return candidata->nome == tabelaReal.nome;

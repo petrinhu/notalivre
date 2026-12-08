@@ -890,20 +890,21 @@ jobs:
       fail-fast: false
       # Piso fixado aqui, fora de matriz_banco.txt e do CMake (revisão de segurança do 65952ef, achado 2): pares por distro e
       # slots por par. Mudar a matriz ou os testes do banco exige mudar este piso no mesmo diff, à vista na revisão.
+      # Conta dos slots (NL-3.1d, passo 8b): 78 da base 0eb6b8a + 7 de tst_migracao_sql_banco (8a) + 6 do 8b = 91, nos quatro pares.
       matrix:
         include:
           - distro: fedora45
             pares: 7
-            slots: 64
+            slots: 91
           - distro: ubuntu26.04
             pares: 2
-            slots: 64
+            slots: 91
           - distro: manjaro
             pares: 3
-            slots: 64
+            slots: 91
           - distro: mint22.3
             pares: 4
-            slots: 64
+            slots: 91
     env:
       NL_SHA: ${{ github.sha }}
       NL_FATIA: ci-banco-${{ matrix.distro }}

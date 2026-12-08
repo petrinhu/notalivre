@@ -5,6 +5,8 @@
 
 #include "adaptadores_copia.h"
 
+#include "nl/mid/persistencia/arquivo_copia.h"
+
 #include <nl/base/erro.h>
 
 #include <QIODevice>
@@ -12,6 +14,7 @@
 #include <expected>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace nl::mid::persistencia {
 namespace {
@@ -67,6 +70,54 @@ Resultado<std::unique_ptr<LeituraCopia>> ArquivosEmDisco::abrirArquivoParaLeitur
         return std::unexpected(semTextoDoServidor(arquivo.error()));
     }
     return std::unique_ptr<LeituraCopia>(std::make_unique<LeituraEmDisco>(std::move(*arquivo)));
+}
+
+// Retenção sobre a pasta privada (NL-3.1d, 7b): só chama as funções da 7a, sem lógica própria; o erro passa por semTextoDoServidor.
+ArquivosDaRetencaoEmDisco::ArquivosDaRetencaoEmDisco(PastaCopias pasta) : pasta_(std::move(pasta)) {}
+
+Resultado<std::vector<QByteArray>> ArquivosDaRetencaoEmDisco::listarCopias()
+{
+    auto nomes = nl::mid::persistencia::listarCopias(pasta_);
+    if (!nomes) {
+        return std::unexpected(semTextoDoServidor(nomes.error()));
+    }
+    return nomes;
+}
+
+Resultado<void> ArquivosDaRetencaoEmDisco::conferirCopia(const QByteArray& nome)
+{
+    auto conferida = nl::mid::persistencia::conferirCopia(pasta_, nome);
+    if (!conferida) {
+        return std::unexpected(semTextoDoServidor(conferida.error()));
+    }
+    return {};
+}
+
+Resultado<QByteArray> ArquivosDaRetencaoEmDisco::renomearComR(const QByteArray& nome, std::chrono::system_clock::time_point saida)
+{
+    auto novo = nl::mid::persistencia::renomearCopiaComR(pasta_, nome, saida);
+    if (!novo) {
+        return std::unexpected(semTextoDoServidor(novo.error()));
+    }
+    return novo;
+}
+
+Resultado<void> ArquivosDaRetencaoEmDisco::removerCopia(const QByteArray& nome)
+{
+    auto removida = nl::mid::persistencia::removerCopia(pasta_, nome);
+    if (!removida) {
+        return std::unexpected(semTextoDoServidor(removida.error()));
+    }
+    return {};
+}
+
+Resultado<void> ArquivosDaRetencaoEmDisco::conferirIntegridade(const QByteArray& nome)
+{
+    auto conferida = nl::mid::persistencia::conferirIntegridadeDaCopia(pasta_, nome);
+    if (!conferida) {
+        return std::unexpected(semTextoDoServidor(conferida.error()));
+    }
+    return {};
 }
 
 } // namespace nl::mid::persistencia

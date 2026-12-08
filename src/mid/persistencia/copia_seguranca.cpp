@@ -7,6 +7,7 @@
 #include <nl/mid/persistencia/copia_seguranca.h>
 
 #include "banco_temporario.h"
+#include "comparacao_de_linhas.h"
 #include "restauracao.h"
 
 #include <nl/foundation/sql/copia_catalogo.h>
@@ -48,11 +49,6 @@ Erro erroNomeReservado()
     return erro("copia.nome_reservado", "o banco da conexão é o nome reservado da restauração");
 }
 
-Erro erroSessaoFora()
-{
-    return erro("copia.sessao_fora_do_temporario", "a conexão de restauração não está no banco reservado");
-}
-
 Erro erroArquivoTrocado()
 {
     return erro("copia.arquivo_trocado", "a cópia mudou desde a geração");
@@ -81,27 +77,6 @@ Erro erroEstruturaSemTemporario()
 Erro erroMarcaInvalida()
 {
     return erro("copia.marca_invalida", "o valor da marca da restauração não tem o tamanho do contrato");
-}
-
-// Catálogo como a Foundation o confere: a entrada fixa de cada tabela, na ordem de restauração.
-std::vector<EntradaCatalogo> entradasDoCatalogo(const CatalogoDeCopia& catalogo)
-{
-    std::vector<EntradaCatalogo> entradas;
-    entradas.reserve(catalogo.tabelas.size());
-    for (const EntradaDeCopia& tabela : catalogo.tabelas) {
-        entradas.push_back(tabela.catalogo);
-    }
-    return entradas;
-}
-
-std::vector<QByteArray> nomesDasTabelas(const CatalogoDeCopia& catalogo)
-{
-    std::vector<QByteArray> nomes;
-    nomes.reserve(catalogo.tabelas.size());
-    for (const EntradaDeCopia& tabela : catalogo.tabelas) {
-        nomes.push_back(tabela.catalogo.tabela.toByteArray());
-    }
-    return nomes;
 }
 
 std::vector<ColunaCopia> colunasDaEntrada(const EntradaDeCopia& entrada)
@@ -134,36 +109,6 @@ bool secaoEhDaPosicao(const SecaoLida& secao, const CatalogoDeCopia& catalogo, s
     return posicao < catalogo.tabelas.size() && QByteArrayView(secao.nome) == catalogo.tabelas[posicao].catalogo.tabela;
 }
 
-bool valoresIguais(const Valor& esquerda, const Valor& direita)
-{
-    if (esquerda.index() != direita.index()) {
-        return false;
-    }
-    if (const auto* inteiro = std::get_if<qint64>(&esquerda)) {
-        return *inteiro == std::get<qint64>(direita);
-    }
-    if (const auto* bytes = std::get_if<QByteArray>(&esquerda)) {
-        return *bytes == std::get<QByteArray>(direita);
-    }
-    if (const auto* dia = std::get_if<QDate>(&esquerda)) {
-        return *dia == std::get<QDate>(direita);
-    }
-    return true;   // nulo: os dois são nulos
-}
-
-bool linhasIguais(const Linha& esquerda, const Linha& direita)
-{
-    if (esquerda.size() != direita.size()) {
-        return false;
-    }
-    for (qsizetype i = 0; i < esquerda.size(); ++i) {
-        if (!valoresIguais(esquerda.at(i), direita.at(i))) {
-            return false;
-        }
-    }
-    return true;
-}
-
 // Uma passagem pelo arquivo: o dispositivo reaberto e conferido por inteiro contra o SHA-256 da memória antes do parse
 // (DA-3.1c.20 e .33). O leitor só nasce daqui, então nenhum byte não conferido é interpretado.
 struct Passagem {
@@ -171,7 +116,14 @@ struct Passagem {
     LeitorCopia leitor;
 };
 
-Resultado<Passagem> abrirPassagem(ArquivosDaCopia& arquivos, const CopiaGerada& copia)
+// Primeira metade da passagem (NL-3.1d, 6c2, passo 11): abre a cópia, confere o corpo pelo rodapé e compara o SHA-256 com o
+// da memória. Uma comparação só no arquivo (âncora do M12); a pré-troca e a passagem da restauração passam por aqui.
+struct ConferidaNaPasta {
+    std::unique_ptr<LeituraCopia> arquivo;
+    nl::foundation::sql::ArquivoConferido conferido;
+};
+
+Resultado<ConferidaNaPasta> abrirConferidaNaPasta(ArquivosDaCopia& arquivos, const CopiaGerada& copia)
 {
     auto arquivo = arquivos.abrirArquivoParaLeitura(copia.nome);
     if (!arquivo) {
@@ -184,11 +136,20 @@ Resultado<Passagem> abrirPassagem(ArquivosDaCopia& arquivos, const CopiaGerada& 
     if (conferido->sha256() != copia.sha256) {
         return std::unexpected(erroArquivoTrocado());
     }
-    auto leitor = LeitorCopia::abrir((*arquivo)->dispositivo(), *conferido);
+    return ConferidaNaPasta{std::move(*arquivo), std::move(*conferido)};
+}
+
+Resultado<Passagem> abrirPassagem(ArquivosDaCopia& arquivos, const CopiaGerada& copia)
+{
+    auto aberta = abrirConferidaNaPasta(arquivos, copia);
+    if (!aberta) {
+        return std::unexpected(aberta.error());
+    }
+    auto leitor = LeitorCopia::abrir(aberta->arquivo->dispositivo(), aberta->conferido);
     if (!leitor) {
         return std::unexpected(leitor.error());
     }
-    return Passagem{std::move(*arquivo), std::move(*leitor)};
+    return Passagem{std::move(aberta->arquivo), std::move(*leitor)};
 }
 
 // Fecha o corpo e confere a identidade: o SHA-256 do que foi lido tem de ser o da memória (plano 2.2, item 1).
@@ -264,7 +225,7 @@ Resultado<GeracaoPendente> geracaoNaTransacao(OperacoesDaGeracao& ops, const Cat
     if (!banco) {
         return std::unexpected(banco.error());
     }
-    auto posicoes = nl::foundation::sql::conferirCompletude(entradasDoCatalogo(catalogo), *banco);
+    auto posicoes = nl::foundation::sql::conferirCompletude(entradasDoCatalogo(catalogo), *banco, catalogo.anteriorConhecido);
     if (!posicoes) {
         return std::unexpected(posicoes.error());
     }
@@ -312,17 +273,43 @@ Resultado<GeracaoPendente> geracaoNaTransacao(OperacoesDaGeracao& ops, const Cat
 // ---------------------------------------------------------------------------------------------------------------------
 // Descarte: só o caminho do banco que é nosso (plano 2.3)
 
-Resultado<void> descartarNosso(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, ConexaoDoBancoReal& conexao)
+Resultado<void> descartarNosso(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, ConexaoDoBancoReal& conexao,
+                               const AlvoDoDescarte& alvo)
 {
-    auto apagado = apagarTemporarioConferido(consulta, ddl);
+    auto apagado = apagarTabelasConferido(consulta, ddl, alvo);
     auto soltou = conexao.destravar(Trava::RestauroDoTemporario);
-    if (!apagado) {
-        return std::unexpected(apagado.error());
-    }
+    // Se o apagar e a soltura falham juntos, sai o erro da soltura (NL-3.1d, 6c3d): trava presa na sessão do app bloqueia
+    // outra instância, e o desfecho da migração não pode esconder isso atrás do erro do apagar.
     if (!soltou) {
         return std::unexpected(soltou.error());
     }
+    if (!apagado) {
+        return std::unexpected(apagado.error());
+    }
     return {};
+}
+
+// Soltura de trava na limpeza que roda com uma exceção em curso (T3, NL-I.442): a soltura roda no seu próprio try, e a
+// exceção secundária dela é engolida aqui. A primária segue com `throw;` no chamador.
+void soltarTravaSobExcecao(ConexaoDoBancoReal& conexao, Trava trava)
+{
+    try {
+        static_cast<void>(conexao.destravar(trava));
+    } catch (...) {
+        // Exceção secundária da soltura: não troca a primária.
+    }
+}
+
+// Descarte do que é nosso no caminho de erro (T3): se o descarte lançar, a trava do restauro sai antes da exceção.
+Resultado<void> descartarNossoSeguro(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, ConexaoDoBancoReal& conexao,
+                                     const AlvoDoDescarte& alvo)
+{
+    try {
+        return descartarNosso(consulta, ddl, conexao, alvo);
+    } catch (...) {
+        soltarTravaSobExcecao(conexao, Trava::RestauroDoTemporario);
+        throw;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -330,28 +317,56 @@ Resultado<void> descartarNosso(ConsultaDoTemporario& consulta, DdlDoTemporario& 
 
 class Restauracao {
 public:
-    Restauracao(OperacoesDaRestauracao& ops, const CatalogoDeCopia& catalogo, const CopiaGerada& copia)
-        : ops_(ops), catalogo_(catalogo), copia_(copia)
+    // `tabelasDoDescarte` é o span já aprovado por tabelasParaDescarte em restaurar (NL-3.1d, 6b1, U4).
+    Restauracao(OperacoesDaRestauracao& ops, const CatalogoDeCopia& catalogo, const CopiaGerada& copia,
+                std::span<const EntradaDeCopia> tabelasDoDescarte)
+        : ops_(ops), catalogo_(catalogo), copia_(copia), alvo_{BancoReservado::Primeiro, tabelasDoDescarte}
     {
     }
 
-    // Em falha, descarta o que a restauração criou (só depois de o banco ser nosso) e solta a trava. A causa é o erro da
-    // passada que falhou; o erro da limpeza não o substitui (DA-3.1c.39, ponto 5).
+    const AlvoDoDescarte& alvo() const { return alvo_; }
+
+    const QByteArray& valorDaMarca() const { return valor_; }
+
+    // Em falha, descarta o que é nosso (só depois de o banco ser nosso) e solta a trava. Erro da limpeza não substitui
+    // o da passada (DA-3.1c.39, ponto 5); exceção da limpeza é primária, com as duas travas soltas (3.6, item 1).
     Resultado<void> executar()
     {
         if (auto travada = ops_.conexao.travar(Trava::RestauroDoTemporario); !travada) {
             return std::unexpected(travada.error());
         }
-        auto resultado = passos();
+        Resultado<void> resultado;
+        try {
+            resultado = passos();
+        } catch (...) {
+            limparSobExcecao();
+            throw;
+        }
         if (resultado) {
             return {};
         }
-        if (temporarioNosso_) {
-            static_cast<void>(descartarNosso(ops_.consulta, ops_.ddl, ops_.conexao));
-        } else {
-            static_cast<void>(ops_.conexao.destravar(Trava::RestauroDoTemporario));
-        }
+        static_cast<void>(limpar());
         return std::unexpected(resultado.error());
+    }
+
+private:
+    // Limpeza do caminho de erro: o que é nosso sai com o descarte; senão, só a trava do restauro sai.
+    Resultado<void> limpar()
+    {
+        if (temporarioNosso_) {
+            return descartarNossoSeguro(ops_.consulta, ops_.ddl, ops_.conexao, alvo_);
+        }
+        return ops_.conexao.destravar(Trava::RestauroDoTemporario);
+    }
+
+    // Limpeza do caminho de exceção: a mesma do erro, com a exceção secundária engolida aqui (T3). A primária segue.
+    void limparSobExcecao()
+    {
+        try {
+            static_cast<void>(limpar());
+        } catch (...) {
+            // Exceção secundária da limpeza: não troca a primária.
+        }
     }
 
 private:
@@ -361,11 +376,18 @@ private:
         if (!schema) {
             return std::unexpected(schema.error());
         }
-        auto criado = prepararTemporario(ops_.consulta, ops_.ddl, nomesDasTabelas(catalogo_));
+        auto criado = prepararTemporario(ops_.consulta, ops_.ddl, nomesDasTabelas(alvo_.tabelas), alvo_.tabelas);
         if (!criado) {
             return std::unexpected(criado.error());
         }
-        temporarioNosso_ = *criado;   // reaproveitado: nosso só depois da marca (DA-3.1c.44)
+        alvo_.banco = criado->banco;
+        temporarioNosso_ = criado->criado;   // reaproveitado: nosso só depois da marca (DA-3.1c.44)
+        if (criado->banco == BancoReservado::Primeiro) {
+            if (auto recolhido = recolherOutroNome(ops_.consulta, ops_.ddl, nomesDasTabelas(alvo_.tabelas), alvo_.tabelas);
+                !recolhido) {
+                return std::unexpected(recolhido.error());
+            }
+        }
         return gravarNoTemporario(*schema);
     }
 
@@ -386,7 +408,7 @@ private:
     // (f), (g) e (h): segunda conexão, nome conferido antes de qualquer escrita, marca, migração e as seções.
     Resultado<void> gravarNoTemporario(const std::vector<nl::foundation::sql::Migracao>& schema)
     {
-        auto sessao = ops_.ddl.abrirSessaoDeEscrita();
+        auto sessao = ops_.ddl.abrirSessaoDeEscrita(alvo_.banco);
         if (!sessao) {
             return std::unexpected(sessao.error());
         }
@@ -394,14 +416,14 @@ private:
         if (!banco) {
             return std::unexpected(banco.error());
         }
-        if (!ehNomeReservado(*banco)) {
+        if (QByteArrayView(*banco) != nomeDoBanco(alvo_.banco)) {
             return std::unexpected(erroSessaoFora());
         }
-        const QByteArray valor = ops_.tempo.aleatorio16();
-        if (valor.size() != kTamanhoDaMarca) {
+        valor_ = ops_.tempo.aleatorio16();
+        if (valor_.size() != kTamanhoDaMarca) {
             return std::unexpected(erroMarcaInvalida());
         }
-        if (auto marcada = (*sessao)->criarMarca(valor); !marcada) {
+        if (auto marcada = (*sessao)->criarMarca(valor_); !marcada) {
             return std::unexpected(marcada.error());
         }
         temporarioNosso_ = true;   // a marca passou: o banco é nosso mesmo se foi reaproveitado
@@ -516,7 +538,9 @@ private:
     OperacoesDaRestauracao& ops_;
     const CatalogoDeCopia& catalogo_;
     const CopiaGerada& copia_;
+    AlvoDoDescarte alvo_;
     bool temporarioNosso_ = false;
+    QByteArray valor_;   // valor da linha da marca, gravado no banco e levado ao BancoDeTrabalho (NL-3.1d, 6c2)
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -562,8 +586,39 @@ Resultado<void> conferirSecao(SessaoDeLeitura& sessao, const EntradaDeCopia& ent
 
 } // namespace
 
+Resultado<void> conferirCopiaNaPasta(ArquivosDaCopia& arquivos, const CopiaGerada& copia)
+{
+    auto conferida = abrirConferidaNaPasta(arquivos, copia);
+    if (!conferida) {
+        return std::unexpected(conferida.error());
+    }
+    return {};
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Funções públicas
+
+// Leitura consistente da geração com a trava da base (T3): se o corpo lançar, a base sai antes da exceção sair.
+Resultado<void> leituraSobBase(OperacoesDaGeracao& operacoes, const std::function<Resultado<void>()>& corpo)
+{
+    try {
+        return operacoes.origem.leituraConsistente(corpo);
+    } catch (...) {
+        soltarTravaSobExcecao(operacoes.conexao, Trava::BaseDoMigrador);
+        throw;
+    }
+}
+
+// Restauração com a trava da base (T3): se a passada lançar, a base sai antes da exceção sair.
+Resultado<void> executarSobBase(OperacoesDaRestauracao& operacoes, Restauracao& restauracao)
+{
+    try {
+        return restauracao.executar();
+    } catch (...) {
+        soltarTravaSobExcecao(operacoes.conexao, Trava::BaseDoMigrador);
+        throw;
+    }
+}
 
 Resultado<CopiaGerada> gerarCopia(OperacoesDaGeracao& operacoes, const CatalogoDeCopia& catalogo)
 {
@@ -571,7 +626,7 @@ Resultado<CopiaGerada> gerarCopia(OperacoesDaGeracao& operacoes, const CatalogoD
         return std::unexpected(travada.error());
     }
     std::optional<GeracaoPendente> geracao;
-    auto leitura = operacoes.origem.leituraConsistente([&]() -> Resultado<void> {
+    auto leitura = leituraSobBase(operacoes, [&]() -> Resultado<void> {
         auto resultado = geracaoNaTransacao(operacoes, catalogo);
         if (!resultado) {
             return std::unexpected(resultado.error());
@@ -593,6 +648,22 @@ Resultado<CopiaGerada> gerarCopia(OperacoesDaGeracao& operacoes, const CatalogoD
     return CopiaGerada{geracao->nome, geracao->escrito.tamanho, geracao->escrito.sha256};
 }
 
+// Soltura da base depois de executar aprovar (CTO 3.6 item 4, NL-I.437): se ela lançar, o temporário e a nl_restauro saem
+// antes de a exceção sair. A base não é solta de novo aqui: a trava é reentrante e a segunda soltura tiraria a posse de fora.
+Resultado<void> soltarBaseDepoisDeAprovar(OperacoesDaRestauracao& operacoes, Restauracao& restauracao)
+{
+    try {
+        return operacoes.conexao.destravar(Trava::BaseDoMigrador);
+    } catch (...) {
+        try {
+            static_cast<void>(descartarNossoSeguro(operacoes.consulta, operacoes.ddl, operacoes.conexao, restauracao.alvo()));
+        } catch (...) {
+            // Exceção secundária do descarte: não troca a primária.
+        }
+        throw;
+    }
+}
+
 Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao& operacoes, const CatalogoDeCopia& catalogo,
                                      const CopiaGerada& copia)
 {
@@ -604,26 +675,42 @@ Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao& operacoes, const Ca
     if (ehNomeReservado(*real)) {
         return std::unexpected(erroNomeReservado());
     }
+    // Antes de qualquer trava e de qualquer DDL: sem a união das tabelas de todas as versões, o descarte recusa (NL-3.1d, 6b1, U4).
+    auto tabelasDoDescarte = tabelasParaDescarte(catalogo);
+    if (!tabelasDoDescarte) {
+        return std::unexpected(tabelasDoDescarte.error());
+    }
     if (auto travada = operacoes.conexao.travar(Trava::BaseDoMigrador); !travada) {
         return std::unexpected(travada.error());
     }
-    Restauracao restauracao(operacoes, catalogo, copia);
-    auto executada = restauracao.executar();
-    auto soltou = operacoes.conexao.destravar(Trava::BaseDoMigrador);
+    Restauracao restauracao(operacoes, catalogo, copia, *tabelasDoDescarte);
+    auto executada = executarSobBase(operacoes, restauracao);
     if (!executada) {
+        static_cast<void>(operacoes.conexao.destravar(Trava::BaseDoMigrador));
         return std::unexpected(executada.error());
     }
+    auto soltou = soltarBaseDepoisDeAprovar(operacoes, restauracao);
     if (!soltou) {
-        static_cast<void>(descartarNosso(operacoes.consulta, operacoes.ddl, operacoes.conexao));
+        static_cast<void>(descartarNossoSeguro(operacoes.consulta, operacoes.ddl, operacoes.conexao, restauracao.alvo()));
         return std::unexpected(soltou.error());
     }
     return Resultado<BancoDeTrabalho>(std::in_place, BancoDeTrabalho::Chave{}, operacoes.consulta, operacoes.ddl,
-                                      operacoes.conexao);
+                                      operacoes.conexao, restauracao.alvo(), restauracao.valorDaMarca());
 }
 
 Resultado<void> descartar(BancoDeTrabalho&& banco)
 {
-    return descartarNosso(*banco.consulta_, *banco.ddl_, *banco.conexao_);
+    return descartarNossoSeguro(*banco.consulta_, *banco.ddl_, *banco.conexao_, banco.alvo_);
+}
+
+// Descarte no caminho de exceção do corpo (T3): a limpeza roda, a exceção dela é engolida aqui, e a do corpo segue.
+void descartarSobExcecao(BancoDeTrabalho& banco)
+{
+    try {
+        static_cast<void>(descartar(std::move(banco)));
+    } catch (...) {
+        // Exceção secundária do descarte: não troca a do corpo.
+    }
 }
 
 Resultado<void> comBancoDeTrabalho(OperacoesDaRestauracao& operacoes, const CatalogoDeCopia& catalogo,
@@ -634,7 +721,13 @@ Resultado<void> comBancoDeTrabalho(OperacoesDaRestauracao& operacoes, const Cata
     if (!banco) {
         return std::unexpected(banco.error());
     }
-    auto resultado = corpo(*banco);
+    Resultado<void> resultado;
+    try {
+        resultado = corpo(*banco);
+    } catch (...) {
+        descartarSobExcecao(*banco);
+        throw;
+    }
     auto descartado = descartar(std::move(*banco));
     if (!resultado) {
         return std::unexpected(resultado.error());
@@ -645,25 +738,26 @@ Resultado<void> comBancoDeTrabalho(OperacoesDaRestauracao& operacoes, const Cata
     return {};
 }
 
-Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operacoes, const CatalogoDeCopia& catalogo,
+Resultado<void> conferir(const BancoDeTrabalho& banco, OperacoesDaConferencia& operacoes, const CatalogoDeCopia& catalogo,
                          const CopiaGerada& copia)
 {
     auto real = operacoes.origem.descreverOrigem();
     if (!real) {
         return std::unexpected(real.error());
     }
-    auto lido = operacoes.consulta.lerTemporario();
+    auto lido = operacoes.consulta.lerTemporario(banco.reservado());
     if (!lido) {
         return std::unexpected(lido.error());
     }
     if (!lido->has_value()) {
         return std::unexpected(erroEstruturaSemTemporario());
     }
-    if (auto estrutura = nl::foundation::sql::compararEstrutura(real->tabelas, (*lido)->tabelas, kTabelaDaMarca.toByteArray());
+    if (auto estrutura = nl::foundation::sql::compararEstrutura(real->tabelas, (*lido)->tabelas, kTabelaDaMarca.toByteArray(),
+                                                                catalogo.anteriorConhecido);
         !estrutura) {
         return std::unexpected(estrutura.error());
     }
-    auto sessao = operacoes.consulta.abrirSessaoDeLeitura();
+    auto sessao = operacoes.consulta.abrirSessaoDeLeitura(banco.reservado());
     if (!sessao) {
         return std::unexpected(sessao.error());
     }
@@ -671,7 +765,7 @@ Resultado<void> conferir(const BancoDeTrabalho&, OperacoesDaConferencia& operaco
     if (!nome) {
         return std::unexpected(nome.error());
     }
-    if (!ehNomeReservado(*nome)) {
+    if (QByteArrayView(*nome) != nomeDoBanco(banco.reservado())) {
         return std::unexpected(erroSessaoFora());
     }
     auto passagem = abrirPassagem(operacoes.arquivos, copia);

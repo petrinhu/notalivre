@@ -16,3 +16,18 @@ nl_banco_linha_par() {
 nl_banco_linha_resumo() {
     echo "NL-BANCO-RESUMO pares_esperados=$1 executados=$2 verdes=$3 vermelhos=$4 n_por_par=$5"
 }
+
+# nl_banco_linha_rotulos DISTRO NOME FIXTURE PRESO_PRIMEIRO PRESO_OS_DOIS: a contagem de rótulos do par (NL-3.1d, passo 11).
+nl_banco_linha_rotulos() {
+    echo "NL-BANCO-ROTULOS par=$1/$2 fixture=$3 preso_primeiro=$4 preso_os_dois=$5"
+}
+
+# nl_banco_linha_fase DISTRO NOME FASE TESTES: rodada de fase presa sem testes (não sobe contêiner).
+nl_banco_linha_fase() {
+    echo "NL-BANCO-FASE par=$1/$2 fase=$3 testes=$4"
+}
+
+# nl_banco_linha_preso DISTRO NOME FASE VISIVEL: rodada de fase presa com testes; VISIVEL é sim ou nao (SHOW DATABASES como root).
+nl_banco_linha_preso() {
+    echo "NL-BANCO-PRESO par=$1/$2 fase=$3 visivel_como_banco=$4"
+}

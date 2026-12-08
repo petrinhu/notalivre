@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
 // Arquivo de cópia por partes (NL-3.1c, DA-3.1c.7 e DA-3.1c.33). A escrita entra pelo QIODevice de ArquivoCopiaNovo, que
-// manda cada parte ao descritor na hora. A leitura abre a cópia como QIODevice, sem seguir link. Esta fatia não apaga
-// nem sobrescreve cópia.
+// manda cada parte ao descritor na hora. A leitura abre a cópia como QIODevice, sem seguir link. Nenhuma função
+// sobrescreve cópia. A remoção e a renomeação com R (passo 7a) só mexem em nome do padrão e em arquivo regular do dono
+// com um vínculo, conferido de novo logo antes, e nunca seguem link; quem decide quando remover é a retenção.
 
 #ifndef NL_MID_PERSISTENCIA_ARQUIVO_COPIA_H
 #define NL_MID_PERSISTENCIA_ARQUIVO_COPIA_H
@@ -10,6 +11,7 @@
 #include "nl/base/erro.h"
 #include "nl/mid/persistencia/pasta_copias.h"
 
+#include <QByteArray>
 #include <QString>
 #include <sys/types.h>
 
@@ -20,6 +22,7 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 
 class QIODevice;
 
@@ -74,8 +77,8 @@ public:
 
     /// Publica o arquivo com o nome final. Devolve a falha de escrita guardada, se houver, sem publicar.
     /// Erros: copia.gravacao e copia.sem_espaco (ENOSPC ou EDQUOT), sem caminho nem conteúdo na mensagem.
-    /// Se o fsync da pasta falha depois de publicar o nome, o arquivo já existe: o chamador não o apaga, porque esta
-    /// fatia não apaga cópia.
+    /// Se o fsync da pasta falha depois de publicar o nome, o arquivo já existe: o chamador não o apaga, porque a remoção
+    /// de cópia passa só por removerCopia, com a regra dela.
     [[nodiscard]] std::expected<void, nl::base::Erro> publicar();
 
 private:
@@ -115,6 +118,40 @@ abrirCopiaParaLeitura(const PastaCopias& pasta, const NomeDaCopia& nome)
 {
     return ArquivoCopiaLeitura::abrir(pasta, nome);
 }
+
+/// Nomes de todas as entradas da pasta (menos `.` e `..`), em ordem crescente de bytes, sem filtro: o filtro é da
+/// retenção. Erro: copia.leitura, sem caminho.
+[[nodiscard]] std::expected<std::vector<QByteArray>, nl::base::Erro> listarCopias(const PastaCopias& pasta);
+
+/// Renomeia a cópia `nome` (do padrão, sem R) para o nome com R do instante `saida`, sem sobrescrever. Devolve o nome
+/// novo. Erros, todos sem caminho:
+/// - copia.nome_fora_do_padrao: o nome não é do padrão, já tem R, ou o nome novo não sai no padrão; nada muda.
+/// - copia.ausente: a cópia saiu da pasta; nada muda.
+/// - copia.arquivo_inseguro: não é arquivo regular do dono com um vínculo só, ou a entrada trocou de inode; nada muda.
+/// - copia.leitura: falha ao abrir o nome para a conferência (que não seja ENOENT); nada muda.
+/// - copia.destino_existe: já existe cópia com o nome novo; nada muda.
+/// - copia.sem_espaco (ENOSPC ou EDQUOT) ou copia.gravacao (qualquer outra falha da troca, EINVAL inclusive); nada muda.
+/// - fsync da pasta que falha depois da troca: copia.sem_espaco ou copia.gravacao, com a troca feita; o nome novo fica.
+[[nodiscard]] std::expected<QByteArray, nl::base::Erro> renomearCopiaComR(const PastaCopias& pasta,
+                                                                         const QByteArray& nome,
+                                                                         std::chrono::system_clock::time_point saida);
+
+/// Só leitura: confere que `nome` é uma cópia do padrão (com ou sem R) e arquivo regular do dono com um vínculo só, sem
+/// mudar nada. Erros, todos sem caminho: copia.nome_fora_do_padrao, copia.ausente, copia.arquivo_inseguro e
+/// copia.leitura (falha ao abrir o nome para a conferência que não seja ENOENT).
+[[nodiscard]] std::expected<void, nl::base::Erro> conferirCopia(const PastaCopias& pasta, const QByteArray& nome);
+
+/// Conferência de integridade da cópia `nome` (ordem 3.8, S-1): nome do padrão (com ou sem R), arquivo regular do dono com um
+/// vínculo, e SHA-256 do corpo contra o rodapé (conferirArquivoCopia). Erros, todos sem caminho: copia.nome_fora_do_padrao,
+/// copia.ausente, copia.arquivo_inseguro, copia.leitura e copia.arquivo_corrompido. Só lê; nunca muda nada.
+[[nodiscard]] std::expected<void, nl::base::Erro> conferirIntegridadeDaCopia(const PastaCopias& pasta, const QByteArray& nome);
+
+/// Remove a cópia `nome` só se for do padrão (com ou sem R) e arquivo regular do dono com um vínculo só, conferido de
+/// novo logo antes. Nunca segue link. Erros, todos sem caminho: copia.nome_fora_do_padrao, copia.ausente,
+/// copia.arquivo_inseguro, copia.leitura (falha ao abrir o nome para a conferência que não seja ENOENT), copia.gravacao
+/// ou copia.sem_espaco (falha do unlinkat, pelo mesmo mapeamento de erroDeGravacao). Se o fsync da pasta falha depois do
+/// unlinkat, o erro sai com a cópia já removida.
+[[nodiscard]] std::expected<void, nl::base::Erro> removerCopia(const PastaCopias& pasta, const QByteArray& nome);
 
 } // namespace nl::mid::persistencia
 

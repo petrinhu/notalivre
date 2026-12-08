@@ -8,6 +8,7 @@
 #include <nl/foundation/sql/costura_conexao.h>
 #include <nl/foundation/sql/dados_conexao.h>
 #include <nl/foundation/sql/validacao.h>
+#include <nl/foundation/sql/estado.h>
 
 #include <QByteArray>
 #include <QString>
@@ -61,6 +62,7 @@ private slots:
     void pluginDesconhecidoRecusado();
     void modoAbertoComPluginSha2Recusado();
     void modoFixadoComImpressaoInvalidaRecusado();
+    void esperaEsgotadaTemCodigoProprio();
 };
 
 void TstSqlValidacao::hostForaDoLoopbackRecusado()
@@ -132,6 +134,16 @@ void TstSqlValidacao::modoFixadoComImpressaoInvalidaRecusado()
         dados.modo = sql::ModoFixado(impressao);
         conferirRecusa(dados, "sql.impressao_invalida");
     }
+}
+
+// NL-3.1d, 6c3 (E6): a espera esgotada do servidor (1205, ER_LOCK_WAIT_TIMEOUT) tem código próprio, sem misturar com o erro de
+// execução comum. No R o erro de 1205 ainda sai como sql.execucao (o G6c3 troca em erros.cpp).
+void TstSqlValidacao::esperaEsgotadaTemCodigoProprio()
+{
+    const std::string resposta = sql::detalhe::erroDeExecucao(1205, "espera esgotada").codigo() + " "
+                                 + sql::detalhe::erroDeExecucao(1146, "tabela inexistente").codigo() + " "
+                                 + sql::detalhe::erroDeExecucao(2013, "conexao perdida").codigo();
+    QCOMPARE(QByteArray::fromStdString(resposta), QByteArray("sql.espera_esgotada sql.execucao sql.conexao_perdida"));
 }
 
 QTEST_GUILESS_MAIN(TstSqlValidacao)

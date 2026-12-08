@@ -1,3 +1,29 @@
-485
+572
+# NL-3.1d, passo 7c (G, medido por conta.py contra 19f712f): +3 no piso_suite (limpezaSoNaAbertura, prazoDaCopiaNaAbertura e integridadeDaCopiaListadaPeloRodape, entradas novas de CTest sem guarda NL_FLATPAK_BUILD). O piso_suite sobe 566 -> 569.
+# NL-3.1d, passo 7d (G, medido por conta.py contra 7dbecf3, o run mede): +2 no piso_suite (limpezaDeixaTrilhaNoLog e camposDaLimpezaSoDaAllowlist, entradas novas de CTest sem guarda NL_FLATPAK_BUILD). O piso_suite sobe 569 -> 571.
+# NL-3.1d, passo 8b (G, contado por conta.py com os testes de a83d403 e 36e589f): piso_suite 572 sem mudança (as duas linhas novas são de entrada que já existia).
+# NL-3.1d, passo 8a (G, ESTIMADO pela regra do cabeçalho de funcoes_esperadas_por_distro.txt, o run mede): +1 no piso_suite (relogioDaMigracaoDoSistemaAnda, entrada de CTest nova sem guarda NL_FLATPAK_BUILD). A integração de tst_migracao_sql_banco fica fora do piso (ordem 8a, seção 6).
+# NL-3.1d, passo 7a2 (G, medido por conta.py contra a base 7accd78 com só o tst_arquivo_copia de ce856fe; o run mede): +0 no piso_suite (linhas novas em entradas que já existiam, sem entrada nova de CTest). O piso_suite fica em 560.
+# NL-3.1d, passo 7b (G, medido por conta.py contra fcc0ade, o run mede): +6 entradas de CTest que rodam no Flatpak (as seis entradas novas de tst_retencao_abertura e tst_adaptadores_copia, sem guarda NL_FLATPAK_BUILD). O piso_suite sobe 560 -> 566.
+# NL-3.1d, passo 7a (G, medido por conta.py contra a base 374d0f9, o run mede): +25 por distro (tst_arquivo_copia, 5 entradas novas: listagem 3, renomeação com R 4 + 2, conferência 3 + 2, remoção que não segue link 3, remoção só de arquivo regular 6 + 2). Nativo 2748 -> 2773 (4 distros), Flatpak 2466 -> 2491. O piso_suite sobe 555 -> 560.
+# NL-3.1d, passo 6c4b (G, ESTIMADO; o próximo run mede): +2 nomes novos nas listas de testes de tests/unit/mid/persistencia/CMakeLists.txt (frentesDoRegistroNaoLancam e codigoForaDoFormatoNaoVaiAoLog, sem guarda NL_FLATPAK_BUILD; contados por conta.py contra a base dae9bb4, antes dos slots do R; base de cada parte 3984042): 553 -> 555.
+# NL-3.1d, passo 6c4 (G, ESTIMADO; o próximo run mede): +2 nomes novos nas listas de testes de tests/unit/mid/persistencia/CMakeLists.txt (eventosSemCaminhoNomeOuValor e camposDoEventoSoDaAllowlist, sem guarda NL_FLATPAK_BUILD; contados por conta.py contra a base cfd46b9 sem os dois slots do R (arquivo 879b1f3)): 551 -> 553.
+# NL-3.1d, passo 6c3c (G, ESTIMADO; o próximo run mede): +2 nomes novos nas listas de testes de tests/unit/mid/persistencia/CMakeLists.txt (resultadoRegravadoComOMesmoValorConfere e descarteFalhaDepoisDaTrocaMantemOResultado, contados contra a base f764193; sem guarda NL_FLATPAK_BUILD): 549 -> 551.
+# NL-3.1d, passo 6c3 (G, ESTIMADO; o próximo run mede): +8 nomes novos nas listas de testes de tests/unit/mid/persistencia/CMakeLists.txt (contados por script contra a base 3e5c831): 541 -> 549.
+# NL-3.1d, passo 6c2b (G, ESTIMADO; o próximo run mede): +0 entradas de CTest (a linha nova de versao_maior entra em tst_migracao_banco, entrada que já existia, sem guarda NL_FLATPAK_BUILD): 541 -> 541.
+# NL-3.1d, passo 6c2 (G, ESTIMADO; o próximo run mede): +7 entradas de CTest que rodam no Flatpak (as seis novas de tst_migracao_banco e dadosDaTrocaComInstanteDoServidor de tst_adaptadores_copia, sem guarda NL_FLATPAK_BUILD): 534 -> 541.
+# NL-3.1d, passo 6c1 (G, ESTIMADO; o próximo run mede): +2 entradas de CTest que rodam no Flatpak (ehDdlDoRealAceitaSoOsLiterais e trocaSemLiteralDoParRecusaAntesDaCopia, sem guarda NL_FLATPAK_BUILD): 532 -> 534.
+# NL-3.1d, passo 6b2 (G, ESTIMADO; o próximo run mede): +4 entradas de CTest que rodam no Flatpak (as quatro novas de tst_migracao_banco, sem guarda NL_FLATPAK_BUILD): 528 -> 532.
+# NL-3.1d, passo 6b1 (G, ESTIMADO; o próximo run mede): +2 entradas de CTest que rodam no Flatpak (descarteLevaAsTabelasDeOutraVersao e descarteDaVersaoLevaAUniao, sem guarda NL_FLATPAK_BUILD): 526 -> 528. Conta por script (conta_pisos.py, na pasta do G).
+# NL-3.1d, passo 6a4 (G, ESTIMADO; o próximo run mede): +5 entradas de CTest que rodam no Flatpak (as cinco novas de tst_migracao_banco, sem guarda NL_FLATPAK_BUILD): 521 -> 526.
+# NL-3.1d, passo 6a3 (G, ESTIMADO; o próximo run mede): +10 entradas de CTest que rodam no Flatpak (as dez de tst_migracao_banco, sem guarda NL_FLATPAK_BUILD): 511 -> 521.
+# NL-3.1d, passo 6a2 (G, ESTIMADO; o próximo run mede): +2 entradas de CTest que rodam no Flatpak (excecaoLimpaComoOErro e restoNoSegundoNomeRecolhido, sem guarda NL_FLATPAK_BUILD): 509 -> 511.
+# NL-3.1d, passo 5c (G, ESTIMADO; o próximo run mede): +1 entrada de CTest que roda no Flatpak (tst_transacao, sem guarda NL_FLATPAK_BUILD): 508 -> 509.
+# NL-3.1d, RAII da porta (G, ESTIMADO; o próximo run mede): +1 entrada de CTest que roda no Flatpak (excecaoDoCorpoFazRollbackESoltaATrava, sem guarda NL_FLATPAK_BUILD): 507 -> 508.
+# NL-3.1d, passo 5b (G, ESTIMADO; o próximo run mede): +3 entradas de CTest que rodam no Flatpak (as três de tst_escrita_no_banco, sem guarda NL_FLATPAK_BUILD): 504 -> 507.
+# NL-3.1d, passo 4b (G, ESTIMADO; o próximo run mede): +2 entradas de CTest que rodam no Flatpak (segundoNomeSoComOPrimeiroPreso e descarteSemPreparoConfereOsLiterais, sem guarda NL_FLATPAK_BUILD): 502 -> 504.
+# NL-3.1d, passo 4a (G, ESTIMADO; o próximo run mede): +4 entradas de CTest que rodam no Flatpak (as quatro novas de tst_prova_restauracao, sem guarda NL_FLATPAK_BUILD): 498 -> 502.
+# NL-3.1d, passo 3 (G, ESTIMADO; o próximo run mede): +12 entradas de CTest (8 de tst_retencao, 4 de tst_estado_migracao): 486 -> 498.
+# NL-3.1d, passo 2 (G, ESTIMADO; o próximo run mede): +1 entrada de CTest, tst_copia_preservacao (executável inteiro, sem guarda, roda no Flatpak): 485 -> 486.
 # NL-3.1c, medido no run 46252445438 (SHA 7e56a3b, verde): suite_flatpak piso=485 (base 485 + mais 0) encontrados=485.
 # Caminho medido: 477 (run 46194998859) -> 483 (run 46209023232, SHA 46c672b) -> 485 (run 46212548340, SHA 5a67a58).

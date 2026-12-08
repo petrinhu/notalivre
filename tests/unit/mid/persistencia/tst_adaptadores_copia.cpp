@@ -8,6 +8,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QString>
+#include <QThread>
 #include <QtTest>
 
 #include <cerrno>
@@ -19,15 +20,24 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <sstream>
+#include <string>
 #include <sys/types.h>
+#include <utility>
 
 #include <nl/base/erro.h>
 #include <nl/foundation/sql/consulta.h>
 #include <nl/foundation/sql/migrador.h>
+#include <nl/foundation/log/log.h>
 
 #include "adaptadores_copia.h"
 #include "banco_temporario.h"
 #include "fonte_de_tempo.h"
+#include "falsa_copia.h"
+#include "registro_da_migracao.h"
+
+#include <QJsonDocument>
+#include <QJsonObject>
 
 namespace mid = nl::mid::persistencia;
 namespace sql = nl::foundation::sql;
@@ -76,6 +86,10 @@ private slots:
     void semTextoDoServidorEmTodoCodigoDoBanco();
     void ehDdlDoTemporarioAceitaSoOsLiterais();
     void ehDdlDoTemporarioAceitaSoOsLiterais_data();
+    void ehDdlDoRealAceitaSoOsLiterais();
+    void trocaSoComOLiteralDoPar();
+    void esperaDoRenameViraTrocaOcupada();
+    void resultadoRegravadoComOMesmoValorConfere();
     void primeirasEmbutidasRecusaAlemDoSchema();
     void marcaDoLeitorSoAceitaDezesseisBytes();
     void marcaDoLeitorSoAceitaDezesseisBytes_data();
@@ -84,6 +98,14 @@ private slots:
     void valoresDaChaveTiradosDaLinha_data();
     void familiaPelaVersao();
     void familiaPelaVersao_data();
+    void dadosDaTrocaComInstanteDoServidor();
+    void camposDoEventoSoDaAllowlist();
+    void camposDaLimpezaSoDaAllowlist();
+    void frentesDoRegistroNaoLancam();
+    void codigoForaDoFormatoNaoVaiAoLog();
+    void dropDoAnteriorSoComOLiteralDaVersao();
+    void esperaDoDropViraLimpezaOcupada();
+    void relogioDaMigracaoDoSistemaAnda();
 };
 
 void TstAdaptadoresCopia::semTextoDoServidorTrocaOTexto_data()
@@ -190,48 +212,155 @@ void TstAdaptadoresCopia::semTextoDoServidorEmTodoCodigoDoBanco()
         for (const char* pedaco : pedacos) {
             QVERIFY2(!mensagem.contains(QString::fromUtf8(pedaco)), codigo);
         }
+        // Texto fixo do migracao.trava_falhou (NL-3.1d, passo 6a2, T5): a soltura e a tomada falham no servidor.
+        if (QByteArray(codigo) == QByteArrayLiteral("migracao.trava_falhou")) {
+            QCOMPARE(mensagem, QStringLiteral("a trava da migração falhou no servidor"));
+        }
     }
+}
+
+// Os 22 DDL do caso, escritos à mão (passo 4a da NL-3.1d): CREATE dos dois nomes, DROP TABLE qualificado e DROP DATABASE.
+const sql::Ddl& ddlDoCaso(int caso)
+{
+    static const sql::Ddl casos[] = {
+        sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"),
+        sql::Ddl::de("CREATE DATABASE notalivre_restauro2 CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"),
+        sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET latin1 COLLATE latin1_swedish_ci"),
+        sql::Ddl::de("CREATE TABLE nl_restauro_marca (id INT NOT NULL PRIMARY KEY, valor BINARY(16) NOT NULL) ENGINE=InnoDB"),
+        sql::Ddl::de("CREATE TABLE t (a INT)"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro.t_itens"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro2.nl_restauro_marca"),
+        sql::Ddl::de("DROP TABLE t_itens"),
+        sql::Ddl::de("DROP TABLE notalivre_produto.t_itens"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro3.t_itens"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro.a.b"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro.a, notalivre_produto.b"),
+        sql::Ddl::de("DROP TABLE  notalivre_restauro.a"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro."),
+        sql::Ddl::de("DROP TABLE IF EXISTS notalivre_restauro.a"),
+        sql::Ddl::de("drop table notalivre_restauro.a"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro.`a`"),
+        sql::Ddl::de("DROP DATABASE notalivre_restauro"),
+        sql::Ddl::de("DROP DATABASE notalivre_restauro2"),
+        sql::Ddl::de("DROP DATABASE notalivre_produto"),
+        sql::Ddl::de("drop database notalivre_restauro"),
+        sql::Ddl::de("DROP DATABASE  notalivre_restauro"),
+    };
+    return casos[caso];
 }
 
 void TstAdaptadoresCopia::ehDdlDoTemporarioAceitaSoOsLiterais_data()
 {
-    QTest::addColumn<int>("caso");
-    QTest::addColumn<bool>("aceito");
-    QTest::newRow("CREATE literal do temporario") << 0 << true;
-    QTest::newRow("DROP literal do temporario") << 1 << true;
-    QTest::newRow("DROP de outro banco") << 2 << false;
-    QTest::newRow("CREATE com outra collation") << 3 << false;
-    QTest::newRow("CREATE da tabela-marca") << 4 << false;
-    QTest::newRow("outro DDL qualquer") << 5 << false;
-    QTest::newRow("DROP em minusculas") << 6 << false;
-    QTest::newRow("DROP com espaco a mais") << 7 << false;
+    QTest::addColumn<QList<int>>("casos");
+    QTest::addColumn<QByteArray>("esperado");
+    QTest::newRow("create_dos_dois_nomes") << QList<int>{0, 1, 2, 3, 4} << QByteArray("sim sim nao nao nao");
+    QTest::newRow("drop_table_qualificado")
+        << QList<int>{5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+        << QByteArray("sim sim nao nao nao nao nao nao nao nao nao nao");
+    QTest::newRow("drop_database_recusado") << QList<int>{17, 18, 19, 20, 21} << QByteArray("nao nao nao nao nao");
 }
 
+// Uma só comparação por linha: a resposta de cada caso, `sim` ou `nao`, em ordem. Um caso isolado nasceria verde.
 void TstAdaptadoresCopia::ehDdlDoTemporarioAceitaSoOsLiterais()
 {
-    QFETCH(int, caso);
-    QFETCH(bool, aceito);
-    // Os literais são escritos à mão aqui: um sabotar das macros do produto não os acompanha.
-    static const sql::Ddl criacao = sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
-    static const sql::Ddl remocao = sql::Ddl::de("DROP DATABASE notalivre_restauro");
-    static const sql::Ddl outroBanco = sql::Ddl::de("DROP DATABASE notalivre_produto");
-    static const sql::Ddl outraCollation = sql::Ddl::de("CREATE DATABASE notalivre_restauro CHARACTER SET latin1 COLLATE latin1_swedish_ci");
-    static const sql::Ddl marca = sql::Ddl::de("CREATE TABLE nl_restauro_marca (id INT NOT NULL PRIMARY KEY, valor BINARY(16) NOT NULL) ENGINE=InnoDB");
-    static const sql::Ddl outro = sql::Ddl::de("CREATE TABLE t (a INT)");
-    static const sql::Ddl minusculas = sql::Ddl::de("drop database notalivre_restauro");
-    static const sql::Ddl espacoAMais = sql::Ddl::de("DROP DATABASE  notalivre_restauro");
-    const sql::Ddl* escolhido = &outro;
-    switch (caso) {
-    case 0: escolhido = &criacao; break;
-    case 1: escolhido = &remocao; break;
-    case 2: escolhido = &outroBanco; break;
-    case 3: escolhido = &outraCollation; break;
-    case 4: escolhido = &marca; break;
-    case 6: escolhido = &minusculas; break;
-    case 7: escolhido = &espacoAMais; break;
-    default: break;
+    QFETCH(QList<int>, casos);
+    QFETCH(QByteArray, esperado);
+    QByteArray resposta;
+    for (const int caso : casos) {
+        if (!resposta.isEmpty()) {
+            resposta.append(' ');
+        }
+        resposta.append(mid::ehDdlDoTemporario(ddlDoCaso(caso)) ? "sim" : "nao");
     }
-    QCOMPARE(mid::ehDdlDoTemporario(*escolhido), aceito);
+    QCOMPARE(resposta, esperado);
+}
+
+void TstAdaptadoresCopia::ehDdlDoRealAceitaSoOsLiterais()
+{
+    // Catálogo de S12 (par 1 a 2). Aceitos: o RENAME do par e os DROP do anterior do par. Recusados: RENAME com tabela fora do catálogo, tabela fora
+    // da lista, banco fora da lista, espaço a mais e DDL do temporário. Uma resposta juntada numa QCOMPARE só.
+    const mid::CatalogoDeCopia produto = catalogoDeTeste();
+    const std::vector<sql::Ddl> casos{
+        produto.trocas[0].renomear,
+        produto.dropsDoAnterior[0].apagar[0],
+        produto.dropsDoAnterior[0].apagar[2],
+        sql::Ddl::de("DROP TABLE t_itens"),
+        sql::Ddl::de("DROP DATABASE notalivre_produto"),
+        sql::Ddl::de("RENAME TABLE t_outra TO nl_ant_t_outra, notalivre_restauro.t_outra TO t_outra, notalivre_restauro.nl_restauro_marca TO nl_ant_marca"),
+        sql::Ddl::de("RENAME TABLE t_itens TO nl_ant_t_itens, nl_migracao TO nl_ant_nl_migracao, "
+                     "notalivre_restauro.t_itens TO t_itens, notalivre_restauro.nl_migracao TO nl_migracao, "
+                     "notalivre_restauro.nl_restauro_marca TO nl_ant_marca "),
+        sql::Ddl::de("DROP TABLE notalivre_restauro.t_itens"),
+    };
+    QByteArray resposta;
+    for (const sql::Ddl& ddl : casos) {
+        if (!resposta.isEmpty()) {
+            resposta.append(' ');
+        }
+        resposta.append(mid::ehDdlDoReal(ddl, produto) ? "sim" : "nao");
+    }
+    QCOMPARE(resposta, QByteArray("sim sim sim nao nao nao nao nao"));
+}
+
+void TstAdaptadoresCopia::trocaSoComOLiteralDoPar()
+{
+    // Catálogo de S12 (par 1 a 2). Quatro casos da troca, em ordem: o literal exato do par no lugar 1 e banco 1; um DROP do
+    // anterior (não é RENAME); o literal do lugar 2 com a chave do lugar 1; o literal de S12 com a chave do par (2, 3), que
+    // devolve copia.par_fora_do_catalogo. Uma resposta juntada numa QCOMPARE só.
+    const mid::CatalogoDeCopia produto = catalogoDeTeste();
+    const auto veredicto = [&produto](const sql::Ddl& ddl, sql::ParVersoes par, sql::LugarAnterior lugar,
+                                      sql::BancoDeTrabalho banco) -> const char* {
+        return mid::renomearConferido(ddl, par, lugar, banco, produto).has_value() ? "sim" : "nao";
+    };
+    const sql::ParVersoes par12{1, 2};
+    const char* partes[] = {
+        veredicto(produto.trocas[0].renomear, par12, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Primeiro),
+        veredicto(produto.dropsDoAnterior[0].apagar[0], par12, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Primeiro),
+        veredicto(produto.trocas[2].renomear, par12, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Primeiro),
+        veredicto(produto.trocas[0].renomear, sql::ParVersoes{2, 3}, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Primeiro),
+    };
+    QByteArray resposta;
+    for (const char* parte : partes) {
+        if (!resposta.isEmpty()) {
+            resposta.append(' ');
+        }
+        resposta.append(parte);
+    }
+    QCOMPARE(resposta, QByteArray("sim nao nao nao"));
+}
+
+void TstAdaptadoresCopia::esperaDoRenameViraTrocaOcupada()
+{
+    // A espera esgotada do RENAME vira migracao.troca_ocupada; qualquer outro erro sai como veio. Códigos juntados numa QCOMPARE só.
+    const nl::base::Erro esgotada{"sql.espera_esgotada", std::nullopt, "espera esgotada"};
+    const nl::base::Erro execucao{"sql.execucao", std::nullopt, "falha de execução"};
+    const std::string resposta = mid::erroDaTroca(esgotada).codigo() + " " + mid::erroDaTroca(execucao).codigo();
+    QCOMPARE(QByteArray::fromStdString(resposta), QByteArray("migracao.troca_ocupada sql.execucao"));
+}
+
+void TstAdaptadoresCopia::resultadoRegravadoComOMesmoValorConfere()
+{
+    // Casos (linhas afetadas, valor lido depois, valor esperado), em ordem. Respostas juntadas numa QCOMPARE só.
+    const auto veredicto = [](std::uint64_t afetadas, std::optional<int> lido, int esperado) -> std::string {
+        auto conferido = mid::gravacaoDoResultadoConfere(afetadas, lido, esperado);
+        return conferido ? std::string("ok") : conferido.error().codigo();
+    };
+    const std::string partes[] = {
+        veredicto(1, std::nullopt, 1),
+        veredicto(0, 1, 1),
+        veredicto(0, 2, 1),
+        veredicto(0, std::nullopt, 1),
+        veredicto(2, std::nullopt, 1),
+    };
+    std::string resposta;
+    for (const std::string& parte : partes) {
+        if (!resposta.empty()) {
+            resposta += ' ';
+        }
+        resposta += parte;
+    }
+    QCOMPARE(QByteArray::fromStdString(resposta),
+             QByteArray("ok ok migracao.resultado_invalido migracao.resultado_invalido migracao.resultado_invalido"));
 }
 
 void TstAdaptadoresCopia::primeirasEmbutidasRecusaAlemDoSchema()
@@ -420,6 +549,129 @@ void TstAdaptadoresCopia::familiaPelaVersao()
     QFETCH(QByteArray, versao);
     QFETCH(QByteArray, esperada);
     QCOMPARE(mid::familiaPelaVersao(versao), esperada);
+}
+
+// Gravação dos dados da troca (NL-3.1d, 6c2; emenda (f) do G4a e ressalva 13 do CISO): o instante é o UTC_TIMESTAMP() do
+// servidor, dentro do comando. Nenhum NOW( e nenhum relógio do app vão ao banco.
+void TstAdaptadoresCopia::dadosDaTrocaComInstanteDoServidor()
+{
+    const QByteArray texto = mid::consultaGravarDadosDaTroca().texto().toByteArray();
+    QCOMPARE(texto, QByteArray("UPDATE nl_restauro_marca SET dona = ?, versao_anterior = ?, versao_nova = ?, troca_em = "
+                               "UTC_TIMESTAMP(), nome_da_copia = ? WHERE id = 1 AND valor = ?"));
+    QVERIFY(texto.contains("troca_em = UTC_TIMESTAMP()"));
+    QVERIFY(!texto.contains("NOW("));
+}
+
+// Campos do evento na linha do Log: só os seis da allowlist da migração e nenhum descarte (NL-3.1d, 6c4, ADR-0005 seção 3).
+void TstAdaptadoresCopia::camposDoEventoSoDaAllowlist()
+{
+    std::ostringstream destino;
+    nl::foundation::log::Log log{destino, "notalivre", nl::mid::persistencia::allowlistDaMigracao(),
+                                 nl::mid::persistencia::catalogoDeEventosDaMigracao()};
+    nl::mid::persistencia::RegistroEmLog registro{log};
+    registro.registrar(nl::mid::persistencia::EventoDaMigracao{nl::mid::persistencia::TipoDoEvento::Fim,
+                                                               QByteArray("migracao.anterior_divergente"), 1, 2, 2, 1200, 7});
+    const QJsonObject linha = QJsonDocument::fromJson(QByteArray::fromStdString(destino.str())).object();
+    QStringList nomes = linha.value(QStringLiteral("campos")).toObject().keys();
+    nomes.sort();
+    QCOMPARE(nomes, (QStringList{QStringLiteral("codigo"), QStringLiteral("duracaoMs"), QStringLiteral("tabelas"),
+                                 QStringLiteral("tamanhoBytes"), QStringLiteral("versaoAnterior"),
+                                 QStringLiteral("versaoNova")}));
+    QCOMPARE(static_cast<qint64>(log.descartados()), qint64{0});
+}
+
+// Trilha da limpeza no log (NL-3.1d, 7d, ADR-0005 seção 1 e S4): só os quatro campos da trilha entram na linha.
+void TstAdaptadoresCopia::camposDaLimpezaSoDaAllowlist()
+{
+    std::ostringstream destino;
+    nl::foundation::log::Log log{destino, "notalivre", nl::mid::persistencia::allowlistDaMigracao(),
+                                 nl::mid::persistencia::catalogoDeEventosDaMigracao()};
+    nl::mid::persistencia::RegistroEmLog registro{log};
+    registro.registrarLimpeza(nl::mid::persistencia::EventoDaLimpeza{
+        nl::mid::persistencia::AcaoDaLimpeza::RenomearCopia, 1, 1796040000, QByteArray()});
+    const QJsonObject linha = QJsonDocument::fromJson(QByteArray::fromStdString(destino.str())).object();
+    QStringList nomes = linha.value(QStringLiteral("campos")).toObject().keys();
+    nomes.sort();
+    QCOMPARE(nomes, (QStringList{QStringLiteral("acao"), QStringLiteral("codigo"), QStringLiteral("instanteServidor"),
+                                 QStringLiteral("lugar")}));
+    QCOMPARE(static_cast<qint64>(log.descartados()), qint64{0});
+
+    // Código fora de [a-z0-9._] (um caminho e um texto do servidor) nunca sai cru: sai como o código fixo de codigoParaOLog.
+    std::ostringstream destinoSujo;
+    nl::foundation::log::Log logSujo{destinoSujo, "notalivre", nl::mid::persistencia::allowlistDaMigracao(),
+                                     nl::mid::persistencia::catalogoDeEventosDaMigracao()};
+    nl::mid::persistencia::RegistroEmLog registroSujo{logSujo};
+    registroSujo.registrarLimpeza(nl::mid::persistencia::EventoDaLimpeza{
+        nl::mid::persistencia::AcaoDaLimpeza::RemoverCopia, 0, 1796040000, QByteArray("copia.x/home/u")});
+    const QByteArray linhaSuja = QByteArray::fromStdString(destinoSujo.str());
+    QVERIFY2(!linhaSuja.contains("/home"), "o caminho do código não pode sair no log");
+    const QJsonObject campos = QJsonDocument::fromJson(linhaSuja).object().value(QStringLiteral("campos")).toObject();
+    QCOMPARE(campos.value(QStringLiteral("codigo")).toString(), QStringLiteral("migracao.codigo_fora_do_catalogo"));
+    QCOMPARE(static_cast<qint64>(logSujo.descartados()), qint64{0});
+}
+
+// Frentes da migração que não lançam (NL-3.1d, 6c4, ADR-0005 seção 3): o relógio e o registro são noexcept. Respostas juntadas.
+void TstAdaptadoresCopia::frentesDoRegistroNaoLancam()
+{
+    const std::string relogio = noexcept(std::declval<mid::RelogioDaMigracao&>().agoraMs()) ? "sim" : "nao";
+    const std::string registro =
+        noexcept(std::declval<mid::RegistroDaMigracao&>().registrar(std::declval<const mid::EventoDaMigracao&>())) ? "sim"
+                                                                                                                     : "nao";
+    const std::string resposta = relogio + " " + registro;
+    QCOMPARE(QByteArray::fromStdString(resposta), QByteArray("sim sim"));
+}
+
+// Código que sai para o Log: o que segue o formato passa, e o resto vira migracao.codigo_fora_do_catalogo (NL-3.1d, 6c4, G6c4b).
+// Respostas juntadas numa QCOMPARE só.
+void TstAdaptadoresCopia::codigoForaDoFormatoNaoVaiAoLog()
+{
+    const std::string entradas[] = {"", "migracao.preservacao_divergente", "sql.execucao", "Senha123", "copia.x/home/u",
+                                    std::string(65, 'a')};
+    std::string resposta;
+    for (std::size_t i = 0; i < sizeof(entradas) / sizeof(entradas[0]); ++i) {
+        if (i > 0) {
+            resposta += '|';
+        }
+        resposta += mid::codigoParaOLog(entradas[i]);
+    }
+    QCOMPARE(QByteArray::fromStdString(resposta),
+             QByteArray("|migracao.preservacao_divergente|sql.execucao|migracao.codigo_fora_do_catalogo|"
+                        "migracao.codigo_fora_do_catalogo|migracao.codigo_fora_do_catalogo"));
+}
+
+// DROP do anterior só com o literal da versão e do lugar (NL-3.1d, 7b, DA-3.1d.7). Respostas juntadas por espaço, uma por DDL.
+void TstAdaptadoresCopia::dropDoAnteriorSoComOLiteralDaVersao()
+{
+    const mid::CatalogoDeCopia produto = catalogoDeTeste();
+    const auto sim = [&produto](const sql::Ddl& ddl, int k, sql::LugarAnterior lugar) {
+        return mid::dropConferido(ddl, k, lugar, produto).has_value() ? std::string("sim") : std::string("nao");
+    };
+    const std::string resposta = sim(kApagarPrimeiro[0], 1, sql::LugarAnterior::Primeiro) + " " +
+                                 sim(kApagarPrimeiro[2], 1, sql::LugarAnterior::Primeiro) + " " +
+                                 sim(kApagarSegundo[0], 1, sql::LugarAnterior::Primeiro) + " " +
+                                 sim(kRenomearSemNovas[0], 1, sql::LugarAnterior::Primeiro) + " " +
+                                 sim(sql::Ddl::de("DROP TABLE t_itens"), 1, sql::LugarAnterior::Primeiro) + " " +
+                                 sim(kApagarPrimeiro[0], 2, sql::LugarAnterior::Primeiro);
+    QCOMPARE(QByteArray::fromStdString(resposta), QByteArray("sim sim nao nao nao nao"));
+}
+
+// Erro do DROP do anterior: a espera esgotada vira limpeza ocupada; o resto sai como veio (NL-3.1d, 7b, E15 b).
+void TstAdaptadoresCopia::esperaDoDropViraLimpezaOcupada()
+{
+    const std::string espera = mid::erroDaLimpeza(nl::base::Erro{"sql.espera_esgotada", std::nullopt, "x"}).codigo();
+    const std::string execucao = mid::erroDaLimpeza(nl::base::Erro{"sql.execucao", std::nullopt, "x"}).codigo();
+    QCOMPARE(QByteArray::fromStdString(espera + " " + execucao), QByteArray("migracao.limpeza_ocupada sql.execucao"));
+}
+
+// Relógio da migração (NL-3.1d, passo 8a): o relógio monotônico anda, em milissegundos, entre duas leituras.
+void TstAdaptadoresCopia::relogioDaMigracaoDoSistemaAnda()
+{
+    mid::RelogioDaMigracaoDoSistema relogio;
+    const std::int64_t primeira = relogio.agoraMs();
+    QThread::msleep(20);
+    const std::int64_t segunda = relogio.agoraMs();
+    QVERIFY(segunda - primeira >= 15);
+    QVERIFY(primeira > 0);
 }
 
 QTEST_APPLESS_MAIN(TstAdaptadoresCopia)

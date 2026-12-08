@@ -131,7 +131,7 @@ std::expected<void, Erro> tomarTravaNomeada(Executor& executor, QByteArrayView n
     return detalhe::respostaDaTrava(*linhas);
 }
 
-// RELEASE_LOCK: só o erro de SQL conta; o valor devolvido pelo servidor não é lido.
+// RELEASE_LOCK: só a resposta 1 é soltura; a regra é a da respostaDaSoltura (trava_migracao.h), e as outras viram falha.
 std::expected<void, Erro> soltarTravaNomeada(Executor& executor, QByteArrayView nome)
 {
     const std::array parametros{Parametro::texto(nome)};
@@ -139,7 +139,18 @@ std::expected<void, Erro> soltarTravaNomeada(Executor& executor, QByteArrayView 
     if (!linhas) {
         return std::unexpected(linhas.error());
     }
-    return {};
+    return detalhe::respostaDaSoltura(*linhas);
+}
+
+// IS_USED_LOCK da trava nomeada igual ao CONNECTION_ID() desta sessão; a resposta passa por respostaDaPosse.
+std::expected<bool, Erro> posseDaTravaNomeada(Executor& executor, QByteArrayView nome)
+{
+    const std::array parametros{Parametro::texto(nome)};
+    const auto linhas = executor.consultar(Consulta::de("SELECT IS_USED_LOCK(?) = CONNECTION_ID()"), parametros);
+    if (!linhas) {
+        return std::unexpected(linhas.error());
+    }
+    return detalhe::respostaDaPosse(*linhas);
 }
 
 } // namespace nl::foundation::sql
