@@ -58,8 +58,7 @@ int numeroDoLugar(sql::LugarAnterior lugar) noexcept
 
 // Código do Erro como texto da trilha (ordem 5.2). Só o código entra: a mensagem pode trazer caminho ou texto do servidor.
 // Sem memória para montar o texto, a trilha grava vazio e a limpeza segue: a trilha é observação e nunca muda o resultado da limpeza.
-// Gêmeos da mesma conversão, a unificar na onda de atomização (L-17): migracao_banco.cpp (o código do desfecho da migração) e
-// codigoDoErro de leitor_erro_sefin.h (linha 16, o leitor de erro do cliente SEFIN).
+// Gêmeo da mesma conversão, a unificar na onda de atomização (L-17): eventoDoDesfecho de migracao_banco.cpp. O codigoDoErro de leitor_erro_sefin.h é só homônimo (lê o corpo JSON) e fica fora (ordem do passo 7, seção 3.13).
 QByteArray codigoDoErro(const Erro& erro) noexcept
 {
     try {
