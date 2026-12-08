@@ -304,8 +304,10 @@ Resultado<void> descartarNossoSeguro(ConsultaDoTemporario& consulta, DdlDoTempor
 
 class Restauracao {
 public:
-    Restauracao(OperacoesDaRestauracao& ops, const CatalogoDeCopia& catalogo, const CopiaGerada& copia)
-        : ops_(ops), catalogo_(catalogo), copia_(copia), alvo_{BancoReservado::Primeiro, catalogo.tabelas}
+    // `tabelasDoDescarte` é o span já aprovado por tabelasParaDescarte em restaurar (NL-3.1d, 6b1, U4).
+    Restauracao(OperacoesDaRestauracao& ops, const CatalogoDeCopia& catalogo, const CopiaGerada& copia,
+                std::span<const EntradaDeCopia> tabelasDoDescarte)
+        : ops_(ops), catalogo_(catalogo), copia_(copia), alvo_{BancoReservado::Primeiro, tabelasDoDescarte}
     {
     }
 
@@ -359,14 +361,14 @@ private:
         if (!schema) {
             return std::unexpected(schema.error());
         }
-        auto criado = prepararTemporario(ops_.consulta, ops_.ddl, nomesDasTabelas(catalogo_), catalogo_.tabelas);
+        auto criado = prepararTemporario(ops_.consulta, ops_.ddl, nomesDasTabelas(alvo_.tabelas), alvo_.tabelas);
         if (!criado) {
             return std::unexpected(criado.error());
         }
         alvo_.banco = criado->banco;
         temporarioNosso_ = criado->criado;   // reaproveitado: nosso só depois da marca (DA-3.1c.44)
         if (criado->banco == BancoReservado::Primeiro) {
-            if (auto recolhido = recolherOutroNome(ops_.consulta, ops_.ddl, nomesDasTabelas(catalogo_), catalogo_.tabelas);
+            if (auto recolhido = recolherOutroNome(ops_.consulta, ops_.ddl, nomesDasTabelas(alvo_.tabelas), alvo_.tabelas);
                 !recolhido) {
                 return std::unexpected(recolhido.error());
             }
@@ -648,10 +650,15 @@ Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao& operacoes, const Ca
     if (ehNomeReservado(*real)) {
         return std::unexpected(erroNomeReservado());
     }
+    // Antes de qualquer trava e de qualquer DDL: sem a união das tabelas de todas as versões, o descarte recusa (NL-3.1d, 6b1, U4).
+    auto tabelasDoDescarte = tabelasParaDescarte(catalogo);
+    if (!tabelasDoDescarte) {
+        return std::unexpected(tabelasDoDescarte.error());
+    }
     if (auto travada = operacoes.conexao.travar(Trava::BaseDoMigrador); !travada) {
         return std::unexpected(travada.error());
     }
-    Restauracao restauracao(operacoes, catalogo, copia);
+    Restauracao restauracao(operacoes, catalogo, copia, *tabelasDoDescarte);
     auto executada = executarSobBase(operacoes, restauracao);
     if (!executada) {
         static_cast<void>(operacoes.conexao.destravar(Trava::BaseDoMigrador));

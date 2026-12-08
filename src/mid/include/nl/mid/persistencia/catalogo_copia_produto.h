@@ -41,7 +41,7 @@ struct CatalogoDeCopia {
     /// Nomes das tabelas do anterior já conhecidas no real, fora da cópia (NL-3.1d, DA-3.1d.16). Vazio é o de hoje.
     std::vector<QByteArray> anteriorConhecido;
     /// Tabelas que o descarte, o resto e a recolha conhecem: a união de todas as versões do produto, um registro por nome
-    /// (NL-3.1d, 6b1). Vazio é o comportamento de hoje (as tabelas da cópia).
+    /// (NL-3.1d, 6b1). Vazio é recusado com copia.catalogo_invalido antes de qualquer trava, sem cair para as tabelas da cópia.
     std::vector<EntradaDeCopia> tabelasDoDescarte;
 };
 

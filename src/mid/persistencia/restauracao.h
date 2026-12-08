@@ -54,6 +54,8 @@ private:
 /// Restaura a cópia no banco reservado (plano 2.1, a até h). Em falha, descarta o que criou e solta a trava.
 [[nodiscard]] Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao& operacoes, const CatalogoDeCopia& catalogo,
                                                    const CopiaGerada& copia);
+/// Catálogo temporário é proibido: o BancoDeTrabalho guarda o span das tabelas do descarte (NL-3.1d, 6b1, U4).
+Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao&, const CatalogoDeCopia&&, const CopiaGerada&) = delete;
 
 /// Apaga o banco reservado e solta a trava; conferir no SCHEMATA que ele sumiu. Erro: copia.descarte_incompleto.
 [[nodiscard]] Resultado<void> descartar(BancoDeTrabalho&& banco);

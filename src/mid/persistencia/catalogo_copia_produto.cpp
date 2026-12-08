@@ -7,6 +7,7 @@
 
 #include "banco_temporario.h"
 
+#include <algorithm>
 #include <expected>
 #include <utility>
 
@@ -23,6 +24,7 @@ CatalogoDeCopia catalogoDoProduto(QByteArray versaoDoApp)
         nl::foundation::sql::Ddl::de("DROP TABLE " NL_NOME_DO_TEMPORARIO2 ".nl_migracao"),
     });
     catalogo.versaoDoApp = std::move(versaoDoApp);
+    catalogo.tabelasDoDescarte = uniaoDasTabelas(catalogo);
     return catalogo;
 }
 
@@ -52,16 +54,28 @@ std::vector<QByteArray> nomesDasTabelas(const CatalogoDeCopia& catalogo)
     return nomesDasTabelas(std::span<const EntradaDeCopia>(catalogo.tabelas));
 }
 
-// ESBOÇO do R6b1 (NL-3.1d): ainda não une as tabelas de todas as versões; o G6b1 entrega a união real.
-std::vector<EntradaDeCopia> uniaoDasTabelas(const CatalogoDeCopia&)
+std::vector<EntradaDeCopia> uniaoDasTabelas(const CatalogoDeCopia& produto)
 {
-    return {};
+    std::vector<EntradaDeCopia> uniao;
+    uniao.reserve(produto.tabelas.size());
+    for (const EntradaDeCopia& tabela : produto.tabelas) {
+        const bool jaTem = std::any_of(uniao.begin(), uniao.end(), [&tabela](const EntradaDeCopia& vista) {
+            return QByteArrayView(vista.catalogo.tabela) == QByteArrayView(tabela.catalogo.tabela);
+        });
+        if (!jaTem) {
+            uniao.push_back(tabela);
+        }
+    }
+    return uniao;
 }
 
-// ESBOÇO do R6b1 (NL-3.1d): ainda devolve só as tabelas da cópia; o G6b1 devolve `tabelasDoDescarte` e recusa o vazio.
 std::expected<std::span<const EntradaDeCopia>, nl::base::Erro> tabelasParaDescarte(const CatalogoDeCopia& catalogo)
 {
-    return std::span<const EntradaDeCopia>(catalogo.tabelas);
+    // Sem fallback para `tabelas`: o descarte que não conhece a união recusa antes de qualquer trava ou DDL (NL-3.1d, 6b1).
+    if (catalogo.tabelasDoDescarte.empty()) {
+        return std::unexpected(nl::foundation::sql::detalhe::catalogoInvalido());
+    }
+    return std::span<const EntradaDeCopia>(catalogo.tabelasDoDescarte);
 }
 
 bool presenteNaVersao(const nl::foundation::sql::EntradaCatalogo& entrada, int versao)
@@ -89,6 +103,7 @@ std::expected<CatalogoDeCopia, nl::base::Erro> catalogoDeCopiaDaVersao(const Cat
     }
     catalogo.migracoes.assign(produto.migracoes.begin(), produto.migracoes.begin() + versao);
     catalogo.versaoDoApp = produto.versaoDoApp;
+    catalogo.tabelasDoDescarte = uniaoDasTabelas(produto);
     return catalogo;
 }
 
