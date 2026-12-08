@@ -1036,7 +1036,7 @@ public:
     }
 
     // RelogioDaMigracao (NL-3.1d, 6c4): começa em 1000 e soma 7 a cada leitura.
-    std::int64_t agoraMs() override
+    std::int64_t agoraMs() noexcept override
     {
         const std::int64_t atual = relogioMs;
         relogioMs += 7;
