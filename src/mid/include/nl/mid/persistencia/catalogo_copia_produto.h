@@ -37,6 +37,8 @@ struct CatalogoDeCopia {
     std::vector<EntradaDeCopia> tabelas;
     std::vector<nl::foundation::sql::Migracao> migracoes;
     QByteArray versaoDoApp;
+    /// Nomes das tabelas do anterior já conhecidas no real, fora da cópia (NL-3.1d, DA-3.1d.16). Vazio é o de hoje.
+    std::vector<QByteArray> anteriorConhecido;
 };
 
 /// Catálogo do produto nesta fatia. A versão do app vem de quem monta o binário, não é fixada aqui.

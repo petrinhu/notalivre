@@ -118,6 +118,9 @@ sql::Linhas linhasDaMarca(const QByteArray& forma)
     if (forma == "resultado_tres_retido") {
         return sql::Linhas{marcaLinha(dona, 1, 2, 86400, "copia_x", 3)};
     }
+    if (forma == "troca_fora_da_faixa") {
+        return sql::Linhas{marcaLinha(dona, 1, 2, 253402300800, "copia_x", 1)};
+    }
     if (forma == "duas_linhas") {
         return sql::Linhas{marcaLinha(dona, 1, 2, 86400, "copia_x", 1), marcaLinha(dona, 1, 2, 86400, "copia_x", 1)};
     }
@@ -143,6 +146,9 @@ sql::Linhas linhasDoInstante(const QByteArray& forma)
     if (forma == "duas_colunas") {
         return sql::Linhas{sql::Linha{sql::Valor(qint64{1}), sql::Valor(qint64{2})}};
     }
+    if (forma == "fora_da_faixa") {
+        return sql::Linhas{sql::Linha{sql::Valor(qint64{-1})}};
+    }
     return sql::Linhas{}; // sem_linha
 }
 
@@ -157,6 +163,38 @@ sql::TabelaBanco renomeada(sql::TabelaBanco t, const char* nome)
 {
     t.nome = nome;
     return t;
+}
+
+// Diário inteiro como texto, para conferir sequências (ponto:P1 ponto:P2 ...).
+QString textoDoDiario(const QStringList& diario)
+{
+    return diario.join(QLatin1Char(' '));
+}
+
+// Real antes e depois da migração: mesmas tabelas, mesmo número de linhas e mesmos valores (o migrador não escreve nele).
+bool mesmoReal(const std::vector<Tabela>& antes, const std::vector<Tabela>& depois)
+{
+    if (antes.size() != depois.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < antes.size(); ++i) {
+        if (antes[i].descricao.nome != depois[i].descricao.nome || antes[i].linhas.size() != depois[i].linhas.size()) {
+            return false;
+        }
+        for (qsizetype l = 0; l < antes[i].linhas.size(); ++l) {
+            const Linha& a = antes[i].linhas.at(l);
+            const Linha& b = depois[i].linhas.at(l);
+            if (a.size() != b.size()) {
+                return false;
+            }
+            for (qsizetype c = 0; c < a.size(); ++c) {
+                if (!valoresIguais(a.at(c), b.at(c))) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -205,6 +243,21 @@ private slots:
     // Travas na ordem e soltas no inverso, também nos caminhos de soltura que falha ou lança.
     void travasNaOrdemESoltasNoInverso_data();
     void travasNaOrdemESoltasNoInverso();
+
+    // Passo 6 (6a4): a geração usa o catálogo de k, na ordem das tabelas.
+    void geracaoUsaOCatalogoDoNDoBanco_data();
+    void geracaoUsaOCatalogoDoNDoBanco();
+    // Passo 6 (6a4): o anterior conhecido no real fica fora da cópia.
+    void anteriorConhecidoForaDaCopia_data();
+    void anteriorConhecidoForaDaCopia();
+    // Passo 8 (6a4): a C1 recusa o real que muda depois da geração (D1).
+    void conferenciaAoVivoDivergenteNaoTroca_data();
+    void conferenciaAoVivoDivergenteNaoTroca();
+    // Passo 8 (6a4): a C1 confere o isolamento antes de qualquer leitura (D2).
+    void conferenciaAoVivoForaDoRepeatableReadRecusada_data();
+    void conferenciaAoVivoForaDoRepeatableReadRecusada();
+    // Passo 8 (6a4): a C1 passa com o real igual à cópia e o fluxo segue até o passo 9.
+    void conferenciaAoVivoIgualSegueAoPasso9();
 };
 
 void TstMigracaoBanco::semConfirmacaoNaoMigra()
@@ -323,6 +376,7 @@ void TstMigracaoBanco::marcaLidaPorForma_data()
     QTest::newRow("sem_linha") << QByteArray("sem_linha") << QStringLiteral("sem_marca");
     QTest::newRow("duas_linhas") << QByteArray("duas_linhas") << QStringLiteral("migracao.estado_inconsistente");
     QTest::newRow("tipo_trocado") << QByteArray("tipo_trocado") << QStringLiteral("migracao.estado_inconsistente");
+    QTest::newRow("troca_fora_da_faixa") << QByteArray("troca_fora_da_faixa") << QStringLiteral("migracao.estado_inconsistente");
 }
 
 void TstMigracaoBanco::marcaLidaPorForma()
@@ -342,6 +396,7 @@ void TstMigracaoBanco::instanteDoServidorPorForma_data()
     QTest::newRow("texto") << QByteArray("texto") << estranho;
     QTest::newRow("sem_linha") << QByteArray("sem_linha") << estranho;
     QTest::newRow("duas_colunas") << QByteArray("duas_colunas") << estranho;
+    QTest::newRow("fora_da_faixa") << QByteArray("fora_da_faixa") << estranho;
 }
 
 void TstMigracaoBanco::instanteDoServidorPorForma()
@@ -385,6 +440,8 @@ void TstMigracaoBanco::estadoDeAntesDecideAntesDaCopia_data()
         << QByteArray("lugares_ocupados_cofre_atrasado_sem_instante") << QStringLiteral("migracao.lugares_ocupados@sem");
     QTest::newRow("cofre_indisponivel_segura") << QByteArray("cofre_indisponivel_segura")
                                                << QStringLiteral("migracao.lugares_ocupados@sem");
+    QTest::newRow("um_lugar_ocupado_nao_le_o_agora") << QByteArray("um_lugar_ocupado_nao_le_o_agora")
+                                                     << QStringLiteral("migracao.nao_implementado");
 }
 
 void TstMigracaoBanco::estadoDeAntesDecideAntesDaCopia()
@@ -402,7 +459,7 @@ void TstMigracaoBanco::estadoDeAntesDecideAntesDaCopia()
         mundo.ops.origem.push_back(Tabela{tabelaBanco("nl_ant_x", {colunaBanco("id", "int")}), sql::Linhas{}});
     } else if (caso == "estado_inconsistente") {
         mundo.ops.origem.push_back(Tabela{renomeada(tabelaMarcaBanco(), "nl_ant_marca"), sql::Linhas{}});
-    } else if (caso == "um_lugar_ocupado_segue") {
+    } else if (caso == "um_lugar_ocupado_segue" || caso == "um_lugar_ocupado_nao_le_o_agora") {
         // Real em k=2 (duas migrações na origem) e N=3: o fluxo segue até o passo 4 e para no esboço do passo seguinte.
         sql::Migracao tres;
         tres.versao = 3;
@@ -449,13 +506,19 @@ void TstMigracaoBanco::estadoDeAntesDecideAntesDaCopia()
         QCOMPARE(texto, esperado);
         return;
     }
+    if (caso == "um_lugar_ocupado_nao_le_o_agora") {
+        mundo.ops.falhas << QStringLiteral("estado:agora");
+    }
     const auto resultado = mid::migrarBanco(operacoes, produto, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    if (caso == "um_lugar_ocupado_nao_le_o_agora") {
+        QVERIFY2(!mundo.ops.diario.contains(QStringLiteral("estado:agora")), "um lugar livre não lê o agora do servidor (4b)");
+    }
     if (caso == "um_lugar_ocupado_segue") {
         QVERIFY2(mundo.ops.diario.join(QLatin1Char(' ')).startsWith(QStringLiteral("banco:conexao trava:base:travar trava:migrando:travar origem:migracoes origem:descrever estado:marca:primeiro temp:ler temp2:ler")),
                  "o diário deve começar pela conexão, as duas travas e as leituras do passo 4");
     }
     QCOMPARE(textoDaMigracao(resultado), esperado);
-    if (caso != "um_lugar_ocupado_segue") {
+    if (!caso.startsWith("um_lugar_ocupado")) {
         // Recusa e nada_a_migrar: o banco real não recebe arquivo, DDL nem sessão de escrita (item 9 da decisão).
         QVERIFY(!mundo.ops.diario.join(QLatin1Char(' ')).contains(QStringLiteral("arquivo:novo"))
                 && !mundo.ops.diario.join(QLatin1Char(' ')).contains(QStringLiteral("ddl:"))
@@ -473,6 +536,10 @@ void TstMigracaoBanco::falhaEmCadaPassoDeixaOOriginal_data()
     QTest::newRow("trava_da_migracao") << QByteArray("trava_da_migracao") << QStringLiteral("teste.falha.travar:migrando");
     QTest::newRow("estado") << QByteArray("estado") << QStringLiteral("teste.falha.temp:ler");
     QTest::newRow("catalogo_k") << QByteArray("catalogo_k") << QStringLiteral("copia.versao_fora_do_catalogo");
+    QTest::newRow("geracao") << QByteArray("geracao") << QStringLiteral("teste.falha.origem:pagina");
+    QTest::newRow("restauracao") << QByteArray("restauracao") << QStringLiteral("teste.falha.sessao:inserir");
+    QTest::newRow("prova") << QByteArray("prova") << QStringLiteral("teste.falha.leitura:abrir");
+    QTest::newRow("conferencia_ao_vivo") << QByteArray("conferencia_ao_vivo") << QStringLiteral("teste.falha.origem:isolamento");
 }
 
 void TstMigracaoBanco::falhaEmCadaPassoDeixaOOriginal()
@@ -497,14 +564,33 @@ void TstMigracaoBanco::falhaEmCadaPassoDeixaOOriginal()
             tabela.catalogo.versaoInicial = 2;
         }
         realEmK1(mundo);
+    } else if (passo == "geracao") {
+        mundo.ops.falhas << QStringLiteral("origem:pagina");
+        realEmK1(mundo);
+    } else if (passo == "restauracao") {
+        mundo.ops.falhas << QStringLiteral("sessao:inserir");
+        realEmK1(mundo);
+    } else if (passo == "prova") {
+        mundo.ops.falhas << QStringLiteral("leitura:abrir");
+        realEmK1(mundo);
+    } else if (passo == "conferencia_ao_vivo") {
+        mundo.ops.trocaIsolamentoNaLeitura = 2;   // a geração lê o isolamento; a C1 é a segunda leitura
+        mundo.ops.isolamentoFalhaNaTroca = true;
+        realEmK1(mundo);
     }
+    const std::vector<Tabela> antes = mundo.ops.origem;
     ObservadorFalso observador{mundo.ops};
     auto operacoes = mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
                                               mundo.ops, mundo.ops, mundo.ops};
     const auto resultado = mid::migrarBanco(operacoes, produto, confirmacao, observador);
     QCOMPARE(textoDaMigracao(resultado), esperado);
     QVERIFY(mundo.ops.travas.empty());
-    QVERIFY(mundo.ops.arquivos.empty());
+    // A cópia publicada fica (Fase 5): só a geração, que falha antes de publicar, não deixa arquivo.
+    const bool copiaPublicada = passo == "restauracao" || passo == "prova" || passo == "conferencia_ao_vivo";
+    QCOMPARE(!mundo.ops.arquivos.empty(), copiaPublicada);
+    QVERIFY(mundo.ops.nomesTemp().isEmpty());
+    QVERIFY(!mundo.ops.temp2 || mundo.ops.temp2->tabelas.empty());
+    QVERIFY(mesmoReal(antes, mundo.ops.origem));
 }
 
 void TstMigracaoBanco::travasNaOrdemESoltasNoInverso_data()
@@ -523,6 +609,13 @@ void TstMigracaoBanco::travasNaOrdemESoltasNoInverso_data()
                                                     << QStringLiteral("teste.falha.destravar:migrando");
     QTest::newRow("soltura_falha_com_erro_primario") << QByteArray("soltura_falha_com_erro_primario") << ordem
                                                      << QStringLiteral("teste.falha.temp:ler");
+    QTest::newRow("soltura_da_base_lanca_na_geracao") << QByteArray("soltura_da_base_lanca_na_geracao")
+        << QStringLiteral("trava:base:travar trava:migrando:travar trava:base:travar trava:base:destravar trava:migrando:destravar trava:base:destravar")
+        << QStringLiteral("lancou");
+    QTest::newRow("travar_migrando_lanca") << QByteArray("travar_migrando_lanca")
+        << QStringLiteral("trava:base:travar trava:base:destravar") << QStringLiteral("lancou");
+    QTest::newRow("soltura_de_migrando_lanca") << QByteArray("soltura_de_migrando_lanca") << ordem
+        << QStringLiteral("lancou");
 }
 
 void TstMigracaoBanco::travasNaOrdemESoltasNoInverso()
@@ -541,11 +634,20 @@ void TstMigracaoBanco::travasNaOrdemESoltasNoInverso()
         mundo.ops.falhas << QStringLiteral("destravar:migrando");
     } else if (caso == "soltura_falha_com_erro_primario") {
         mundo.ops.falhas << QStringLiteral("temp:ler") << QStringLiteral("destravar:migrando");
+    } else if (caso == "soltura_da_base_lanca_na_geracao") {
+        mundo.ops.lancar << QStringLiteral("destravar:base");
+        realEmK1(mundo);   // k < N: o fluxo chega à geração (passo 6)
+    } else if (caso == "travar_migrando_lanca") {
+        mundo.ops.lancar << QStringLiteral("travar:migrando");
+    } else if (caso == "soltura_de_migrando_lanca") {
+        mundo.ops.lancar << QStringLiteral("destravar:migrando");
     }
     ObservadorFalso observador{mundo.ops};
     auto operacoes = mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
                                               mundo.ops, mundo.ops, mundo.ops};
-    if (caso == "estado_lanca") {
+    const bool lanca = caso == "estado_lanca" || caso == "soltura_da_base_lanca_na_geracao"
+                       || caso == "travar_migrando_lanca" || caso == "soltura_de_migrando_lanca";
+    if (lanca) {
         bool lancou = false;
         try {
             static_cast<void>(mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador));
@@ -561,6 +663,182 @@ void TstMigracaoBanco::travasNaOrdemESoltasNoInverso()
     QCOMPARE(travasDo(mundo.ops.diario), travas);
     QCOMPARE(textoDaMigracao(resultado), codigo);
     QVERIFY(mundo.ops.travas.empty());
+}
+
+void TstMigracaoBanco::geracaoUsaOCatalogoDoNDoBanco_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::addColumn<int>("k");
+    QTest::newRow("k1_de_n2") << QByteArray("k1_de_n2") << 1;
+    QTest::newRow("k2_de_n3") << QByteArray("k2_de_n3") << 2;
+}
+
+void TstMigracaoBanco::geracaoUsaOCatalogoDoNDoBanco()
+{
+    QFETCH(QByteArray, caso);
+    QFETCH(int, k);
+    Mundo mundo;
+    mid::CatalogoDeCopia produto = mundo.catalogo;
+    if (caso == "k1_de_n2") {
+        realEmK1(mundo);
+    } else {
+        sql::Migracao tres;
+        tres.versao = 3;
+        tres.descricao = QStringLiteral("tres");
+        tres.checksum = checksumDe('C');
+        produto.migracoes.push_back(tres);
+        mundo.ops.migracoesDoBinario = produto.migracoes;
+    }
+    ObservadorFalso observador{mundo.ops};
+    auto operacoes = mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
+                                              mundo.ops, mundo.ops, mundo.ops};
+    const auto resultado = mid::migrarBanco(operacoes, produto, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    // As seções da geração são as tabelas de cat(k), na ordem: as páginas lidas, sem repetir a tabela seguida.
+    QStringList secoes;
+    for (const QString& evento : mundo.ops.diario) {
+        if (evento.startsWith(QStringLiteral("origem:pagina:"))) {
+            const QString tabela = evento.mid(14).section(QLatin1Char('@'), 0, 0);
+            if (secoes.isEmpty() || secoes.last() != tabela) {
+                secoes << tabela;
+            }
+        }
+    }
+    QCOMPARE(secoes.join(QLatin1Char(' ')), QStringLiteral("t_itens nl_migracao"));
+    // A restauração leva a cópia de k: uma passagem de sessao:migrar:<k>, com o k da versão.
+    QCOMPARE(mundo.ops.diario.count(QStringLiteral("sessao:migrar:%1").arg(k)), qsizetype{1});
+    QCOMPARE(textoDaMigracao(resultado), QStringLiteral("migracao.nao_implementado"));
+}
+
+void TstMigracaoBanco::anteriorConhecidoForaDaCopia_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::newRow("primeiro_lugar") << QByteArray("primeiro_lugar");
+    QTest::newRow("segundo_lugar") << QByteArray("segundo_lugar");
+}
+
+void TstMigracaoBanco::anteriorConhecidoForaDaCopia()
+{
+    QFETCH(QByteArray, caso);
+    Mundo mundo;
+    realEmK1(mundo);
+    const bool primeiro = caso == "primeiro_lugar";
+    const char* itens = primeiro ? "nl_ant_t_itens" : "nl_ant2_t_itens";
+    const char* migracoes = primeiro ? "nl_ant_nl_migracao" : "nl_ant2_nl_migracao";
+    const char* marca = primeiro ? "nl_ant_marca" : "nl_ant2_marca";
+    const sql::Linhas marcaDoAnterior{marcaLinha("notalivre_produto", 1, 2, 1000000, "copia_x", 1)};
+    mundo.ops.origem.push_back(Tabela{renomeada(tabelaItensBanco(), itens),
+                                      sql::Linhas{linhaItem(1, "alfa"), linhaItem(2, "beta"), linhaItem(3, "gama")}});
+    mundo.ops.origem.push_back(Tabela{renomeada(tabelaMigracaoBanco(), migracoes),
+                                      sql::Linhas{linhaMigracao(1, "um", 'A', "2026-11-27 10:00:00.000000", 1)}});
+    mundo.ops.origem.push_back(Tabela{renomeada(tabelaMarcaBanco(), marca), marcaDoAnterior});
+    if (primeiro) {
+        mundo.ops.marcaPrimeiro = marcaDoAnterior;
+    } else {
+        mundo.ops.marcaSegundo = marcaDoAnterior;
+    }
+    ObservadorFalso observador{mundo.ops};
+    auto operacoes = mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
+                                              mundo.ops, mundo.ops, mundo.ops};
+    const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    // A geração passa e a C1 passa: P1, P2 e P3 em ordem, e a cópia não leva a seção do anterior.
+    QVERIFY2(textoDoDiario(mundo.ops.diario).contains(QStringLiteral("ponto:P1 ponto:P2 ponto:P3")),
+             "os pontos P1, P2 e P3 devem chegar em ordem");
+    QVERIFY2(!textoDoDiario(mundo.ops.diario).contains(QStringLiteral("origem:pagina:nl_ant")),
+             "a cópia não leva a seção do anterior");
+    QCOMPARE(textoDaMigracao(resultado), QStringLiteral("migracao.nao_implementado"));
+}
+
+void TstMigracaoBanco::conferenciaAoVivoDivergenteNaoTroca_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::newRow("valor_alterado") << QByteArray("valor_alterado");
+    QTest::newRow("linha_a_mais_no_real") << QByteArray("linha_a_mais_no_real");
+    QTest::newRow("linha_a_menos_no_real") << QByteArray("linha_a_menos_no_real");
+    QTest::newRow("estrutura_divergente") << QByteArray("estrutura_divergente");
+}
+
+void TstMigracaoBanco::conferenciaAoVivoDivergenteNaoTroca()
+{
+    QFETCH(QByteArray, caso);
+    Mundo mundo;
+    realEmK1(mundo);
+    ObservadorFalso observador{mundo.ops};
+    // O real muda em P3, depois da geração e da prova: a C1 é quem recusa (5.5 item 4).
+    observador.mudaEm = mid::PontoDaMigracao::P3;
+    if (caso == "valor_alterado") {
+        observador.mudanca = [](FalsaOperacoes& ops) { ops.tabelaOrigem("t_itens")->linhas[0] = linhaItem(1, "trocada"); };
+    } else if (caso == "linha_a_mais_no_real") {
+        observador.mudanca = [](FalsaOperacoes& ops) { ops.tabelaOrigem("t_itens")->linhas.append(linhaItem(4, "delta")); };
+    } else if (caso == "linha_a_menos_no_real") {
+        observador.mudanca = [](FalsaOperacoes& ops) { ops.tabelaOrigem("t_itens")->linhas.removeLast(); };
+    } else {
+        observador.mudanca = [](FalsaOperacoes& ops) {
+            ops.tabelaOrigem("t_itens")->descricao.colunas.push_back(colunaBanco("extra", "int(11)"));
+        };
+    }
+    auto operacoes = mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
+                                              mundo.ops, mundo.ops, mundo.ops};
+    const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    QCOMPARE(textoDaMigracao(resultado), QStringLiteral("migracao.conferencia_ao_vivo_divergente"));
+    QVERIFY(mundo.ops.nomesTemp().isEmpty());
+    QVERIFY(!mundo.ops.temp2 || mundo.ops.temp2->tabelas.empty());
+    QVERIFY(mundo.ops.travas.empty());
+    for (const QString& evento : mundo.ops.diario) {
+        QVERIFY2(!(evento.startsWith(QStringLiteral("ddl:")) && evento.contains(QStringLiteral("notalivre_produto"))),
+                 "nenhum DDL no banco real");
+    }
+}
+
+void TstMigracaoBanco::conferenciaAoVivoForaDoRepeatableReadRecusada_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::addColumn<QString>("esperado");
+    QTest::newRow("read_committed") << QByteArray("read_committed") << QStringLiteral("copia.isolamento_inadequado");
+    QTest::newRow("isolamento_falha") << QByteArray("isolamento_falha") << QStringLiteral("teste.falha.origem:isolamento");
+}
+
+void TstMigracaoBanco::conferenciaAoVivoForaDoRepeatableReadRecusada()
+{
+    QFETCH(QByteArray, caso);
+    QFETCH(QString, esperado);
+    Mundo mundo;
+    realEmK1(mundo);
+    mundo.ops.trocaIsolamentoNaLeitura = 2;   // a geração lê o isolamento; a C1 é a segunda leitura
+    mundo.ops.isolamentoFalhaNaTroca = caso == "isolamento_falha";
+    ObservadorFalso observador{mundo.ops};
+    auto operacoes = mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
+                                              mundo.ops, mundo.ops, mundo.ops};
+    const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    // Primeira asserção (ressalva 14 do CISO): depois de P3, o isolamento é lido antes de qualquer página, e os dois existem.
+    const qsizetype indiceP3 = mundo.ops.diario.indexOf(QStringLiteral("ponto:P3"));
+    const QStringList depois = indiceP3 < 0 ? QStringList{} : mundo.ops.diario.mid(indiceP3 + 1);
+    const qsizetype iso = depois.indexOf(QStringLiteral("origem:isolamento"));
+    qsizetype primeiraPagina = -1;
+    for (qsizetype i = 0; i < depois.size(); ++i) {
+        if (depois.at(i).startsWith(QStringLiteral("origem:pagina:")) || depois.at(i).startsWith(QStringLiteral("leitura:pagina:"))) {
+            primeiraPagina = i;
+            break;
+        }
+    }
+    QVERIFY2(iso >= 0 && (primeiraPagina < 0 || iso < primeiraPagina),
+             "a C1 lê o isolamento antes de qualquer página (D2)");
+    QCOMPARE(textoDaMigracao(resultado), esperado);
+}
+
+void TstMigracaoBanco::conferenciaAoVivoIgualSegueAoPasso9()
+{
+    Mundo mundo;
+    realEmK1(mundo);
+    ObservadorFalso observador{mundo.ops};
+    auto operacoes = mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
+                                              mundo.ops, mundo.ops, mundo.ops};
+    const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    // A C1 passa com o real igual à cópia: P1, P2 e P3 em ordem; o fluxo para em nao_implementado (o 6b ainda não existe).
+    QVERIFY2(textoDoDiario(mundo.ops.diario).contains(QStringLiteral("ponto:P1 ponto:P2 ponto:P3")),
+             "os pontos P1, P2 e P3 devem chegar em ordem");
+    QCOMPARE(textoDaMigracao(resultado), QStringLiteral("migracao.nao_implementado"));
+    QVERIFY(mundo.ops.travas.empty());
+    QVERIFY(mundo.ops.nomesTemp().isEmpty());
 }
 
 QTEST_APPLESS_MAIN(TstMigracaoBanco)

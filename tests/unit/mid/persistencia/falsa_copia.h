@@ -413,6 +413,11 @@ public:
     qint64 agoraSegundosUtc = 0;
     bool cofreAtrasadoResposta = false;
     bool cofreIndisponivel = false;
+    // Isolamento (D2, opt-in, 6a4): a n-ésima leitura devolve isolamentoTrocado ou falha; 0 desliga e mantém o de hoje.
+    int trocaIsolamentoNaLeitura = 0;
+    int leiturasDeIsolamento = 0;
+    bool isolamentoFalhaNaTroca = false;
+    QByteArray isolamentoTrocado = QByteArray("READ-COMMITTED");
 
     mid::Resultado<nl::foundation::sql::Linhas> lerMarca(nl::foundation::sql::LugarAnterior lugar) override
     {
@@ -492,6 +497,13 @@ public:
         diario.append("origem:isolamento");
         if (falha("origem:isolamento")) {
             return std::unexpected(falsoErro("origem:isolamento"));
+        }
+        ++leiturasDeIsolamento;
+        if (trocaIsolamentoNaLeitura > 0 && leiturasDeIsolamento == trocaIsolamentoNaLeitura) {
+            if (isolamentoFalhaNaTroca) {
+                return std::unexpected(falsoErro("origem:isolamento"));
+            }
+            return isolamentoTrocado;
         }
         return QByteArray("REPEATABLE-READ");
     }
@@ -833,6 +845,10 @@ mid::Resultado<void> SessaoEscritaFalsa::migrarAsPrimeiras(std::size_t quantidad
     }
     std::vector<Tabela> criadas;
     for (const Tabela& tabela : falsa_.origem) {
+        // A migração real só cria as tabelas do catálogo; o anterior do real nunca vai ao temporário (6a4).
+        if (tabela.descricao.nome.startsWith(NL_PREFIXO_DO_ANTERIOR) || tabela.descricao.nome.startsWith(NL_PREFIXO_DO_ANTERIOR2)) {
+            continue;
+        }
         Linhas linhas;
         if (tabela.descricao.nome == "nl_migracao") {
             for (std::size_t i = 0; i < quantidade; ++i) {
@@ -920,9 +936,16 @@ class ObservadorFalso final : public mid::ObservadorDaMigracao {
 public:
     explicit ObservadorFalso(FalsaOperacoes& ops) : ops_(ops) {}
 
+    // Ação opcional depois do diário, no ponto dado: muda o real antes da C1 (D1, 6a4). chegou é noexcept: a ação não lança.
+    std::optional<mid::PontoDaMigracao> mudaEm;
+    std::function<void(FalsaOperacoes&)> mudanca;
+
     void chegou(mid::PontoDaMigracao ponto) noexcept override
     {
         ops_.diario << QStringLiteral("ponto:P%1").arg(static_cast<int>(ponto) + 1);
+        if (mudaEm && *mudaEm == ponto && mudanca) {
+            mudanca(ops_);
+        }
     }
 
 private:

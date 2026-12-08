@@ -169,7 +169,12 @@ foreach(nome IN ITEMS
     cifradaSaiPeloCatalogo
     estadoDeAntesDecideAntesDaCopia
     falhaEmCadaPassoDeixaOOriginal
-    travasNaOrdemESoltasNoInverso)
+    travasNaOrdemESoltasNoInverso
+    geracaoUsaOCatalogoDoNDoBanco
+    anteriorConhecidoForaDaCopia
+    conferenciaAoVivoDivergenteNaoTroca
+    conferenciaAoVivoForaDoRepeatableReadRecusada
+    conferenciaAoVivoIgualSegueAoPasso9)
     nl_registra_teste_qt(NAME mid.persistencia.migracao.${nome} COMMAND tst_migracao_banco ${nome})
     set_tests_properties(mid.persistencia.migracao.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
