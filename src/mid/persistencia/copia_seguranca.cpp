@@ -361,8 +361,8 @@ public:
 
     const AlvoDoDescarte& alvo() const { return alvo_; }
 
-    // Em falha, descarta o que a restauração criou (só depois de o banco ser nosso) e solta a trava. A causa é o erro da
-    // passada que falhou; o erro da limpeza não o substitui (DA-3.1c.39, ponto 5).
+    // Em falha, descarta o que é nosso (só depois de o banco ser nosso) e solta a trava. Erro da limpeza não substitui
+    // o da passada (DA-3.1c.39, ponto 5); exceção da limpeza é primária, com as duas travas soltas (3.6, item 1).
     Resultado<void> executar()
     {
         if (auto travada = ops_.conexao.travar(Trava::RestauroDoTemporario); !travada) {
