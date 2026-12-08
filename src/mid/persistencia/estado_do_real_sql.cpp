@@ -34,10 +34,10 @@ nl::base::Erro erroDeEstado()
 const sql::Consulta* consultaDaMarca(sql::LugarAnterior lugar)
 {
     static const sql::Consulta primeiro = sql::Consulta::de(
-        "SELECT dona, versao_anterior, versao_nova, TO_SECONDS(troca_em) - 62167219200, nome_da_copia, resultado_pos_troca "
+        "SELECT dona, versao_nova, versao_anterior, TO_SECONDS(troca_em) - 62167219201, nome_da_copia, resultado_pos_troca "
         "FROM " NL_PREFIXO_DO_ANTERIOR "marca");
     static const sql::Consulta segundo = sql::Consulta::de(
-        "SELECT dona, versao_anterior, versao_nova, TO_SECONDS(troca_em) - 62167219200, nome_da_copia, resultado_pos_troca "
+        "SELECT dona, versao_nova, versao_anterior, TO_SECONDS(troca_em) - 62167219201, nome_da_copia, resultado_pos_troca "
         "FROM " NL_PREFIXO_DO_ANTERIOR2 "marca");
     switch (lugar) {
     case sql::LugarAnterior::Primeiro:
