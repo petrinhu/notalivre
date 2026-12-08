@@ -14,7 +14,7 @@ Caetano (CTO), 08/12/2026, em modo autônomo do líder. Worktree `worktrees/NL-3
 | Parte | Camada | Assunto |
 |---|---|---|
 | 7a | Mid (arquivo) | a listagem da pasta de cópias, a renomeação com R por `renameat2` com `RENAME_NOREPLACE` e a remoção por `unlinkat`, só de nome do padrão e só de arquivo regular do dono, com um só vínculo, conferido de novo logo antes; um único sítio de `renameat2` para a publicação e para o R |
-| 7a2 | Mid (arquivo) | ressalvas da revisão do G7a (seção 2.5): `O_PATH` na conferência, `nomeComR` que confere o nome novo, ENOENT como `copia.ausente`, `DIR` em `unique_ptr`, comentários; sete linhas novas; nenhuma assinatura pública muda |
+| 7a2 | Mid (arquivo) | ressalvas da revisão do G7a (seção 2.5): `O_PATH` na conferência, `nomeComR` que confere o nome novo, ENOENT como `copia.ausente`, `DIR` em `unique_ptr`, comentários; seis linhas novas (a sétima, `saida_fora_da_faixa`, saiu no R7a2b); nenhuma assinatura pública muda |
 | 7b | Mid (orquestração) | `retencaoNaAbertura`: trava da base, leitura do estado e travas extraídas do `migrarBanco` (L-17), pós-troca refeita antes de tudo (P7), limpeza do anterior vencido na ordem dados, R, marca, com posse e banco conferidos antes de cada DROP e do R, e só com a cópia citada presente; a refeitura conservadora depois de morte (P8); as frentes `LimpezaNoReal` e `ArquivosDaRetencao` e o adaptador real do DROP do anterior |
 | 7c | Mid (orquestração) | a remoção das cópias vencidas na abertura, pelo relógio local e pelo do servidor juntos (seção 16, ponto L2), e a prova de que só a abertura limpa |
 | 7d | Mid (log) | a trilha de cada remoção no log (evento `migracao.limpeza`, seção 16, ponto L3) |
@@ -100,12 +100,12 @@ Revisão do Narciso sobre o G7a (`7accd78`): sem achado bloqueante, dez itens. *
 |---|---|---|
 | 1 (média) renomeação e conferência sem prova de não regular e de segundo vínculo | par R7a2/G7a2, linhas de cobertura | abaixo |
 | 2 (média-baixa) cabeçalho sem `copia.leitura`, `copia.sem_espaco`, o `fsync` depois da mudança e a regra de um vínculo | só texto, no G7a2 | comentários de `arquivo_copia.h` das quatro funções |
-| 3 (baixa-média) nome de destino não conferido | par R7a2/G7a2 | átomo `nomeComR`, com o item 8 |
+| 3 (baixa-média) nome de destino não conferido | só código, no G7a2, sem linha (emenda do R7a2b) | átomo `nomeComR`, com o item 8; a conferência fica como defesa, com comentário de quando dispararia (`textoDoInstanteUtc` com ano fora de quatro dígitos), mas não se alcança pela função pública: o nome chamado já foi lido sem R, e todo `time_point` representável do `system_clock` em ns (1677 a 2262) dá ano de quatro dígitos. Vai ao aceite do Narciso sem prova de unidade |
 | 4 (baixa-média) `O_RDONLY` na conferência (modo 000 nunca sai; FIFO ou dispositivo aberto de verdade) | par R7a2/G7a2 | `O_PATH | O_NOFOLLOW | O_CLOEXEC`; o `fstat` vale no descritor `O_PATH`, e um link aberto assim é o próprio link (`S_IFLNK`), que cai em `copia.arquivo_inseguro` como hoje; o `ELOOP` deixa de existir nesse caminho |
 | 5 (baixa) ENOENT no meio vira `copia.gravacao` ou `copia.arquivo_inseguro` | só código, no G7a2, sem linha | ENOENT do `renameat2`, do `unlinkat` e do `fstatat` de `mesmaEntrada` vira `copia.ausente`; a corrida não se monta em unidade, e a mudança só troca o código de um erro que já é erro |
 | 6 (baixa) comentário "nada entre `mesmaEntrada` e o `renameat2`" falso | só código, no G7a2 | a conversão do nome novo para `std::string` sai para antes de `mesmaEntrada` |
 | 7 (baixa) `bad_alloc` pula o `closedir` | só código, no G7a2 | `std::unique_ptr<DIR, decltype(&closedir)>`; sem teste (a falta de memória não se simula em unidade) |
-| 8 (baixa, NF-32) `renomearCopiaComR` com cinco assuntos | par R7a2/G7a2, com o item 3 | `nomeComR(const QByteArray& nome, std::chrono::system_clock::time_point saida) -> std::expected<QByteArray, Erro>`: monta o nome e exige `lerNomeDaCopia(novo)` com `saidaDoAnterior` presente; senão `copia.nome_fora_do_padrao` |
+| 8 (baixa, NF-32) `renomearCopiaComR` com cinco assuntos | só código, no G7a2, com o item 3 (emenda do R7a2b) | `nomeComR(const QByteArray& nome, std::chrono::system_clock::time_point saida) -> std::expected<QByteArray, Erro>`: monta o nome e exige `lerNomeDaCopia(novo)` com `saidaDoAnterior` presente; senão `copia.nome_fora_do_padrao` |
 | 9 (baixa) janela residual só na ordem | só comentário, no G7a2 | acima de `renomearCopiaComR` e de `removerCopia`: a janela entre o último `fstatat` e a chamada, pasta 0700 do dono, decisão 12 desta ordem e ADR-0010 do passo 13 |
 | 10 (baixa, doc) linha velha e o M3 em `AUDITORIAS.md:119` e na ADR-0009 (`:86`) | linha da ordem corrigida aqui (seção 1); o resto ao passo 13 | `AUDITORIAS.md` e a ADR-0009 mudam quando a NL-I.434 fechar, depois do aceite do Narciso (decisão 11) |
 
@@ -116,7 +116,7 @@ Revisão do Narciso sobre o G7a (`7accd78`): sem achado bloqueante, dez itens. *
 | `renomeacaoComRNuncaSobrescreve` | `diretorio` | subpasta com nome do padrão sem R | `copia.arquivo_inseguro` | a subpasta segue com o mesmo nome | verde (cobertura) |
 | idem | `fifo` | `mkfifo` com nome do padrão sem R | `copia.arquivo_inseguro` | a FIFO segue com o mesmo nome | verde (cobertura) |
 | idem | `hardlink_nao_renomeia` | cópia gravada e um segundo vínculo dela, por `link`, com outro nome do padrão | `copia.arquivo_inseguro` | os dois nomes seguem, com o conteúdo de antes | verde (cobertura) |
-| idem | `saida_fora_da_faixa` | cópia gravada; `saida` = 10000-01-01 00:00:00 UTC | `copia.nome_fora_do_padrao` | o nome de antes segue, e nenhum nome com `-R` existe | **vermelha** (o G7a renomeia para um nome fora do padrão) |
+| idem | ~~`saida_fora_da_faixa`~~ | **retirada no R7a2b** | | | o vermelho do R7a2 vinha de estouro de int64 no auxiliar `instanteUtc` (ano 10000 em ns de `system_clock`, comportamento indefinido), não do código |
 | `conferenciaDaCopiaNaoMudaNada` | `diretorio` | subpasta com nome do padrão | `copia.arquivo_inseguro` | a pasta lista os mesmos nomes de antes | verde (cobertura) |
 | idem | `hardlink` | cópia gravada e um segundo vínculo dela | `copia.arquivo_inseguro` | idem | verde (cobertura) |
 | `remocaoSoDeArquivoRegularDoDono` | `sem_permissao_de_leitura` | cópia gravada e depois `chmod 000` | `<ok>` | o arquivo sumiu | **vermelha** (o `O_RDONLY` do G7a dá EACCES) |
@@ -126,6 +126,7 @@ Revisão do Narciso sobre o G7a (`7accd78`): sem achado bloqueante, dez itens. *
 **`sem_permissao_de_leitura` e o usuário do CI:** root ignora o modo 000 (`CAP_DAC_OVERRIDE`), e a linha ficaria verde no G7a se o teste rodar como root. O executor confere com que usuário os testes de unidade rodam no CI; se for root, a linha fica (ela continua certa), e a prova do vermelho é a do host, como usuário comum, gravada no relatório.
 
 - **R7a2:** as sete linhas; nenhum esboço novo. Esperado: **2 vermelhas pela primeira asserção** sobre o G7a (`saida_fora_da_faixa` e `sem_permissao_de_leitura`), mais as 5 de cobertura provadas sobre o R7a.
+- **R7a2b (emenda do CTO, 08/12/2026, depois da parada do G7a2):** commit novo, só teste, sem amend do `fcc0ade`. Em `tests/unit/mid/persistencia/tst_arquivo_copia.cpp`, apaga a linha `saida_fora_da_faixa` do `_data` de `renomeacaoComRNuncaSobrescreve`, o ternário da `saida` (que vira `instanteUtc(2026, 12, 1, 0, 0, 0)` direto) e o ramo `else if` do caso na montagem. Nenhuma linha nova e **nenhum vermelho novo**: não existe entrada pela função pública que leve `nomeComR` a recusar, e uma linha com instante fora do alcance do `system_clock` só testaria o comportamento indefinido do auxiliar. A prova do vermelho de `sem_permissao_de_leitura` fica a do R7a2, já gravada. Pronto quando, sobre `fcc0ade` mais o R7a2b mais o G7a2 completo, todas as linhas de `tst_arquivo_copia` passam no host pela trava e no CI.
 - **G7a2:** `nomeComR`, o `O_PATH`, o ENOENT como `copia.ausente`, o `unique_ptr` do `DIR`, a ordem da conversão e os comentários dos itens 2 e 9, sem mudar teste. Pisos na seção 8.
 
 ## 3. Parte 7b (Mid): a abertura, o anterior e a pós-troca refeita
@@ -290,10 +291,10 @@ Regra do cabeçalho de `tests/funcoes_esperadas_por_distro.txt`: entrada nova co
 | Parte | Conta | Vermelhas no R | Nativo | Flatpak | `piso_suite` |
 |---|---|---|---|---|---|
 | 7a | `listagemTrazOsNomesDaPasta` 3; `renomeacaoComRNuncaSobrescreve` 4 + 2 = 6; `conferenciaDaCopiaNaoMudaNada` 3 + 2 = 5; `remocaoNaoSegueLinkSimbolico` 3; `remocaoSoDeArquivoRegularDoDono` 6 + 2 = 8; total +25 | 15 | 2773 | 2491 | 560 |
-| 7a2 | sete linhas novas em entradas existentes; total +7 | 2 (mais 5 de cobertura provadas sobre o R7a) | 2780 | 2498 | 560 |
-| 7b | `limpezaNaOrdemDadosArquivoMarca` 5 + 2 = 7; `morteNaLimpezaRefazComRConservador` 2 + 2 = 4; `posTrocaSemResultadoRefeitaNaAbertura` 3 + 2 = 5; `prazoDoAnteriorNaAbertura` 8 + 2 = 10; `dropDoAnteriorSoComOLiteralDaVersao` 3; `esperaDoDropViraLimpezaOcupada` 3; total +32 | 20 (5 + 2 + 3 + 8 + 1 + 1) | 2812 | 2530 | 566 |
-| 7c | `limpezaSoNaAbertura` 3; `prazoDaCopiaNaAbertura` 9 + 2 = 11; total +14 | 10 | 2826 | 2544 | 568 |
-| 7d | `limpezaDeixaTrilhaNoLog` 3 + 2 = 5; `camposDaLimpezaSoDaAllowlist` 3; total +8 | 4 | 2834 | 2552 | 570 |
+| 7a2 | seis linhas novas em entradas existentes (a sétima saiu no R7a2b); total +6 | 1 (`sem_permissao_de_leitura`; mais 5 de cobertura provadas sobre o R7a) | 2779 | 2497 | 560 |
+| 7b | `limpezaNaOrdemDadosArquivoMarca` 5 + 2 = 7; `morteNaLimpezaRefazComRConservador` 2 + 2 = 4; `posTrocaSemResultadoRefeitaNaAbertura` 3 + 2 = 5; `prazoDoAnteriorNaAbertura` 8 + 2 = 10; `dropDoAnteriorSoComOLiteralDaVersao` 3; `esperaDoDropViraLimpezaOcupada` 3; total +32 | 20 (5 + 2 + 3 + 8 + 1 + 1) | 2811 | 2529 | 566 |
+| 7c | `limpezaSoNaAbertura` 3; `prazoDaCopiaNaAbertura` 9 + 2 = 11; total +14 | 10 | 2825 | 2543 | 568 |
+| 7d | `limpezaDeixaTrilhaNoLog` 3 + 2 = 5; `camposDaLimpezaSoDaAllowlist` 3; total +8 | 4 | 2833 | 2551 | 570 |
 
 Todos ESTIMADOS. O executor confirma por script, antes do G, que `tst_arquivo_copia`, `tst_retencao_abertura` e `tst_adaptadores_copia` rodam no Flatpak (nenhuma linha em `flatpak/testes_fora_do_flatpak.txt`) e recalcula; o run mede.
 
@@ -385,6 +386,8 @@ Por parte, em até 6 linhas: os arquivos tocados; as linhas vermelhas do R pela 
 | E16 fonte do `piso_suite` | aceita | seção 8 |
 
 **Parada do executor do R7b (08/12/2026):** a falsa devolvia a marca com 8 colunas e as fixtures dos dois lugares não montavam. Aceita a opção 1 dele (conversão para 6 colunas sempre ligada, `trocaGravaInstante` desligado por padrão), com a marca do lugar 1 em (1, 2), o nome da cópia do padrão com arquivo no mapa, e a união dos DROP de k = 1 e k = 2 no produto da abertura; recusadas a opção 2 (conversão só com o gancho deixaria a falsa infiel ao adaptador nos testes de hoje), a 3 (versão nova inteira da ordem, sem necessidade) e a 4 (regravar a marca à mão esconderia o defeito da falsa). Texto na seção 3.5.
+
+**Parada do executor do G7a2 (08/12/2026):** a linha `saida_fora_da_faixa` ficava vermelha por estouro de int64 no auxiliar do teste, e o nome produzido (ano 1816) é do padrão. Decidido R7a2b que retira a linha, sem linha nova (seção 2.5); itens 3 e 8 viram só código, a conferência de `nomeComR` fica como defesa. Recusadas a opção 1 (guarda antes de 1970: regra inventada, fora da 2.5, que só pegaria o valor do estouro por acaso) e a 2 (muda assinatura, contra a promessa da 2.5 de que o R7b, sobre `7accd78`, não é afetado). Pisos de nativo e Flatpak caem 1 da 7a2 em diante; `piso_suite` não muda.
 
 ## 16. Decisões só do líder (NF-17, DA-3.1d.9, ADR-0005, NL-I.444)
 
