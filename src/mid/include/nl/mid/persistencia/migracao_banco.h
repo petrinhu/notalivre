@@ -129,7 +129,7 @@ public:
 class RelogioDaMigracao {
 public:
     virtual ~RelogioDaMigracao() = default;
-    [[nodiscard]] virtual std::int64_t agoraMs() = 0;
+    [[nodiscard]] virtual std::int64_t agoraMs() noexcept = 0;
 };
 
 /// Operações da migração: as seis frentes de hoje, mais o estado real, os cofres, as frentes da pré-troca (6c2), a troca

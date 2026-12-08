@@ -4,6 +4,7 @@
 
 #include "registro_da_migracao.h"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,6 +14,9 @@ namespace nl::mid::persistencia {
 namespace flog = nl::foundation::log;
 
 namespace {
+
+// Código que o Log recebe quando o código do evento não segue o formato (6c4b).
+constexpr std::string_view codigoForaDoCatalogo = "migracao.codigo_fora_do_catalogo";
 
 // Nível do registro: o evento de fim sem aviso é informação; a recusa e o fim com aviso (anterior retido) são aviso.
 flog::Nivel nivelDo(const EventoDaMigracao& evento)
@@ -67,14 +71,33 @@ std::vector<std::string> catalogoDeEventosDaMigracao()
 
 std::string codigoParaOLog(std::string_view codigo)
 {
-    // Esboço do R6c4b: ainda não filtra o formato; o G6c4b põe a regra [a-z0-9._] com até 64 caracteres.
-    return std::string{codigo};
+    // Vazio passa vazio (o sucesso não tem código). Fora de [a-z0-9._], ou acima de 64 caracteres, vira o código fixo.
+    constexpr std::size_t tamanhoMaximo = 64;
+    if (codigo.empty()) {
+        return {};
+    }
+    bool segueOFormato = codigo.size() <= tamanhoMaximo;
+    for (const char c : codigo) {
+        const bool minusculoOuDigito = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+        if (!minusculoOuDigito && c != '.' && c != '_') {
+            segueOFormato = false;
+            break;
+        }
+    }
+    return segueOFormato ? std::string{codigo} : std::string{codigoForaDoCatalogo};
 }
 
 void RegistroEmLog::registrar(const EventoDaMigracao& evento) noexcept
 {
-    // O Log devolve erro só de escrita; a migração já tem o desfecho e não cai por causa do registro (6c4).
-    static_cast<void>(log_.registrar(nivelDo(evento), nomeDoEvento(evento.tipo), camposDoEvento(evento)));
+    // O log não derruba a migração (6c4b): o erro de escrita do Log, e a falha de alocação ao montar a linha, não saem daqui.
+    // A falha de alocação não se simula em unidade, por isso não há teste para este ramo.
+    try {
+        EventoDaMigracao filtrado = evento;
+        filtrado.codigo = QByteArray::fromStdString(codigoParaOLog(evento.codigo.toStdString()));
+        static_cast<void>(log_.registrar(nivelDo(filtrado), nomeDoEvento(filtrado.tipo), camposDoEvento(filtrado)));
+    } catch (...) {
+        // Sem ação: o desfecho da migração já está decidido, e o registro é só observação.
+    }
 }
 
 } // namespace nl::mid::persistencia
