@@ -671,6 +671,22 @@ Resultado<CopiaGerada> gerarCopia(OperacoesDaGeracao& operacoes, const CatalogoD
     return CopiaGerada{geracao->nome, geracao->escrito.tamanho, geracao->escrito.sha256};
 }
 
+// Soltura da base depois de executar aprovar (CTO 3.6 item 4, NL-I.437): se ela lançar, o temporário e a nl_restauro saem
+// antes de a exceção sair. A base não é solta de novo aqui: a trava é reentrante e a segunda soltura tiraria a posse de fora.
+Resultado<void> soltarBaseDepoisDeAprovar(OperacoesDaRestauracao& operacoes, Restauracao& restauracao)
+{
+    try {
+        return operacoes.conexao.destravar(Trava::BaseDoMigrador);
+    } catch (...) {
+        try {
+            static_cast<void>(descartarNossoSeguro(operacoes.consulta, operacoes.ddl, operacoes.conexao, restauracao.alvo()));
+        } catch (...) {
+            // Exceção secundária do descarte: não troca a primária.
+        }
+        throw;
+    }
+}
+
 Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao& operacoes, const CatalogoDeCopia& catalogo,
                                      const CopiaGerada& copia)
 {
@@ -687,10 +703,11 @@ Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao& operacoes, const Ca
     }
     Restauracao restauracao(operacoes, catalogo, copia);
     auto executada = executarSobBase(operacoes, restauracao);
-    auto soltou = operacoes.conexao.destravar(Trava::BaseDoMigrador);
     if (!executada) {
+        static_cast<void>(operacoes.conexao.destravar(Trava::BaseDoMigrador));
         return std::unexpected(executada.error());
     }
+    auto soltou = soltarBaseDepoisDeAprovar(operacoes, restauracao);
     if (!soltou) {
         static_cast<void>(descartarNossoSeguro(operacoes.consulta, operacoes.ddl, operacoes.conexao, restauracao.alvo()));
         return std::unexpected(soltou.error());
