@@ -304,3 +304,21 @@ Nenhum ponto exige o líder neste passo: nada é ligado ao app, nada muda schema
 3. **Manter a recusa e depender da linha de reparo do script de instalação (NL-3.6).** Contraria a P6 no MariaDB; nesse caso vai ao líder.
 
 Se o Narciso não responder, o R8c sai pela opção 1, e o G8c espera a revisão dele.
+
+### 13.1 Decisão do Narciso (CISO) sobre a N1, 08/12/2026
+
+**Decisão: opção 1, com as condições abaixo.** Emenda, por nome, a ressalva b do passo 0 (30/11/2026), que punha o salto só no `ER_SCHEMA_DIR_EXISTS`: o salto passa a ter dois gatilhos, o 3678 no CREATE e o `Pular` lido. A restrição era ressalva minha, não texto do líder; a resposta dele à P6 ("Script cria, app usa 2º nome (Recomendado)") fala do banco de trabalho preso, e o diretório preso do MariaDB é esse caso. A opção 2 fica rejeitada: `ALTER DATABASE` em banco que o app não sabe se criou.
+
+**Salto forçado.** Quem cria `notalivre_restauro` vazio com outras opções precisa de CREATE nesse nome: a conta do app (que já lê e escreve o banco real), a de administração ou o dono do diretório de dados. Nenhum deles ganha poder com o salto. Hoje esse ator nega a prova da restauração com um nome; depois, precisa ocupar os dois, e o segundo passa pela mesma regra do primeiro. Um resto de instalação ou de versão anterior com outras opções cai no mesmo caso, e o salto é o comportamento certo.
+
+**Banco que não é do app e dado órfão.** O pulado não tem tabela visível, então o app não usa dado alheio nem deixa dado do usuário sem dono: o banco real nunca entra nesta decisão, e a cópia continua no arquivo. Um resto morto no segundo nome é recolhido na rodada seguinte (o primeiro pula de novo e o segundo dá `ApagarTabelas`), ou pelo `recolherOutroNome` quando o primeiro voltar a ser usado. Arquivo órfão no diretório preso do servidor existe com a recusa ou com o salto; a saída é a linha de reparo do script (NL-3.6).
+
+**Condições (o revisor confere todas no G8c):**
+
+1. `Pular` só com leitura bem sucedida, banco existente, **zero tabela** e charset ou collation diferente dos literais da criação. Erro de leitura sai como erro, nunca como `Pular`. Com qualquer tabela, continua `Recusar`; a linha-âncora de M9 e M17 fica idêntica.
+2. O segundo nome não tem folga: mesma `decidirResto`; `Pular` no segundo dá `copia.banco_de_trabalho_preso`. Sem terceiro nome, sem laço.
+3. Zero DDL e zero sessão sobre o pulado, inclusive pelo `recolherOutroNome`, que segue só com `ApagarTabelas`. `leitura_do_estado.cpp` não muda.
+4. O salto pelo CREATE continua só com o 3678: o D20 segue morto no G8c.
+5. Regra sem ramo por família. Ela vale para qualquer banco reservado vazio com outras opções, e fica de pé se a medida do R8c der `visivel_como_banco=nao`; nesse caso só muda o vermelho esperado dos presos no MariaDB (seção 4.4), não esta decisão.
+
+**Muda no 8c (o CTO emenda a 4.3, a 4.4 e a seção 6 antes do R8c):** `restoVazioComOpcaoDiferentePulaAoSegundo` ganha a linha `os_dois_com_opcao_diferente` (os dois reservados vazios com a opção diferente): `copia.banco_de_trabalho_preso`, nenhum `ddl:` no diário, as duas leituras intactas. Prova a condição 2 na unidade, sem depender da medida do MariaDB. Conta: 3 linhas, entrada nova vale 3 + 2 = 5; total do 8c +4; vermelhos de unidade no R: 4 (no host, 3); pisos ESTIMADOS 2853 nativo e 2571 Flatpak, `piso_suite` 573 como está. Os slots de integração ficam como estão.
