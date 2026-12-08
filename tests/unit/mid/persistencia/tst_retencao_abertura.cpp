@@ -239,6 +239,11 @@ void TstRetencaoAbertura::posTrocaSemResultadoRefeitaNaAbertura()
         tres.checksum = checksumDe('C');
         produto.migracoes.push_back(tres);
         m.ops.migracoesDoBinario = produto.migracoes;
+        // Como o ramo de k2_de_n3 (tst_migracao_banco.cpp): t_novos nasce em 3, e o par (2, 3) é o declarado com ela.
+        mid::EntradaDeCopia novos = entradaNovos();
+        novos.catalogo.versaoInicial = 3;
+        produto.tabelas.push_back(novos);
+        comTrocas(produto, conjuntoDoPar(sql::ParVersoes{2, 3}, true));
     }
     m.ops.agoraSegundosUtc = servidorEm(1 * kHora);
     m.ops.agoraLocal = localEm(48 * kHora);

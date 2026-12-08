@@ -1604,6 +1604,7 @@ void realEmK1(Mundo& m)
     m.ops.tabelaOrigem("nl_migracao")->linhas.removeLast();
 }
 
+// Cópia de renomeada (tst_migracao_banco.cpp:233-237): as duas ficam no mesmo namespace anônimo, então esta tem outro nome.
 sql::TabelaBanco renomeadaFalsa(sql::TabelaBanco t, const char* nome)
 {
     t.nome = nome;
@@ -1734,22 +1735,44 @@ mid::CatalogoDeCopia comOsDropsDeDoisPares(const mid::CatalogoDeCopia& produto)
     return saida;
 }
 
-// Produto da abertura com a coluna cifrada na versão 1 e sem ela na versão 2 (emenda 6: só para a abertura, nunca para migrar).
+// Produto da abertura com a coluna `nome` de t_itens cifrada na versão 1 e ausente na versão 2 (ordem 3.3 e 3.5, item 6): as
+// demais entradas do catálogo ficam como estão. Só para a abertura, nunca para migrar (a migração recusa a coluna que sai).
+// A v2 leva as consultas literais sem `nome`, para casar com as colunas; a abertura não as executa.
 mid::CatalogoDeCopia produtoComCifradaQueSai(const mid::CatalogoDeCopia& base)
 {
-    static const std::vector<sql::ColunaCatalogo> colunas = [] {
-        std::vector<sql::ColunaCatalogo> lista(std::begin(kColunasItens), std::end(kColunasItens));
-        lista.push_back(sql::ColunaCatalogo{"segredo", kColunasItens[1].tipo, true});
-        return lista;
-    }();
-    mid::EntradaDeCopia cifrada = entradaItens();
-    cifrada.catalogo.colunas = std::span<const sql::ColunaCatalogo>(colunas);
-    cifrada.catalogo.versaoInicial = 1;
-    cifrada.catalogo.versaoFinal = 1;
-    mid::EntradaDeCopia v2 = entradaItens();
+    static const std::vector<sql::ColunaCatalogo> colunasV1 = {kColunasItens[0],
+                                                               sql::ColunaCatalogo{"nome", kColunasItens[1].tipo, true}};
+    static constexpr sql::ColunaCatalogo kColunasV2Span[] = {{"id", sql::TipoColunaCopia::Inteiro}};
+    mid::EntradaDeCopia v1 = entradaItens();
+    v1.catalogo.colunas = std::span<const sql::ColunaCatalogo>(colunasV1);
+    v1.catalogo.versaoInicial = 1;
+    v1.catalogo.versaoFinal = 1;
+    mid::EntradaDeCopia v2{
+        sql::EntradaCatalogo{
+            "t_itens",
+            kColunasV2Span,
+            kChaveItens,
+            sql::Consulta::de("SELECT id FROM t_itens ORDER BY id LIMIT 500"),
+            sql::Consulta::de("SELECT id FROM t_itens WHERE id > ? ORDER BY id LIMIT 500"),
+            sql::Consulta::de("INSERT INTO t_itens (id) VALUES (?)"),
+        },
+        sql::Consulta::de("SELECT COUNT(*) FROM t_itens"),
+        false,
+        sql::Ddl::de("DROP TABLE notalivre_restauro.t_itens"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro2.t_itens"),
+    };
     v2.catalogo.versaoInicial = 2;
     mid::CatalogoDeCopia saida = base;
-    saida.tabelas = {cifrada, v2};
+    std::vector<mid::EntradaDeCopia> tabelas;
+    for (const mid::EntradaDeCopia& entrada : base.tabelas) {
+        if (entrada.catalogo.tabela.toByteArray() == QByteArray("t_itens")) {
+            tabelas.push_back(v1);
+            tabelas.push_back(v2);
+        } else {
+            tabelas.push_back(entrada);
+        }
+    }
+    saida.tabelas = tabelas;
     return saida;
 }
 
