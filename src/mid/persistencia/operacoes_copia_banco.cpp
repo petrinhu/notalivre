@@ -455,7 +455,7 @@ LimpezaSqlNoReal::LimpezaSqlNoReal(Executor& executor, const CatalogoDeCopia& pr
 
 // DROP do anterior: só o literal conferido por dropConferido, com a espera limitada do átomo (E15 b).
 // Janela registrada (ordem 3.7, S1): a guarda de retencao_abertura.cpp roda antes desta chamada, e o SET da espera entra depois dela.
-// A conexão é aberta com MYSQL_OPT_RECONNECT desligado (src/foundation/sql/opcoes_sessao.cpp:19-23), então uma queda de sessão entre
+// A conexão é aberta com a reconexão automática desligada (src/foundation/sql/opcoes_sessao.cpp:19-23), então uma queda de sessão entre
 // a guarda e o DDL vira erro na mesma sessão, e o DDL falha ali. A troca de banco só pela própria conexão, que nada faz entre os dois
 // passos. A janela vai à ADR-0010 do passo 13 e ao aceite do Narciso. Mover a guarda para dentro desta função mudaria a frente
 // LimpezaNoReal e a falsa, por isso não se muda agora.
