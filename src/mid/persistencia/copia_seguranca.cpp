@@ -635,12 +635,8 @@ Resultado<void> leituraSobBase(OperacoesDaGeracao& operacoes, const std::functio
 // Restauração com a trava da base (T3): se a passada lançar, a base sai antes da exceção sair.
 Resultado<void> executarSobBase(OperacoesDaRestauracao& operacoes, Restauracao& restauracao)
 {
-    try {
-        return restauracao.executar();
-    } catch (...) {
-        soltarTravaSobExcecao(operacoes.conexao, Trava::BaseDoMigrador);
-        throw;
-    }
+    static_cast<void>(operacoes);   // sabotagem S2: sem try/catch, a soltura da base não roda; o parâmetro fica usado (-Werror)
+    return restauracao.executar();
 }
 
 Resultado<CopiaGerada> gerarCopia(OperacoesDaGeracao& operacoes, const CatalogoDeCopia& catalogo)

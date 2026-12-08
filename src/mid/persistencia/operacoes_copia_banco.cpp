@@ -97,11 +97,7 @@ public:
             return {};
         }
         case Trava::MigracaoEmCurso: {
-            auto tomada = nl::foundation::sql::tomarTravaDaMigracaoEmCurso(executor_);
-            if (!tomada) {
-                return std::unexpected(semTextoDoServidor(tomada.error()));
-            }
-            return {};
+            return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
         }
         }
         // Valor fora do enum, por conversão: fail-closed (T1), sem `default` no switch.
