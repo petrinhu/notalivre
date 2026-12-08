@@ -69,12 +69,6 @@ struct LeituraDoReal {
     std::vector<QByteArray> tabelasDoReal;
 };
 
-// Marcas dos dois lugares, cada uma só quando a tabela-marca existe no banco real.
-struct MarcasDosLugares {
-    std::optional<MarcaDoAnterior> primeiro;
-    std::optional<MarcaDoAnterior> segundo;
-};
-
 // Lê as migrações da origem, confere contra o catálogo do produto (dá k) e descreve as tabelas do real.
 Passo<LeituraDoReal> lerVersaoETabelasDoReal(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto)
 {
@@ -144,6 +138,17 @@ Passo<EstadoDeAntes> decidirEstadoDeAntes(const CatalogoDeCopia& produto, const 
 }
 
 } // namespace
+
+// Ordem 3.9, item 1: a lista de tabelas é relida antes das marcas. Com a lista do início, o lugar limpo nesta abertura teria a
+// tabela-marca já apagada e não leria a marca.
+Passo<MarcasDosLugares> relerMarcasDosLugares(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto)
+{
+    const auto leitura = lerVersaoETabelasDoReal(operacoes, produto);
+    if (!leitura) {
+        return std::unexpected(leitura.error());
+    }
+    return lerMarcasDosLugares(operacoes, leitura->tabelasDoReal);
+}
 
 // Estado de antes, na ordem do plano: migrações e tabelas, marcas, resto do trabalho e, por último, a decisão do estado.
 Passo<EstadoDeAntes> lerEstadoDeAntes(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto,

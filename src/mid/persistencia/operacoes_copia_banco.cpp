@@ -424,7 +424,7 @@ Resultado<std::optional<int>> lerResultadoGravado(Executor& executor, nl::founda
 
 // Átomo do DROP do anterior (NL-3.1d, 7b, DA-3.1d.7): o texto tem de ser, por igualdade, um dos literais do registro para a versão
 // k e o lugar; texto fora dessa lista recusa com migracao.ddl_fora_da_lista antes de a conexão ser usada. Lugar ou versão sem registro
-// devolve o erro de literaisDoDropDoAnterior como veio (S5 e T3 da revisão do G7b: a causa não se mascara).
+// devolve o erro de literaisDoDropDoAnterior como veio (ordem 3.7, item 5: a causa não se mascara).
 Resultado<void> dropConferido(const nl::foundation::sql::Ddl& apagar, int k, nl::foundation::sql::LugarAnterior lugar,
                               const CatalogoDeCopia& produto)
 {

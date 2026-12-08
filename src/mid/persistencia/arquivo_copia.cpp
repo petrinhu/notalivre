@@ -7,6 +7,7 @@
 // com O_NOFOLLOW e confere que é arquivo regular do próprio usuário. O fsync do arquivo e o da pasta não são observáveis
 // em teste de unidade; ficam para a revisão do diff.
 
+#include "nl/foundation/sql/copia_formato.h"
 #include "nl/mid/persistencia/arquivo_copia.h"
 #include "retencao.h"
 
@@ -44,7 +45,9 @@ constexpr mode_t modoArquivoPrivado = 0600;
 // RENAME_NOREPLACE de linux/fs.h: valor 1 da ABI do kernel, fixo. Recusa o destino que já existe (renameat2(2)).
 constexpr unsigned renomeiaSemSobrescrever = 1U;
 
-// Texto AAAAMMDDTHHMMSSZ do instante UTC: o do nome da cópia e o do R.
+// Texto AAAAMMDDTHHMMSSZ do instante UTC: o do nome da cópia e o do R. Gêmea de agoraLocal (retencao_abertura.cpp), que
+// converte o relógio local em segundos UTC; não unificar agora, porque estão em camadas de arquivo diferentes (ordem 3.11, T2;
+// a unificação vai à onda de atomização).
 QByteArray textoDoInstanteUtc(std::chrono::system_clock::time_point instante)
 {
     const auto segundos = std::chrono::duration_cast<std::chrono::seconds>(instante.time_since_epoch()).count();
@@ -85,6 +88,12 @@ nl::base::Erro erroDeMudancaDoNome(int codigoDoSistema)
     return erroDeGravacao(codigoDoSistema);
 }
 
+// Falha ao abrir a cópia para leitura, que não seja ausente nem insegura (ordem 3.12, T1). Átomo único: os três sítios da leitura.
+nl::base::Erro erroDeLeituraDaCopia()
+{
+    return nl::base::Erro("copia.leitura", std::nullopt, "não foi possível abrir a cópia para leitura");
+}
+
 nl::base::Erro erroDeAberturaDaCopia(int codigoDoSistema)
 {
     if (codigoDoSistema == ENOENT) {
@@ -93,7 +102,7 @@ nl::base::Erro erroDeAberturaDaCopia(int codigoDoSistema)
     if (codigoDoSistema == ELOOP) {
         return erroDeCopiaInseguro();
     }
-    return nl::base::Erro("copia.leitura", std::nullopt, "não foi possível abrir a cópia para leitura");
+    return erroDeLeituraDaCopia();
 }
 
 ssize_t escreverComWrite(int descritor, const std::byte* dados, std::size_t tamanho)
@@ -211,9 +220,21 @@ int renomearSemSobrescrever(int descritorDaPasta, const std::string& de, const s
     return errno;
 }
 
+// Regra de um vínculo (ordem 3.11, T2): arquivo regular do dono do processo, com um só vínculo, conferido pelo fstat do descritor
+// aberto. É a regra da remoção e da integridade; a gêmea sem o vínculo é conferirRegularDoDono. Devolve o struct stat do fstat
+// (ordem 3.12, T3), para quem precisa de st_dev e st_ino sem um segundo fstat.
+std::expected<struct stat, nl::base::Erro> conferirRegularDoDonoComUmVinculo(int descritor)
+{
+    struct stat estado{};
+    if (::fstat(descritor, &estado) != 0 || !S_ISREG(estado.st_mode) || estado.st_uid != ::geteuid() || estado.st_nlink != 1) {
+        return std::unexpected(erroDeCopiaInseguro());
+    }
+    return estado;
+}
+
 // Abre o nome com O_PATH e O_NOFOLLOW, sem ler o arquivo: modo 000, FIFO e dispositivo não travam nem falham na conferência.
 // O fstat no descritor O_PATH confere o tipo (um link aberto assim é S_IFLNK, que cai em não regular), o dono e um vínculo
-// só. Fecha o descritor em todo caminho. Devolve a identidade do inode.
+// só (conferirRegularDoDonoComUmVinculo). Fecha o descritor em todo caminho. Devolve a identidade do inode.
 std::expected<IdentidadeDaEntrada, nl::base::Erro> conferirEntradaRegularDoDono(int descritorDaPasta,
                                                                                 const std::string& nome)
 {
@@ -221,14 +242,13 @@ std::expected<IdentidadeDaEntrada, nl::base::Erro> conferirEntradaRegularDoDono(
     if (descritor < 0) {
         return std::unexpected(erroDeAberturaDaCopia(errno));
     }
-    struct stat estado{};
-    const bool regularDoDono = ::fstat(descritor, &estado) == 0 && S_ISREG(estado.st_mode) &&
-                               estado.st_uid == ::geteuid() && estado.st_nlink == 1;
+    // Daqui até o close, o descritor O_PATH é nosso: toda saída o fecha.
+    const auto estado = conferirRegularDoDonoComUmVinculo(descritor);
     ::close(descritor);
-    if (!regularDoDono) {
-        return std::unexpected(erroDeCopiaInseguro());
+    if (!estado) {
+        return std::unexpected(estado.error());
     }
-    return IdentidadeDaEntrada{estado.st_dev, estado.st_ino};
+    return IdentidadeDaEntrada{estado->st_dev, estado->st_ino};
 }
 
 // Repete a conferência do inode sem seguir link, logo antes da mudança do nome. ENOENT é a cópia que saiu da pasta; outro
@@ -285,7 +305,9 @@ struct FechaDiretorio {
     }
 };
 
-// Confere que o descritor é arquivo regular do dono do processo (fstat, depois do O_NOFOLLOW da abertura).
+// Confere que o descritor é arquivo regular do dono do processo (fstat, depois do O_NOFOLLOW da abertura). Gêmea de
+// conferirRegularDoDonoComUmVinculo, sem a regra de um vínculo: é a da leitura da restauração (ArquivoCopiaLeitura::abrir).
+// Não unificar agora: mudaria o contrato dessa leitura; a unificação vai à onda de atomização (ordem 3.11, T2).
 std::expected<void, nl::base::Erro> conferirRegularDoDono(int descritor)
 {
     struct stat estado{};
@@ -293,6 +315,19 @@ std::expected<void, nl::base::Erro> conferirRegularDoDono(int descritor)
         return std::unexpected(erroDeCopiaInseguro());
     }
     return {};
+}
+
+// Reabre para leitura o inode já preso pelo O_PATH, pelo caminho /proc/self/fd (ordem 3.12, T2). Não fecha o descritor O_PATH:
+// quem chama fecha. Falha de qualquer causa, inclusive ENOENT (falta de /proc, não cópia ausente, ordem 3.12, S2), vira
+// copia.leitura.
+std::expected<int, nl::base::Erro> reabrirParaLeitura(int descritorOPath)
+{
+    const std::string porProc = "/proc/self/fd/" + std::to_string(descritorOPath);
+    const int descritor = ::open(porProc.c_str(), O_RDONLY | O_CLOEXEC);
+    if (descritor < 0) {
+        return std::unexpected(erroDeLeituraDaCopia());
+    }
+    return descritor;
 }
 
 } // namespace
@@ -452,7 +487,7 @@ ArquivoCopiaLeitura::abrir(const PastaCopias& pasta, const NomeDaCopia& nome)
         return std::unexpected(regular.error());
     }
     if (!estado->arquivo.open(descritor, QIODevice::ReadOnly)) {
-        return std::unexpected(nl::base::Erro("copia.leitura", std::nullopt, "não foi possível abrir a cópia para leitura"));
+        return std::unexpected(erroDeLeituraDaCopia());
     }
     return std::unique_ptr<ArquivoCopiaLeitura>(new ArquivoCopiaLeitura(std::move(estado)));
 }
@@ -571,10 +606,43 @@ std::expected<void, nl::base::Erro> removerCopia(const PastaCopias& pasta, const
     return {};
 }
 
-// Esboço do R7c (ordem 3.8, S-1): só para compilar e deixar o teste vermelho pela primeira asserção. O G7c põe a conferência
-// do rodapé depois da guarda de nome, de arquivo regular do dono e de um vínculo.
-std::expected<void, nl::base::Erro> conferirIntegridadeDaCopia(const PastaCopias& /*pasta*/, const QByteArray& /*nome*/)
+// Conferência de integridade (ordem 3.8, S-1; ordem 3.11, S3): nome do padrão, abertura sem seguir link pelo descritor da pasta em
+// O_PATH (não lê o conteúdo), arquivo regular do dono com um vínculo (conferirRegularDoDonoComUmVinculo) e, só então, leitura pelo
+// /proc/self/fd do mesmo inode para o SHA-256 do corpo contra o rodapé. Só lê. Não compara com o SHA-256 da geração (passagem M12) e
+// não repete as linhas das âncoras M3 e M4.
+std::expected<void, nl::base::Erro> conferirIntegridadeDaCopia(const PastaCopias& pasta, const QByteArray& nome)
 {
+    if (!lerNomeDaCopia(nome)) {
+        return std::unexpected(erroDeNomeForaDoPadrao());
+    }
+    const std::string alvo = nome.toStdString();
+    const int caminho = ::openat(pasta.descritor(), alvo.c_str(), O_PATH | O_NOFOLLOW | O_CLOEXEC);
+    if (caminho < 0) {
+        return std::unexpected(erroDeAberturaDaCopia(errno));
+    }
+    // Daqui até o close, o descritor O_PATH é nosso: toda saída o fecha. O valor do fstat não é usado aqui.
+    if (auto regular = conferirRegularDoDonoComUmVinculo(caminho); !regular) {
+        ::close(caminho);
+        return std::unexpected(regular.error());
+    }
+    // A reabertura é do mesmo inode, pelo /proc/self/fd (reabrirParaLeitura); o O_PATH fecha em toda saída a partir daqui.
+    const auto reaberto = reabrirParaLeitura(caminho);
+    ::close(caminho);
+    if (!reaberto) {
+        return std::unexpected(reaberto.error());
+    }
+    const int descritor = *reaberto;
+    QFile arquivo;
+    if (!arquivo.open(descritor, QIODevice::ReadOnly, QFileDevice::DontCloseHandle)) {
+        ::close(descritor);
+        return std::unexpected(erroDeLeituraDaCopia());
+    }
+    const auto conferido = nl::foundation::sql::conferirArquivoCopia(arquivo);
+    arquivo.close();
+    ::close(descritor);
+    if (!conferido) {
+        return std::unexpected(conferido.error());
+    }
     return {};
 }
 

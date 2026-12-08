@@ -39,6 +39,15 @@ struct EstadoDeAntes {
 [[nodiscard]] Passo<PlanoDaMigracao> planoDaMigracao(const CatalogoDeCopia& produto, int versaoK, const CatalogoDeCopia& catalogoK,
                                                      nl::foundation::sql::LugarAnterior lugar);
 
+// Marcas dos dois lugares, cada uma só quando a tabela-marca existe no banco real.
+struct MarcasDosLugares {
+    std::optional<MarcaDoAnterior> primeiro;
+    std::optional<MarcaDoAnterior> segundo;
+};
+
+/// Relê as marcas depois de uma limpeza (ordem 3.9, item 1): relê a lista de tabelas e só então lê as marcas, com a lista nova.
+[[nodiscard]] Passo<MarcasDosLugares> relerMarcasDosLugares(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto);
+
 } // namespace nl::mid::persistencia
 
 #endif // NL_MID_PERSISTENCIA_LEITURA_DO_ESTADO_H
