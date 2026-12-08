@@ -22,6 +22,7 @@
 #include <sstream>
 #include <string>
 #include <sys/types.h>
+#include <utility>
 
 #include <nl/base/erro.h>
 #include <nl/foundation/sql/consulta.h>
@@ -98,6 +99,8 @@ private slots:
     void familiaPelaVersao_data();
     void dadosDaTrocaComInstanteDoServidor();
     void camposDoEventoSoDaAllowlist();
+    void frentesDoRegistroNaoLancam();
+    void codigoForaDoFormatoNaoVaiAoLog();
 };
 
 void TstAdaptadoresCopia::semTextoDoServidorTrocaOTexto_data()
@@ -570,6 +573,35 @@ void TstAdaptadoresCopia::camposDoEventoSoDaAllowlist()
                                  QStringLiteral("tamanhoBytes"), QStringLiteral("versaoAnterior"),
                                  QStringLiteral("versaoNova")}));
     QCOMPARE(static_cast<qint64>(log.descartados()), qint64{0});
+}
+
+// Frentes da migração que não lançam (NL-3.1d, 6c4, ADR-0005 seção 3): o relógio e o registro são noexcept. Respostas juntadas.
+void TstAdaptadoresCopia::frentesDoRegistroNaoLancam()
+{
+    const std::string relogio = noexcept(std::declval<mid::RelogioDaMigracao&>().agoraMs()) ? "sim" : "nao";
+    const std::string registro =
+        noexcept(std::declval<mid::RegistroDaMigracao&>().registrar(std::declval<const mid::EventoDaMigracao&>())) ? "sim"
+                                                                                                                     : "nao";
+    const std::string resposta = relogio + " " + registro;
+    QCOMPARE(QByteArray::fromStdString(resposta), QByteArray("sim sim"));
+}
+
+// Código que sai para o Log: o que segue o formato passa, e o resto vira migracao.codigo_fora_do_catalogo (NL-3.1d, 6c4, G6c4b).
+// Respostas juntadas numa QCOMPARE só.
+void TstAdaptadoresCopia::codigoForaDoFormatoNaoVaiAoLog()
+{
+    const std::string entradas[] = {"", "migracao.preservacao_divergente", "sql.execucao", "Senha123", "copia.x/home/u",
+                                    std::string(65, 'a')};
+    std::string resposta;
+    for (std::size_t i = 0; i < sizeof(entradas) / sizeof(entradas[0]); ++i) {
+        if (i > 0) {
+            resposta += '|';
+        }
+        resposta += mid::codigoParaOLog(entradas[i]);
+    }
+    QCOMPARE(QByteArray::fromStdString(resposta),
+             QByteArray("|migracao.preservacao_divergente|sql.execucao|migracao.codigo_fora_do_catalogo|"
+                        "migracao.codigo_fora_do_catalogo|migracao.codigo_fora_do_catalogo"));
 }
 
 QTEST_APPLESS_MAIN(TstAdaptadoresCopia)

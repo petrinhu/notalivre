@@ -29,6 +29,10 @@ namespace nl::mid::persistencia {
 /// Catálogo fechado dos nomes de evento da migração.
 [[nodiscard]] std::vector<std::string> catalogoDeEventosDaMigracao();
 
+/// Código do evento para o Log: devolve o código como veio quando segue o formato (só [a-z0-9._], até 64 caracteres);
+/// fora dele, devolve `migracao.codigo_fora_do_catalogo`, para que nenhum texto livre chegue ao log.
+[[nodiscard]] std::string codigoParaOLog(std::string_view codigo);
+
 /// Adaptador do registro sobre o Log. A escrita que falha não derruba a migração: o erro do Log não sai daqui.
 class RegistroEmLog final : public RegistroDaMigracao {
 public:

@@ -142,7 +142,9 @@ foreach(nome IN ITEMS
     trocaSoComOLiteralDoPar
     esperaDoRenameViraTrocaOcupada
     resultadoRegravadoComOMesmoValorConfere
-    camposDoEventoSoDaAllowlist)
+    camposDoEventoSoDaAllowlist
+    frentesDoRegistroNaoLancam
+    codigoForaDoFormatoNaoVaiAoLog)
     nl_registra_teste_qt(NAME mid.persistencia.adaptadores.${nome} COMMAND tst_adaptadores_copia ${nome})
     set_tests_properties(mid.persistencia.adaptadores.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()

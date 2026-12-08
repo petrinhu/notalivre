@@ -65,6 +65,12 @@ std::vector<std::string> catalogoDeEventosDaMigracao()
     return {std::string{nomeDoEvento(TipoDoEvento::Fim)}, std::string{nomeDoEvento(TipoDoEvento::Recusa)}};
 }
 
+std::string codigoParaOLog(std::string_view codigo)
+{
+    // Esboço do R6c4b: ainda não filtra o formato; o G6c4b põe a regra [a-z0-9._] com até 64 caracteres.
+    return std::string{codigo};
+}
+
 void RegistroEmLog::registrar(const EventoDaMigracao& evento) noexcept
 {
     // O Log devolve erro só de escrita; a migração já tem o desfecho e não cai por causa do registro (6c4).
