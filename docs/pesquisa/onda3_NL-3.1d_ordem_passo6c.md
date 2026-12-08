@@ -7,9 +7,9 @@ Caetano (CTO), 08/12/2026, em modo autônomo do líder. Worktree `worktrees/NL-3
 
 > Uso ou contagem de uso no repositório de um consumidor identificado nunca corta escopo, desenho ou qualidade de um produto feito para distribuição.
 
-**Executor:** um `bigtech:backend-engineer` por parte, instância nova a cada parte. **Revisores**, distintos do executor (L-12): `security-engineer` (Narciso) nas seis partes (a troca e o DDL do banco real são o ponto mais sensível da fatia); `tech-lead` no 6c1, no 6c1b e no 6c3 (frentes novas e a orquestração da troca); `qa-engineer` no 6c2, no 6c2b e no 6c4 (a 6c1b e a 6c2b seguem a frente da parte de que saem, escolha do main nesta ordem). Manuais: `/home/petrus/IDrive/Documentos/projetos_claudebrain/Projects/plugin_bigtech/docs/house/` (CONTRACT.md, TESTES.md, DEPLOY_CHECKLIST.md, AUDITORIAS.md). O main inclui esse caminho no prompt de cada executor e revisor.
+**Executor:** um `bigtech:backend-engineer` por parte, instância nova a cada parte. **Revisores**, distintos do executor (L-12): `security-engineer` (Narciso) nas oito partes (a troca e o DDL do banco real são o ponto mais sensível da fatia); `tech-lead` no 6c1, no 6c1b e no 6c3 (frentes novas e a orquestração da troca); `qa-engineer` no 6c2, no 6c2b e no 6c4 (a 6c1b e a 6c2b seguem a frente da parte de que saem, escolha do main nesta ordem). Manuais: `/home/petrus/IDrive/Documentos/projetos_claudebrain/Projects/plugin_bigtech/docs/house/` (CONTRACT.md, TESTES.md, DEPLOY_CHECKLIST.md, AUDITORIAS.md). O main inclui esse caminho no prompt de cada executor e revisor.
 
-**O passo sai em seis partes, em série, cada uma com R e G próprios** (decisão 1 da seção 11; a 6c1b e a 6c2b entram por decisão do CTO de 08/12/2026, seções 2.5 e 3.5):
+**O passo sai em oito partes, em série, cada uma com R e G próprios** (decisão 1 da seção 11; a 6c1b, a 6c2b, a 6c3b e a 6c3c entram por decisão do CTO de 08/12/2026, seções 2.5, 3.5, 4.7 e 4.8):
 
 | Parte | Camada | Assunto |
 |---|---|---|
@@ -18,6 +18,8 @@ Caetano (CTO), 08/12/2026, em modo autônomo do líder. Worktree `worktrees/NL-3
 | 6c2 | Mid | passo 11, a pré-troca: arquivo e SHA-256, posse das duas travas, marca relida, banco e versão do real, e a gravação dos dados da troca na marca (emenda (f) do G4a e ressalva 13 do CISO) |
 | 6c2b | Mid | ajustes da pré-troca: a linha `versao_maior`, a divisão de `conferirRealComoNoPasso2` em `conferirBancoDoReal` e `conferirVersaoDoReal`, a marca sem linha ou sem coluna como `migracao.marca_divergente`, e o banco do passo 2 por parâmetro como `DadosDoPasso2` |
 | 6c3 | Mid | passos 12 a 14: o RENAME literal, a conferência de que a troca aconteceu, a conferência pós-troca (P7 do líder), o resultado na marca do anterior, o descarte vazio e o fim `Migrado`; o `migracao.nao_implementado` some |
+| 6c3b | Mid | leitura pós-troca só do anterior desta troca (o `nl_ant_` guardado não é relido depois de P6); a sessão `notalivre_restauro2` na falsa e `NL_MARIADB_INCLUDE_DIR` no `tst_sql_validacao`; já feita |
+| 6c3c | Mid | átomo `gravacaoDoResultadoConfere` (a marca do anterior só é relida quando nenhuma linha foi afetada), descarte do temporário que falha depois da pós-troca sem derrubar o desfecho, e o comentário de `restaurarEsperaNaExcecao` |
 | 6c4 | Mid | os eventos de log da migração (DA-3.1d.15), pela allowlist da ADR-0005 |
 
 O executor faz **só a parte que o main mandar** e para. Cada parte começa depois do G da anterior commitado e verde no host; o 6c1 espera o CI verde do G6b2.
@@ -290,7 +292,7 @@ Parte nova, entre a 6c2 e a 6c3, com R e G próprios. Não muda o desenho da pr�
 **Frente nova, em `migracao_banco.h`:** `class TrocaNoReal { virtual Resultado<void> executarTroca(const nl::foundation::sql::Ddl& renomear, nl::foundation::sql::ParVersoes par, nl::foundation::sql::LugarAnterior lugar, nl::foundation::sql::BancoDeTrabalho banco) = 0; virtual Resultado<void> gravarResultadoPosTroca(nl::foundation::sql::LugarAnterior lugar, ResultadoPosTroca resultado) = 0; };`. `OperacoesDaMigracao` ganha, por último, `TrocaNoReal& trocaNoReal;`. `ResultadoPosTroca` entra em `migracao_banco.h` só por declaração antecipada (`enum class ResultadoPosTroca;`); a definição fica em `retencao.h:36`, e quem implementa a frente inclui `retencao.h` (NF-02; decisão do CTO no R6c3).
 
 **Adaptador real `TrocaSqlNoReal`** em `operacoes_copia_banco.cpp`, sobre o executor da conexão do app e com referência ao catálogo do produto, recebido na construção:
-- `executarTroca(const Ddl& renomear, sql::ParVersoes par, sql::LugarAnterior lugar, sql::BancoDeTrabalho banco)` (os tipos da Foundation, `copia_catalogo.h:95-101`; a conversão do `BancoReservado` do Mid é a que o `planoDaMigracao` do 6c1 já faz): antes de qualquer ida ao servidor, chama o átomo puro `renomearConferido(renomear, par, lugar, banco, produto)`, que resolve ele mesmo `sql::literalDaTroca(produto.trocas, par, lugar, banco)` (`copia_catalogo.h:145`) e exige o texto exatamente igual ao recebido e aceito por `ehDdlDoReal`; qualquer outro DDL, inclusive um DROP da lista do anterior, dá `migracao.ddl_fora_da_lista` (ressalva 1 da segurança). O DROP do anterior é do passo 7, por outro método.
+- `executarTroca(const Ddl& renomear, sql::ParVersoes par, sql::LugarAnterior lugar, sql::BancoDeTrabalho banco)` (os tipos da Foundation, `copia_catalogo.h:95-101`; a conversão do `BancoReservado` do Mid é a que o `planoDaMigracao` do 6c1 já faz): antes de qualquer ida ao servidor, chama o átomo puro `renomearConferido(renomear, par, lugar, banco, produto)`, que resolve ele mesmo `sql::literalDaTroca(produto.trocas, par, lugar, banco)` (`copia_catalogo.h:145`) e exige o texto exatamente igual ao recebido e aceito por `ehDdlDoReal`; qualquer outro DDL, inclusive um DROP da lista do anterior, dá `migracao.ddl_fora_da_lista` (ressalva 1 da segurança). O DROP do anterior é do passo 7, por outro método. O literal do par é aceito por `ehDdlDoReal` por construção: `renomearConferido` compara só com o literal do par, que já está em `produto.trocas` e portanto na lista que `ehDdlDoReal` lê (T3).
 - Espera do RENAME limitada (ressalva 3): `SET SESSION lock_wait_timeout = 30`, o RENAME por `executarDdl`, e `SET SESSION lock_wait_timeout = DEFAULT` em todo caminho, inclusive com exceção (T3). Os dois `SET` são `Consulta::de` literais estáticos, sem aspas, sem `;` e sem parâmetro (passam no `conferirTextoSql`, `consulta.h:19-27`). O átomo puro `erroDaTroca(const Erro&)` troca `sql.espera_esgotada` por `migracao.troca_ocupada` ("outra conexão está usando o banco; a troca não foi feita e será tentada de novo") e devolve qualquer outro erro como veio.
 - **Foundation, mudança única:** em `src/foundation/sql/erros.cpp`, `erroDeExecucao` devolve `sql.espera_esgotada` para o número 1205 (ER_LOCK_WAIT_TIMEOUT), antes do `sql.execucao`; conexão perdida continua como está. Hoje o número do servidor se perde no `comCodigo` (`erros.cpp:39-42`), e sem isso o Mid não tem como reconhecer a expiração. O mesmo número no MariaDB, o `SET` preparado e que o RENAME expirado não deixa efeito ficam NÃO MEDIDOS: o 8a mede nas duas famílias; até lá, a releitura da E8 protege o caminho.
 - `gravarResultadoPosTroca` roda um de dois `Consulta::de` literais estáticos (ressalva (c) do tech-lead), `UPDATE nl_ant_marca SET resultado_pos_troca = ? WHERE id = 1` ou `UPDATE nl_ant2_marca SET resultado_pos_troca = ? WHERE id = 1`, escolhidos por `switch` sem `default`, com 1 para `Aprovada` e 2 para `Retido` (a leitura em `entrada_do_estado.cpp:86-88` lê 1 como `Aprovada` e outro inteiro como `Retido`); `SemResultado` não grava e devolve `migracao.resultado_invalido`.
@@ -311,7 +313,7 @@ Parte nova, entre a 6c2 e a 6c3, com R e G próprios. Não muda o desenho da pr�
   - `conferirTrocaFeita(OperacoesDaMigracao&, const PlanoDaMigracao&, const CatalogoDeCopia& produto) -> Resultado<void>`: `estadoDaTroca` diferente de `Feita`: `migracao.troca_divergente` ("o banco não ficou na versão nova depois da troca; nada foi apagado"). Nenhum DROP, nenhum DDL, nenhuma gravação.
   - `conferenciaPosTroca(LeituraDaOrigem&, const PlanoDaMigracao&, const CatalogoDeCopia& produto) -> Resultado<ResultadoPosTroca>`: numa `leituraConsistente` nova, as regras do plano com os dois leitores no real: k pelo `entradaNoAnterior(entrada de cat(k), plano.lugar, produto)`, N pela entrada de cat(N). `migracao.preservacao_divergente` vira `Retido`; aprovada vira `Aprovada`; qualquer outro erro sai como veio (sem resultado; a abertura seguinte refaz, plano seção 2, P7).
   - `registrarResultadoPosTroca(TrocaNoReal&, sql::LugarAnterior, ResultadoPosTroca) -> Resultado<ResultadoDaMigracao>`: grava e devolve `Migrado` ou `MigradoComAnteriorRetido`.
-  - `trocaEPosTroca(...)`: só encadeia `trocar`, `conferirTrocaFeita`, `conferenciaPosTroca` e `registrarResultadoPosTroca`. Recebe o `produto` e os `DadosDoPasso2` (o mesmo que a `preTroca` já recebe, 6c2b) e os leva a `trocar`, `conferirTrocaFeita` e `conferenciaPosTroca`.
+  - `trocaEPosTroca(...)`: só encadeia `trocar`, `conferirTrocaFeita`, `conferenciaPosTroca` e `registrarResultadoPosTroca`. Recebe o `produto` e os `DadosDoPasso2` (o mesmo que a `preTroca` já recebe, 6c2b) e os leva só a `trocar`; `conferirTrocaFeita` e `conferenciaPosTroca` seguem as assinaturas acima (T4).
 - Em `migracao_banco.cpp`: `corpoDoTemporario` ganha `trocaEPosTroca` depois de `preTroca` e devolve o `ResultadoDaMigracao` dele ao fim do fluxo (o corpo de `comBancoDeTrabalho` continua `Resultado<void>`; o resultado sai por uma variável capturada, como o executor achar mais simples, sem mudar `comBancoDeTrabalho`). `passosDeEstado` devolve esse valor. **O `migracao.nao_implementado` sai do arquivo** (`grep -rn nao_implementado src/mid/persistencia/migracao_banco.cpp` vazio).
 
 **Regras de todos os caminhos:**
@@ -385,6 +387,43 @@ A seção 12 trata do que fica fora do 6c; as premissas da 6c3 moram aqui. Não 
 - **S2:** o RENAME roda no mesmo `CONNECTION_ID()` das travas, com reconnect desligado (`src/foundation/sql/opcoes_sessao.cpp:21`, `MYSQL_OPT_RECONNECT`). Trava de uma conexão que reconecta some sem aviso.
 - **S3:** os dados do temporário são conferidos em P2 e P3, e a conferência pós-troca (P7) os pega depois. Por isso a `conferenciaDeAntesDoRename` confere só a posse, a marca e o real, e não relê o temporário inteiro.
 - **S4:** `troca_em` nasce `NULL` e cada temporário é novo, então o `UPDATE` da marca (`consultaGravarDadosDaTroca`, 6c2) sempre afeta 1 linha, sem precisar de `CLIENT_FOUND_ROWS`.
+- **S1 do 8a** (rótulo próprio do 8a, para não confundir com as S2 a S4 acima): o `lock_wait_timeout` que fica em 30 s numa sessão cujo restauro falhou espera menos que o padrão do servidor (31536000 s), não mais. Fechar a sessão soltaria as travas `GET_LOCK` no meio do fluxo, então ela não fecha.
+- **S2 do 8a** (mesmo rótulo próprio): a composição do 8a dá ao `TrocaSqlNoReal` o mesmo executor do `PosseSqlDasTravas` e decide se fecha a sessão no fim da migração.
+
+---
+
+### 4.7 Parte 6c3b (Mid): leitura pós-troca só do anterior desta troca (decisão 1 do CTO, 08/12/2026)
+
+Parte feita. Esta seção só registra o que ela acrescentou ao que a 6c3 deixou, como a 2.5 para a 6c1b:
+- Em `anteriorConhecidoForaDaCopia`, antes de `ponto:P6` nenhuma leitura de página `nl_ant_`. Depois de `ponto:P6`, a pós-troca nunca lê o anterior que já estava guardado (`nl_ant_` em `primeiro_lugar`, `nl_ant2_` em `segundo_lugar`), só o desta troca.
+- `trocaUsaOLiteralDoPar(segundo_banco)`: a falsa informa a sessão `notalivre_restauro2` (decisão 7 intacta).
+- `tst_sql_validacao` ganha `NL_MARIADB_INCLUDE_DIR`, porque passou a incluir `estado.h`.
+- As 31 vermelhas do R da 6c3 não mudam. Pisos não mudam (seção 8).
+
+### 4.8 Parte 6c3c (Mid): gravação do resultado conferida, descarte sem derrubar o desfecho (decisão 2 do CTO, 08/12/2026)
+
+Parte nova, com R e G próprios. Os arquivos são os da 4.1; o executor declara no relatório onde põe cada átomo.
+
+**(a) Átomo puro `gravacaoDoResultadoConfere`**, `gravacaoDoResultadoConfere(std::uint64_t afetadas, std::optional<int> lidoDepois, int esperado) -> Resultado<void>` (NF-32):
+- 1 linha afetada passa.
+- 0 linhas afetadas passa só se o valor relido for igual ao `esperado`.
+- Qualquer outro caso é `migracao.resultado_invalido`.
+
+O adaptador `TrocaSqlNoReal` só relê a marca quando afetou 0 linhas, por `Consulta::de` literal `SELECT resultado_pos_troca FROM nl_ant_marca WHERE id = 1` (ou `SELECT resultado_pos_troca FROM nl_ant2_marca WHERE id = 1`, no segundo lugar). A gêmea da 6c2, `gravarDadosDaTroca`, não ganha essa releitura: fica como premissa (4.6, S4), porque `troca_em` nasce `NULL` e cada temporário é novo.
+
+Slot novo `resultadoRegravadoComOMesmoValorConfere` (`tst_adaptadores_copia`, sem linhas, uma `QCOMPARE` só de respostas juntadas). Casos, na ordem `(afetadas, lidoDepois, esperado)`: `(1, vazio, 1)`, `(0, 1, 1)`, `(0, 2, 1)`, `(0, vazio, 1)`, `(2, vazio, 1)`. Esperado: `ok ok migracao.resultado_invalido migracao.resultado_invalido migracao.resultado_invalido`.
+
+**(b) Descarte que falha depois da pós-troca.** Se o descarte do temporário falha depois de gravado o resultado da pós-troca, o desfecho não cai: `migrarBanco` devolve `Migrado` ou `MigradoComAnteriorRetido`, conforme o resultado gravado. O temporário que sobra fica para o descarte da abertura seguinte (DA-3.1d.11). As travas saem pelo caminho T3.
+
+Slot novo `descarteFalhaDepoisDaTrocaMantemOResultado` (`tst_migracao_banco`), com duas linhas:
+- `migrado`: `realEmK1` e S12.
+- `retido`: o anterior retido, como `valor_alterado` do 6c3.
+
+Em ambas, o descarte do temporário falha depois de `real:resultado:`. Primeira asserção: o resultado esperado (`migrado` ou `migrado_retido`, conforme a linha). Depois: `real:resultado:` no diário e `travas` vazio.
+
+**(c) Comentário em `restaurarEsperaNaExcecao`:** "engole de propósito; o erro primário sai pelo throw" (S3). É só comentário; nenhum teste novo.
+
+**Arquivos novos:** nenhum. **Pisos:** 6c3c, 2733 / 2451 / 551 (+7; seção 8).
 
 ---
 
@@ -433,7 +472,9 @@ Regra do cabeçalho de `tests/funcoes_esperadas_por_distro.txt`: entrada nova co
 | 6c2 | `copiaApagada` 3; `copiaTrocada` 3; `travaPerdida` 2 + 2 = 4; `marcaDiferente` 4; `bancoRealTrocado` 4; `dadosDaTrocaGravadosNaMarca` 3; `dadosDaTrocaComInstanteDoServidor` 3; +2 linhas; total +26 | 2690 | 2408 | 541 |
 | 6c2b | +1 linha em `bancoRealTrocadoAntesDaTrocaNaoTroca` (`versao_maior`); total +1 | 2691 | 2409 | 541 |
 | 6c3 | `trocaUsaOLiteralDoPar` 5; `trocaDivergenteNaoApaga` 4; `conferenciaPosTrocaDivergenteRetemOAnterior` 4; `conferenciaPosTrocaAprovadaGravaOResultado` 3; `leituraDoPosTrocaFalhaSemResultado` 3; `erroNaTrocaReleOEstado` 3 + 2 = 5; `trocaSoComOLiteralDoPar` 3; `esperaDoRenameViraTrocaOcupada` 3; `esperaEsgotadaTemCodigoProprio` 1 (classe `tst_sql_validacao` registrada inteira, sem `initTestCase` novo nem entrada de CTest nova); +4 linhas em entradas existentes (`troca`, `troca_lanca`, `nome_trocado_depois_da_gravacao`, `marca_trocada_depois_da_gravacao`); total +35 | 2726 | 2444 | 549 |
-| 6c4 | `eventosSemCaminhoNomeOuValor` 3 + 2 = 5; `camposDoEventoSoDaAllowlist` 3; total +8 | 2734 | 2452 | 551 |
+| 6c3b | sem entrada nova; total +0 (pisos não mudam) | 2726 | 2444 | 549 |
+| 6c3c | `resultadoRegravadoComOMesmoValorConfere` 3; `descarteFalhaDepoisDaTrocaMantemOResultado` 2 + 2 = 4; total +7 | 2733 | 2451 | 551 |
+| 6c4 | `eventosSemCaminhoNomeOuValor` 3 + 2 = 5; `camposDoEventoSoDaAllowlist` 3; total +8 | 2741 | 2459 | 553 |
 
 Os pisos só mudam no G, no fim; o R não toca `funcoes_esperadas_por_distro.txt` nem `piso_suite.txt`. A linha nova do cabeçalho entra **depois** da do 6b2 (ordem cronológica; lição T-b do G6b1).
 
