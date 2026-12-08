@@ -94,8 +94,9 @@
 # NL-3.1d, passo 6b2 (G, ESTIMADO; o próximo run mede): +26 por distro (tst_migracao_banco, 4 entradas novas com linhas + 2: migracaoPreservaIdDeLinha 3+2, preservacaoDivergenteNaoTroca 7+2, preservacaoLeORealNumaTransacaoNova 1+2, estruturaDeNConferida 2+2; mais +2 em falhaEmCadaPassoDeixaOOriginal, +1 em travasNaOrdemESoltasNoInverso, +1 em descarteDaVersaoLevaAUniao (S2) e +1 em descarteLevaAsTabelasDeOutraVersao (S1), em entradas que já existiam). Conta por script (conta_pisos.py, na pasta do G, contra a base a7e2963, G6b1). Nativo 2624 -> 2650 (4 distros), Flatpak 2342 -> 2368.
 # NL-3.1d, passo 6c1 (G, ESTIMADO; o próximo run mede): +9 por distro (tst_adaptadores_copia, entrada nova ehDdlDoRealAceitaSoOsLiterais, 1 linha + 2; tst_migracao_banco, entrada nova trocaSemLiteralDoParRecusaAntesDaCopia, 1 linha + 2, e catalogoDoProdutoValidadoAntesDeTudo de 4 para 7 linhas, +3). Conta por script (conta_pisos.py, contra a base 018c307, G6b2). Nativo 2650 -> 2659 (4 distros), Flatpak 2368 -> 2377.
 # NL-3.1d, passo 6c1b (G, ESTIMADO; o próximo run mede): +5 por distro (tst_migracao_banco, entrada que já existia, catalogoDoProdutoValidadoAntesDeTudo de 7 para 12 linhas: +5). Conta por script (conta_pisos_6c1b.py, contra a base 57662a1, G6c1). Nativo 2659 -> 2664 (4 distros), Flatpak 2377 -> 2382. O piso_suite (flatpak/piso_suite.txt) fica 534: as 5 linhas entraram num slot que já existe.
-fedora45 2664
-ubuntu26.04 2664
-manjaro 2664
-mint22.3 2664
-flatpak 2382
+# NL-3.1d, passo 6c2 (G, ESTIMADO; o próximo run mede): +26 por distro (tst_migracao_banco, 6 entradas novas com linhas + 2: copiaApagadaAntesDaTrocaNaoTroca 3, copiaTrocadaAntesDaTrocaNaoTroca 3, travaPerdidaAntesDaTrocaNaoTroca 2+2, marcaDiferenteAntesDaTrocaNaoTroca 2+2, bancoRealTrocadoAntesDaTrocaNaoTroca 2+2 e dadosDaTrocaGravadosNaMarca 3; tst_adaptadores_copia, entrada nova dadosDaTrocaComInstanteDoServidor 3; mais +1 em falhaEmCadaPassoDeixaOOriginal e +1 em travasNaOrdemESoltasNoInverso, em entradas que já existiam). Conta por script (conta_pisos_6c2.py, na pasta do G, contra a base 4c53421, G6c1b). Nativo 2664 -> 2690 (4 distros), Flatpak 2382 -> 2408.
+fedora45 2690
+ubuntu26.04 2690
+manjaro 2690
+mint22.3 2690
+flatpak 2408

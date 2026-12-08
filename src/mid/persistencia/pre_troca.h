@@ -13,9 +13,17 @@
 
 namespace nl::mid::persistencia {
 
-/// Passo 11 (esboço do R6c2): ainda não confere nem grava nada. O G6c2 põe as cinco conferências na ordem do plano.
-Resultado<void> preTroca(OperacoesDaMigracao& operacoes, const BancoDeTrabalho& banco, const CopiaGerada& copia,
-                         const PlanoDaMigracao& plano, const QByteArray& bancoDoPasso2, const CatalogoDeCopia& produto);
+/// Conferência do real contra o que o passo 2 viu (NL-3.1d, 6c2; a troca do 6c3 a repete antes do RENAME): a conexão ainda
+/// está no banco do passo 2 (migracao.banco_trocado) e o banco ainda tem k migrações (migracao.versao_mudou; nl_migracao
+/// vazia também é mudança de versão). Só leitura, sem transação: a leitura de origem é a de lerMigracoesOrigem.
+[[nodiscard]] Resultado<void> conferirRealComoNoPasso2(OperacoesDaMigracao& operacoes, const QByteArray& bancoDoPasso2,
+                                                       int versaoK, const CatalogoDeCopia& produto);
+
+/// Passo 11 (NL-3.1d, 6c2): confere a cópia, a posse das travas, a marca e o real, nesta ordem, e grava os dados da troca na
+/// marca do temporário. Nenhum DDL no banco real. O primeiro erro sai na hora.
+[[nodiscard]] Resultado<void> preTroca(OperacoesDaMigracao& operacoes, const BancoDeTrabalho& banco,
+                                       const CopiaGerada& copia, const PlanoDaMigracao& plano,
+                                       const QByteArray& bancoDoPasso2, const CatalogoDeCopia& produto);
 
 } // namespace nl::mid::persistencia
 

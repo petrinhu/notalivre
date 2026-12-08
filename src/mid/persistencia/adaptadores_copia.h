@@ -11,6 +11,7 @@
 #include "nl/foundation/sql/migrador.h"
 #include "nl/mid/persistencia/catalogo_copia_produto.h"
 #include "nl/mid/persistencia/copia_seguranca.h"
+#include "nl/mid/persistencia/migracao_banco.h"
 #include "nl/mid/persistencia/operacoes_copia_banco.h"
 
 #include <chrono>
@@ -113,6 +114,31 @@ public:
 private:
     nl::foundation::sql::Executor executor_;
     std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas_;
+};
+
+/// Posse das travas pela conexão do app (NL-3.1d, 6c2): a base pela Foundation, e o restauro pelo nome literal da trava
+/// nl_restauro, o mesmo que o travar usa. Só consulta o servidor; nenhuma trava é tomada nem solta aqui.
+class PosseSqlDasTravas final : public PosseDasTravas {
+public:
+    explicit PosseSqlDasTravas(nl::foundation::sql::Executor& executor);
+    [[nodiscard]] Resultado<bool> possuiABase() override;
+    [[nodiscard]] Resultado<bool> possuiORestauro() override;
+
+private:
+    nl::foundation::sql::Executor& executor_;
+};
+
+/// Marca do temporário pela sessão de escrita do banco reservado (NL-3.1d, 6c2): a sessão confere o nome do banco ao abrir,
+/// roda o literal e fecha antes de devolver. Gravação com linha afetada diferente de uma é migracao.marca_divergente.
+class TrocaSqlNoTemporario final : public TrocaNoTemporario {
+public:
+    explicit TrocaSqlNoTemporario(AbrirConexaoPeloNome abrir);
+    [[nodiscard]] Resultado<QByteArray> lerValorDaMarca(BancoReservado banco) override;
+    [[nodiscard]] Resultado<void> gravarDadosDaTroca(BancoReservado banco, const QByteArray& valorDaMarca,
+                                                     const DadosDaTroca& dados) override;
+
+private:
+    AbrirConexaoPeloNome abrir_;
 };
 
 /// Arquivos da cópia sobre a pasta privada (DA-3.1c.54). Dono da pasta: a pasta fica aberta enquanto o adaptador viver.

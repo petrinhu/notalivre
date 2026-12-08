@@ -32,13 +32,16 @@ public:
     };
 
     BancoDeTrabalho(Chave, ConsultaDoTemporario& consulta, DdlDoTemporario& ddl, ConexaoDoBancoReal& conexao,
-                    const AlvoDoDescarte& alvo) noexcept
-        : consulta_(&consulta), ddl_(&ddl), conexao_(&conexao), alvo_(alvo)
+                    const AlvoDoDescarte& alvo, QByteArray valorDaMarca) noexcept
+        : consulta_(&consulta), ddl_(&ddl), conexao_(&conexao), alvo_(alvo), valorDaMarca_(std::move(valorDaMarca))
     {
     }
 
     /// Banco reservado que a restauração escolheu (P6): o primeiro, ou o segundo com o diretório preso.
     [[nodiscard]] BancoReservado reservado() const noexcept { return alvo_.banco; }
+
+    /// Valor da linha da marca que a restauração gravou (NL-3.1d, 6c2, decisão 7): a pré-troca o relê e o compara.
+    [[nodiscard]] const QByteArray& valorDaMarca() const noexcept { return valorDaMarca_; }
 
 private:
 
@@ -46,6 +49,7 @@ private:
     DdlDoTemporario* ddl_;
     ConexaoDoBancoReal* conexao_;
     AlvoDoDescarte alvo_;
+    QByteArray valorDaMarca_;
 
     friend Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao&, const CatalogoDeCopia&, const CopiaGerada&);
     friend Resultado<void> descartar(BancoDeTrabalho&&);
@@ -59,6 +63,11 @@ Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao&, const CatalogoDeCo
 
 /// Apaga o banco reservado e solta a trava; conferir no SCHEMATA que ele sumiu. Erro: copia.descarte_incompleto.
 [[nodiscard]] Resultado<void> descartar(BancoDeTrabalho&& banco);
+
+/// Confere a cópia na pasta contra o SHA-256 da memória (NL-3.1d, 6c2, passo 11). A comparação é a mesma da passagem da
+/// restauração (abrirConferidaNaPasta, em copia_seguranca.cpp): uma linha só, a âncora do M12. Erros: copia.ausente,
+/// copia.arquivo_corrompido ou copia.arquivo_trocado.
+[[nodiscard]] Resultado<void> conferirCopiaNaPasta(ArquivosDaCopia& arquivos, const CopiaGerada& copia);
 
 } // namespace nl::mid::persistencia
 

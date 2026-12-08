@@ -70,7 +70,8 @@ struct AlvoDoDescarte {
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlApagarMarca(BancoReservado banco);
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlTabelaDaMarca();
 [[nodiscard]] const nl::foundation::sql::Consulta& consultaGravarMarca();
-/// Leitura do valor da marca e gravação dos dados da troca (NL-3.1d, 6c2). Esboço do R: o G6c2 põe o texto literal.
+/// Leitura do valor da marca e gravação dos dados da troca (NL-3.1d, 6c2). O instante é o UTC_TIMESTAMP() do servidor, dentro
+/// do comando (ressalva 13 do CISO; emenda (f) do G4a): nenhum NOW() e nenhum relógio do app.
 [[nodiscard]] const nl::foundation::sql::Consulta& consultaLerValorDaMarca();
 [[nodiscard]] const nl::foundation::sql::Consulta& consultaGravarDadosDaTroca();
 
@@ -111,6 +112,10 @@ struct TrabalhoPreparado {
 
 /// Erro da abertura do banco reservado fora dele: copia.sessao_fora_do_temporario (NL-3.1d, 6b2, movido de copia_seguranca.cpp).
 nl::base::Erro erroSessaoFora();
+
+/// Marca do temporário que não confere com a memória: migracao.marca_divergente. Único texto do código, para a pré-troca e
+/// para o adaptador real da troca (NL-3.1d, 6c2).
+nl::base::Erro erroMarcaDivergente();
 
 /// Abre a sessão de leitura presa ao reservado e confere o nome dela; fora dele dá copia.sessao_fora_do_temporario. É a única
 /// abertura de leitura conferida da migração: preservação e C1 (NL-3.1d, 6b2, decisão 7).

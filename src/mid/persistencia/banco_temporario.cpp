@@ -74,6 +74,12 @@ nl::base::Erro erroSessaoFora()
                           "a conexão de restauração não está no banco reservado"};
 }
 
+nl::base::Erro erroMarcaDivergente()
+{
+    return nl::base::Erro{"migracao.marca_divergente", std::nullopt,
+                          "o banco de trabalho mudou antes da troca; nada foi trocado"};
+}
+
 Resultado<std::unique_ptr<SessaoDeLeitura>> abrirLeituraDoReservado(BancoDeTrabalho& banco, ConsultaDoTemporario& consulta)
 {
     auto sessao = consulta.abrirSessaoDeLeitura(banco.reservado());
@@ -146,16 +152,18 @@ const Consulta& consultaGravarMarca()
     return consulta;
 }
 
-// Esboço do R6c2 (NL-3.1d, 6c2): o literal de verdade entra no G6c2, com o instante do servidor no comando.
 const Consulta& consultaLerValorDaMarca()
 {
-    static const Consulta consulta = Consulta::de("SELECT 1");
+    static const Consulta consulta = Consulta::de("SELECT valor FROM " NL_TABELA_DA_MARCA " WHERE id = 1");
     return consulta;
 }
 
+// Gravação dos dados da troca na linha da marca, pelo valor: só uma linha pode casar (a conferência é de linhas afetadas).
 const Consulta& consultaGravarDadosDaTroca()
 {
-    static const Consulta consulta = Consulta::de("SELECT 1");
+    static const Consulta consulta = Consulta::de("UPDATE " NL_TABELA_DA_MARCA " SET dona = ?, versao_anterior = ?,"
+                                                  " versao_nova = ?, troca_em = UTC_TIMESTAMP(), nome_da_copia = ?"
+                                                  " WHERE id = 1 AND valor = ?");
     return consulta;
 }
 

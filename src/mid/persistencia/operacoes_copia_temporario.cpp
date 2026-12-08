@@ -347,4 +347,58 @@ Resultado<qint64> SessaoSqlDeEscrita::atualizarMigracao(const nl::foundation::sq
     return *afetadas;
 }
 
+TrocaSqlNoTemporario::TrocaSqlNoTemporario(AbrirConexaoPeloNome abrir) : abrir_(std::move(abrir)) {}
+
+// Valor da linha da marca do banco reservado pedido. Sem linha, devolve vazio: a pré-troca o recusa como divergente.
+Resultado<QByteArray> TrocaSqlNoTemporario::lerValorDaMarca(BancoReservado banco)
+{
+    auto conexao = abrir_(nomeDoBanco(banco));
+    if (!conexao) {
+        return std::unexpected(semTextoDoServidor(conexao.error()));
+    }
+    if (auto conferida = conferirBancoDaSessao(*conexao, banco); !conferida) {
+        return std::unexpected(conferida.error());
+    }
+    auto linhas = conexao->consultar(consultaLerValorDaMarca(), std::span<const nl::foundation::sql::Parametro>{});
+    if (!linhas) {
+        return std::unexpected(semTextoDoServidor(linhas.error()));
+    }
+    if (linhas->isEmpty()) {
+        return QByteArray();
+    }
+    const auto* valor = std::get_if<QByteArray>(&linhas->first().at(0));
+    return valor != nullptr ? *valor : QByteArray();
+}
+
+// Dados da troca gravados pelo valor da marca. O instante é o UTC_TIMESTAMP() do servidor, dentro do comando. Sem nome da
+// cópia, ou com outra contagem de linhas afetadas que não seja uma, é migracao.marca_divergente.
+Resultado<void> TrocaSqlNoTemporario::gravarDadosDaTroca(BancoReservado banco, const QByteArray& valorDaMarca,
+                                                         const DadosDaTroca& dados)
+{
+    if (!dados.copia) {
+        return std::unexpected(erroMarcaDivergente());
+    }
+    auto conexao = abrir_(nomeDoBanco(banco));
+    if (!conexao) {
+        return std::unexpected(semTextoDoServidor(conexao.error()));
+    }
+    if (auto conferida = conferirBancoDaSessao(*conexao, banco); !conferida) {
+        return std::unexpected(conferida.error());
+    }
+    const QByteArray nome = dados.copia->texto().toUtf8();
+    const std::array parametros{nl::foundation::sql::Parametro::bytes(dados.dona),
+                                nl::foundation::sql::Parametro::inteiro(dados.versaoAnterior),
+                                nl::foundation::sql::Parametro::inteiro(dados.versaoNova),
+                                nl::foundation::sql::Parametro::bytes(nome),
+                                nl::foundation::sql::Parametro::bytes(valorDaMarca)};
+    auto afetadas = conexao->executar(consultaGravarDadosDaTroca(), parametros);
+    if (!afetadas) {
+        return std::unexpected(semTextoDoServidor(afetadas.error()));
+    }
+    if (*afetadas != 1) {
+        return std::unexpected(erroMarcaDivergente());
+    }
+    return {};
+}
+
 } // namespace nl::mid::persistencia

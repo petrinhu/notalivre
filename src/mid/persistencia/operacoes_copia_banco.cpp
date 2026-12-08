@@ -255,6 +255,28 @@ OperacoesDaConferencia OperacoesReaisDaCopia::conferencia()
     return OperacoesDaConferencia{adaptadores_->origem, adaptadores_->consulta, adaptadores_->arquivos};
 }
 
+PosseSqlDasTravas::PosseSqlDasTravas(Executor& executor) : executor_(executor) {}
+
+// A base pela Foundation (DA-3.1d.2); o erro do servidor vira o texto fixo do Mid antes de sair.
+Resultado<bool> PosseSqlDasTravas::possuiABase()
+{
+    auto posse = nl::foundation::sql::posseDaTravaDaBase(executor_);
+    if (!posse) {
+        return std::unexpected(semTextoDoServidor(posse.error()));
+    }
+    return *posse;
+}
+
+// O restauro pelo mesmo nome literal que o travar usa (kNomeDaTravaDoRestauro), sem nome montado.
+Resultado<bool> PosseSqlDasTravas::possuiORestauro()
+{
+    auto posse = nl::foundation::sql::posseDaTravaNomeada(executor_, kNomeDaTravaDoRestauro);
+    if (!posse) {
+        return std::unexpected(semTextoDoServidor(posse.error()));
+    }
+    return *posse;
+}
+
 // Os valores da chave saem pelas posições de chavePrimaria nas colunas, na ordem dela. Linha que não chega a uma posição,
 // ou nome de chave fora das colunas, é resposta fora da forma: sql.leitura, com a mensagem fixa da Foundation.
 std::expected<Linha, Erro> valoresDaChave(const nl::foundation::sql::EntradaCatalogo& entrada, const Linha& linha)

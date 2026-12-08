@@ -116,7 +116,14 @@ struct Passagem {
     LeitorCopia leitor;
 };
 
-Resultado<Passagem> abrirPassagem(ArquivosDaCopia& arquivos, const CopiaGerada& copia)
+// Primeira metade da passagem (NL-3.1d, 6c2, passo 11): abre a cópia, confere o corpo pelo rodapé e compara o SHA-256 com o
+// da memória. Uma comparação só no arquivo (âncora do M12); a pré-troca e a passagem da restauração passam por aqui.
+struct ConferidaNaPasta {
+    std::unique_ptr<LeituraCopia> arquivo;
+    nl::foundation::sql::ArquivoConferido conferido;
+};
+
+Resultado<ConferidaNaPasta> abrirConferidaNaPasta(ArquivosDaCopia& arquivos, const CopiaGerada& copia)
 {
     auto arquivo = arquivos.abrirArquivoParaLeitura(copia.nome);
     if (!arquivo) {
@@ -129,11 +136,20 @@ Resultado<Passagem> abrirPassagem(ArquivosDaCopia& arquivos, const CopiaGerada& 
     if (conferido->sha256() != copia.sha256) {
         return std::unexpected(erroArquivoTrocado());
     }
-    auto leitor = LeitorCopia::abrir((*arquivo)->dispositivo(), *conferido);
+    return ConferidaNaPasta{std::move(*arquivo), std::move(*conferido)};
+}
+
+Resultado<Passagem> abrirPassagem(ArquivosDaCopia& arquivos, const CopiaGerada& copia)
+{
+    auto aberta = abrirConferidaNaPasta(arquivos, copia);
+    if (!aberta) {
+        return std::unexpected(aberta.error());
+    }
+    auto leitor = LeitorCopia::abrir(aberta->arquivo->dispositivo(), aberta->conferido);
     if (!leitor) {
         return std::unexpected(leitor.error());
     }
-    return Passagem{std::move(*arquivo), std::move(*leitor)};
+    return Passagem{std::move(aberta->arquivo), std::move(*leitor)};
 }
 
 // Fecha o corpo e confere a identidade: o SHA-256 do que foi lido tem de ser o da memória (plano 2.2, item 1).
@@ -308,6 +324,8 @@ public:
 
     const AlvoDoDescarte& alvo() const { return alvo_; }
 
+    const QByteArray& valorDaMarca() const { return valor_; }
+
     // Em falha, descarta o que é nosso (só depois de o banco ser nosso) e solta a trava. Erro da limpeza não substitui
     // o da passada (DA-3.1c.39, ponto 5); exceção da limpeza é primária, com as duas travas soltas (3.6, item 1).
     Resultado<void> executar()
@@ -399,11 +417,11 @@ private:
         if (QByteArrayView(*banco) != nomeDoBanco(alvo_.banco)) {
             return std::unexpected(erroSessaoFora());
         }
-        const QByteArray valor = ops_.tempo.aleatorio16();
-        if (valor.size() != kTamanhoDaMarca) {
+        valor_ = ops_.tempo.aleatorio16();
+        if (valor_.size() != kTamanhoDaMarca) {
             return std::unexpected(erroMarcaInvalida());
         }
-        if (auto marcada = (*sessao)->criarMarca(valor); !marcada) {
+        if (auto marcada = (*sessao)->criarMarca(valor_); !marcada) {
             return std::unexpected(marcada.error());
         }
         temporarioNosso_ = true;   // a marca passou: o banco é nosso mesmo se foi reaproveitado
@@ -520,6 +538,7 @@ private:
     const CopiaGerada& copia_;
     AlvoDoDescarte alvo_;
     bool temporarioNosso_ = false;
+    QByteArray valor_;   // valor da linha da marca, gravado no banco e levado ao BancoDeTrabalho (NL-3.1d, 6c2)
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -564,6 +583,15 @@ Resultado<void> conferirSecao(SessaoDeLeitura& sessao, const EntradaDeCopia& ent
 }
 
 } // namespace
+
+Resultado<void> conferirCopiaNaPasta(ArquivosDaCopia& arquivos, const CopiaGerada& copia)
+{
+    auto conferida = abrirConferidaNaPasta(arquivos, copia);
+    if (!conferida) {
+        return std::unexpected(conferida.error());
+    }
+    return {};
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Funções públicas
@@ -665,7 +693,7 @@ Resultado<BancoDeTrabalho> restaurar(OperacoesDaRestauracao& operacoes, const Ca
         return std::unexpected(soltou.error());
     }
     return Resultado<BancoDeTrabalho>(std::in_place, BancoDeTrabalho::Chave{}, operacoes.consulta, operacoes.ddl,
-                                      operacoes.conexao, restauracao.alvo());
+                                      operacoes.conexao, restauracao.alvo(), restauracao.valorDaMarca());
 }
 
 Resultado<void> descartar(BancoDeTrabalho&& banco)

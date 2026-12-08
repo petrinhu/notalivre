@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Orquestração da migração (NL-3.1d, passos 0 a 10, ordens 6a3, 6a4 e 6b2). O fim devolve migracao.nao_implementado até o 6c,
-// com o banco real intacto e as travas soltas em todo caminho (T3).
+// Orquestração da migração (NL-3.1d, passos 0 a 11, ordens 6a3, 6a4, 6b2 e 6c2). O fim devolve migracao.nao_implementado até o
+// 6c3, com o banco real intacto e as travas soltas em todo caminho (T3).
 
 #include "nl/mid/persistencia/migracao_banco.h"
 
@@ -9,6 +9,7 @@
 #include "conferencia_ao_vivo.h"
 #include "entrada_do_estado.h"
 #include "preservacao_do_temporario.h"
+#include "pre_troca.h"
 
 #include <QByteArray>
 
@@ -26,6 +27,13 @@ namespace {
 
 template <typename T>
 using Passo = std::expected<T, RecusaDaMigracao>;
+
+// Dados do passo 2 que a pré-troca confere (NL-3.1d, 6c2): o catálogo do produto (N) e o nome do banco que o passo 2 viu.
+// Vão por parâmetro até a pré-troca; o PlanoDaMigracao fica como está.
+struct DadosDoPasso2 {
+    const CatalogoDeCopia& produto;
+    const QByteArray& banco;
+};
 
 // Estado de antes, lido nos passos 4 e 4a: o que a decisão precisa, sem a cópia.
 struct EstadoDeAntes {
@@ -378,10 +386,11 @@ Resultado<void> preservacaoDoTemporario(BancoDeTrabalho& banco, OperacoesDaMigra
     return conferirPreservacao(banco, operacoes.origem, operacoes.consulta, plano);
 }
 
-// Corpo de comBancoDeTrabalho (6b2): a prova e a C1 (P3), depois o passo 9 e o passo 10. O primeiro erro sai na hora.
+// Corpo de comBancoDeTrabalho (6b2 e 6c2): a prova e a C1 (P3), o passo 9, o passo 10 e a pré-troca (passo 11). O primeiro
+// erro sai na hora.
 Resultado<void> corpoDoTemporario(BancoDeTrabalho& banco, OperacoesDaMigracao& operacoes, OperacoesDaConferencia& conferencia,
                                   const CatalogoDeCopia& catalogoK, const CopiaGerada& copia, const PlanoDaMigracao& plano,
-                                  ObservadorDaMigracao& observador)
+                                  ObservadorDaMigracao& observador, const DadosDoPasso2& passo2)
 {
     if (auto provada = provaEConferenciaAoVivo(banco, conferencia, operacoes, catalogoK, copia, observador); !provada) {
         return std::unexpected(provada.error());
@@ -389,19 +398,22 @@ Resultado<void> corpoDoTemporario(BancoDeTrabalho& banco, OperacoesDaMigracao& o
     if (auto migrada = migracaoDoTemporario(banco, operacoes, plano, observador); !migrada) {
         return std::unexpected(migrada.error());
     }
-    return preservacaoDoTemporario(banco, operacoes, plano, observador);
+    if (auto preservada = preservacaoDoTemporario(banco, operacoes, plano, observador); !preservada) {
+        return std::unexpected(preservada.error());
+    }
+    return preTroca(operacoes, banco, copia, plano, passo2.banco, passo2.produto);
 }
 
 // Passo 2 (6a4) com o corpo do temporário (6b2): restaura, roda o corpo e descarta o temporário em todo caminho.
 Passo<void> provarEConferirAoVivo(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK, const CopiaGerada& copia,
-                                  const PlanoDaMigracao& plano, ObservadorDaMigracao& observador)
+                                  const PlanoDaMigracao& plano, const DadosDoPasso2& passo2, ObservadorDaMigracao& observador)
 {
     observador.chegou(PontoDaMigracao::P2);
     OperacoesDaRestauracao restauracao{operacoes.tempo, operacoes.conexao, operacoes.consulta, operacoes.ddl,
                                        operacoes.arquivos};
     OperacoesDaConferencia conferencia{operacoes.origem, operacoes.consulta, operacoes.arquivos};
     const auto provada = comBancoDeTrabalho(restauracao, catalogoK, copia, [&](BancoDeTrabalho& banco) -> Resultado<void> {
-        return corpoDoTemporario(banco, operacoes, conferencia, catalogoK, copia, plano, observador);
+        return corpoDoTemporario(banco, operacoes, conferencia, catalogoK, copia, plano, observador, passo2);
     });
     if (!provada) {
         return std::unexpected(recusaDe(provada.error()));
@@ -412,17 +424,17 @@ Passo<void> provarEConferirAoVivo(OperacoesDaMigracao& operacoes, const Catalogo
 // Passos 6 a 8 (NL-3.1d, 6a4): encadeia a geração (P1) e a prova com a conferência ao vivo (P2, P3 e passo 8). As travas
 // saem em migrarBanco; o temporário sai dentro de provarEConferirAoVivo.
 Passo<void> copiarERestaurar(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK, const PlanoDaMigracao& plano,
-                             ObservadorDaMigracao& observador)
+                             const DadosDoPasso2& passo2, ObservadorDaMigracao& observador)
 {
     auto copia = gerarCopiaDeK(operacoes, catalogoK, observador);
     if (!copia) {
         return std::unexpected(copia.error());
     }
-    return provarEConferirAoVivo(operacoes, catalogoK, *copia, plano, observador);
+    return provarEConferirAoVivo(operacoes, catalogoK, *copia, plano, passo2, observador);
 }
 
-// Passos 4 a 10 da ordem: decisão de nada a migrar, lugares, catálogo da versão k, anterior conhecido, plano (5c), a cópia
-// até a C1, a migração para N (9) e a preservação (10). O fim devolve migracao.nao_implementado até o 6c.
+// Passos 4 a 11 da ordem: decisão de nada a migrar, lugares, catálogo da versão k, anterior conhecido, plano (5c), a cópia
+// até a C1, a migração para N (9), a preservação (10) e a pré-troca (11). O fim devolve migracao.nao_implementado até o 6c3.
 Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto,
                                           const QByteArray& banco, ObservadorDaMigracao& observador)
 {
@@ -450,7 +462,8 @@ Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const 
     if (!plano) {
         return std::unexpected(plano.error());
     }
-    const auto copiado = copiarERestaurar(operacoes, *catalogoK, *plano, observador);
+    const DadosDoPasso2 passo2{produto, banco};
+    const auto copiado = copiarERestaurar(operacoes, *catalogoK, *plano, passo2, observador);
     if (!copiado) {
         return std::unexpected(copiado.error());
     }
