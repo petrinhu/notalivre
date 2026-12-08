@@ -19,16 +19,23 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <sstream>
+#include <string>
 #include <sys/types.h>
 
 #include <nl/base/erro.h>
 #include <nl/foundation/sql/consulta.h>
 #include <nl/foundation/sql/migrador.h>
+#include <nl/foundation/log/log.h>
 
 #include "adaptadores_copia.h"
 #include "banco_temporario.h"
 #include "fonte_de_tempo.h"
 #include "falsa_copia.h"
+#include "registro_da_migracao.h"
+
+#include <QJsonDocument>
+#include <QJsonObject>
 
 namespace mid = nl::mid::persistencia;
 namespace sql = nl::foundation::sql;
@@ -90,6 +97,7 @@ private slots:
     void familiaPelaVersao();
     void familiaPelaVersao_data();
     void dadosDaTrocaComInstanteDoServidor();
+    void camposDoEventoSoDaAllowlist();
 };
 
 void TstAdaptadoresCopia::semTextoDoServidorTrocaOTexto_data()
@@ -544,6 +552,24 @@ void TstAdaptadoresCopia::dadosDaTrocaComInstanteDoServidor()
                                "UTC_TIMESTAMP(), nome_da_copia = ? WHERE id = 1 AND valor = ?"));
     QVERIFY(texto.contains("troca_em = UTC_TIMESTAMP()"));
     QVERIFY(!texto.contains("NOW("));
+}
+
+// Campos do evento na linha do Log: só os seis da allowlist da migração e nenhum descarte (NL-3.1d, 6c4, ADR-0005 seção 3).
+void TstAdaptadoresCopia::camposDoEventoSoDaAllowlist()
+{
+    std::ostringstream destino;
+    nl::foundation::log::Log log{destino, "notalivre", nl::mid::persistencia::allowlistDaMigracao(),
+                                 nl::mid::persistencia::catalogoDeEventosDaMigracao()};
+    nl::mid::persistencia::RegistroEmLog registro{log};
+    registro.registrar(nl::mid::persistencia::EventoDaMigracao{nl::mid::persistencia::TipoDoEvento::Fim,
+                                                               QByteArray("migracao.anterior_divergente"), 1, 2, 2, 1200, 7});
+    const QJsonObject linha = QJsonDocument::fromJson(QByteArray::fromStdString(destino.str())).object();
+    QStringList nomes = linha.value(QStringLiteral("campos")).toObject().keys();
+    nomes.sort();
+    QCOMPARE(nomes, (QStringList{QStringLiteral("codigo"), QStringLiteral("duracaoMs"), QStringLiteral("tabelas"),
+                                 QStringLiteral("tamanhoBytes"), QStringLiteral("versaoAnterior"),
+                                 QStringLiteral("versaoNova")}));
+    QCOMPARE(static_cast<qint64>(log.descartados()), qint64{0});
 }
 
 QTEST_APPLESS_MAIN(TstAdaptadoresCopia)

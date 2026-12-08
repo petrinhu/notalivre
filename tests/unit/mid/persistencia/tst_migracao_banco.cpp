@@ -88,8 +88,8 @@ sql::Valor nulo() { return sql::Valor(sql::Nulo{}); }
 // Operações da migração sobre o mundo falso (NL-3.1d, 6c1; frentes da pré-troca no 6c2). As partes seguintes acrescentam frentes só aqui.
 mid::OperacoesDaMigracao operacoesDe(Mundo& mundo)
 {
-    return mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
-                                    mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops};
+    return mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
+                                    mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops};
 }
 
 // DROP do anterior com a tabela de itens sem o prefixo do lugar (NL-3.1d, 6c1; caso drop_do_anterior_sem_prefixo).
@@ -382,6 +382,10 @@ private slots:
     void erroNaTrocaReleOEstado();
     void descarteFalhaDepoisDaTrocaMantemOResultado_data();
     void descarteFalhaDepoisDaTrocaMantemOResultado();
+
+    // Eventos de log da migração (NL-3.1d, 6c4, DA-3.1d.15): sem caminho, nome nem valor.
+    void eventosSemCaminhoNomeOuValor_data();
+    void eventosSemCaminhoNomeOuValor();
 };
 
 void TstMigracaoBanco::semConfirmacaoNaoMigra()
@@ -777,6 +781,10 @@ void TstMigracaoBanco::estadoDeAntesDecideAntesDaCopia()
         QVERIFY(!mundo.ops.diario.join(QLatin1Char(' ')).contains(QStringLiteral("arquivo:novo"))
                 && !mundo.ops.diario.join(QLatin1Char(' ')).contains(QStringLiteral("ddl:"))
                 && !mundo.ops.diario.join(QLatin1Char(' ')).contains(QStringLiteral("sessao:")));
+    }
+    if (caso == "nada_a_migrar") {
+        // Nada a migrar não registra evento (NL-3.1d, 6c4, DA-3.1d.15): a lista de eventos fica vazia.
+        QVERIFY2(mundo.ops.eventos.isEmpty(), "nada a migrar não registra evento");
     }
 }
 
@@ -1795,6 +1803,51 @@ void TstMigracaoBanco::descarteFalhaDepoisDaTrocaMantemOResultado()
     QCOMPARE(textoDaMigracao(resultado), esperado);
     QCOMPARE(entradasComPrefixo(mundo.ops.diario, QStringLiteral("real:resultado:")), (QStringList{gravado}));
     QVERIFY(mundo.ops.travas.empty());
+}
+
+void TstMigracaoBanco::eventosSemCaminhoNomeOuValor_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::addColumn<QString>("esperado");
+    QTest::newRow("migrado") << QByteArray("migrado")
+                             << QStringLiteral("migracao.fim codigo= versaoAnterior=1 versaoNova=2 tabelas=2 tamanhoBytes={tamanho} duracaoMs=7");
+    QTest::newRow("recusa_na_preservacao") << QByteArray("recusa_na_preservacao")
+                                           << QStringLiteral("migracao.recusa codigo=migracao.preservacao_divergente versaoAnterior=1 versaoNova=2 tabelas=2 tamanhoBytes={tamanho} duracaoMs=7");
+    QTest::newRow("anterior_retido") << QByteArray("anterior_retido")
+                                     << QStringLiteral("migracao.fim codigo=migracao.anterior_divergente versaoAnterior=1 versaoNova=2 tabelas=2 tamanhoBytes={tamanho} duracaoMs=7");
+}
+
+// Três linhas de migração (NL-3.1d, 6c4): o evento leva só código, versões, contagens, tamanho e duração. Nenhum nome,
+// caminho, SHA-256 da cópia nem valor de linha aparece nele (ADR-0005, seção 1; C2).
+void TstMigracaoBanco::eventosSemCaminhoNomeOuValor()
+{
+    QFETCH(QByteArray, caso);
+    QFETCH(QString, esperado);
+    Mundo mundo;
+    realEmK1(mundo);
+    ObservadorFalso observador{mundo.ops};
+    if (caso == "recusa_na_preservacao") {
+        mundo.ops.alterarNaMigracaoParaN = [](std::vector<Tabela>& tabelas) {
+            if (Tabela* itens = tabelaNoTemporario(tabelas, "t_itens"); itens != nullptr) {
+                itens->linhas[0][1] = sql::Valor(QByteArray("trocada"));
+            }
+        };
+    } else if (caso == "anterior_retido") {
+        observador.mudaEm = mid::PontoDaMigracao::P7;
+        observador.mudanca = [](FalsaOperacoes& ops) { ops.tabelaOrigem("t_itens")->linhas[0][1] = sql::Valor(QByteArray("trocada")); };
+    }
+    auto operacoes = operacoesDe(mundo);
+    static_cast<void>(mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador));
+    const QString tamanho = QString::number(mundo.ops.tamanhoDaUltimaCopia());
+    const QString esperadoComTamanho = QString(esperado).replace(QStringLiteral("{tamanho}"), tamanho);
+    QCOMPARE(mundo.ops.eventos.join(QLatin1Char('|')), esperadoComTamanho);
+    const QString todos = mundo.ops.eventos.join(QLatin1Char('|'));
+    const QByteArray copia = mundo.ops.arquivos.empty() ? QByteArray() : mundo.ops.arquivos.begin()->second;
+    QVERIFY2(!todos.contains(QStringLiteral("notalivre_produto")), "o evento não leva o nome do banco");
+    QVERIFY2(!todos.contains(QStringLiteral("copia-")), "o evento não leva o nome da cópia");
+    QVERIFY2(!todos.contains(QLatin1Char('/')), "o evento não leva caminho");
+    QVERIFY2(!todos.contains(QString::fromLatin1(sha256(copia).toHex())), "o evento não leva o SHA-256 da cópia");
+    QVERIFY2(!todos.contains(QStringLiteral("alfa")), "o evento não leva valor de linha");
 }
 
 QTEST_APPLESS_MAIN(TstMigracaoBanco)

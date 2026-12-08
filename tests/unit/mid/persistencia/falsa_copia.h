@@ -539,9 +539,14 @@ class FalsaOperacoes final : public mid::FonteDeTempo,
                              public mid::VersoesDosCofres,
                              public mid::PosseDasTravas,
                              public mid::TrocaNoTemporario,
-                             public mid::TrocaNoReal {
+                             public mid::TrocaNoReal,
+                             public mid::RegistroDaMigracao,
+                             public mid::RelogioDaMigracao {
 public:
     QStringList diario;
+    // Registro e relógio da migração (NL-3.1d, 6c4): cada evento vira texto, na ordem, com o nome que o tipo dá.
+    QStringList eventos;
+    std::int64_t relogioMs = 1000;   // cada leitura devolve o valor e soma 7: o par de leituras do fluxo dá 7 ms
     QByteArray conexao = QByteArray("notalivre_produto");
     // Troca no real (NL-3.1d, 6c3): ganchos de cada passo, opt-in; o padrão é o caminho feliz. Os de depois da gravação só
     // valem depois de um troca:gravar: no diário.
@@ -1018,6 +1023,28 @@ public:
         ++sessoesAbertas;   // NL-3.1d, 6c3: o destrutor da sessão subtrai (decisão 6)
         return sessao;
     }
+
+    // RegistroDaMigracao (NL-3.1d, 6c4): o nome vem do tipo; os campos saem como no formato esperado pelo teste.
+    void registrar(const mid::EventoDaMigracao& evento) noexcept override
+    {
+        const QString nome = evento.tipo == mid::TipoDoEvento::Fim ? QStringLiteral("migracao.fim")
+                                                                   : QStringLiteral("migracao.recusa");
+        eventos.append(QStringLiteral("%1 codigo=%2 versaoAnterior=%3 versaoNova=%4 tabelas=%5 tamanhoBytes=%6 duracaoMs=%7")
+                           .arg(nome, QString::fromUtf8(evento.codigo), QString::number(evento.versaoAnterior),
+                                QString::number(evento.versaoNova), QString::number(evento.tabelas),
+                                QString::number(evento.tamanhoBytes), QString::number(evento.duracaoMs)));
+    }
+
+    // RelogioDaMigracao (NL-3.1d, 6c4): começa em 1000 e soma 7 a cada leitura.
+    std::int64_t agoraMs() override
+    {
+        const std::int64_t atual = relogioMs;
+        relogioMs += 7;
+        return atual;
+    }
+
+    // Tamanho da única cópia publicada no mundo (zero se não houve cópia).
+    qint64 tamanhoDaUltimaCopia() const { return arquivos.empty() ? 0 : arquivos.begin()->second.size(); }
 
     // ArquivosDaCopia
     mid::Resultado<std::unique_ptr<mid::SaidaCopia>> abrirArquivoNovo(const mid::NomeDaCopia& nome) override

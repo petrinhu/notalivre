@@ -126,7 +126,7 @@ endforeach()
 # fonte de tempo. Um teste no CTest por slot (mid.persistencia.adaptadores.<slot>), sem vírgula no nome (L-45).
 add_executable(tst_adaptadores_copia tst_adaptadores_copia.cpp)
 target_include_directories(tst_adaptadores_copia PRIVATE ${CMAKE_SOURCE_DIR}/src/mid/persistencia)
-target_link_libraries(tst_adaptadores_copia PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_warnings)
+target_link_libraries(tst_adaptadores_copia PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_foundation_log nl_warnings)
 
 foreach(nome IN ITEMS
     semTextoDoServidorTrocaOTexto
@@ -141,7 +141,8 @@ foreach(nome IN ITEMS
     dadosDaTrocaComInstanteDoServidor
     trocaSoComOLiteralDoPar
     esperaDoRenameViraTrocaOcupada
-    resultadoRegravadoComOMesmoValorConfere)
+    resultadoRegravadoComOMesmoValorConfere
+    camposDoEventoSoDaAllowlist)
     nl_registra_teste_qt(NAME mid.persistencia.adaptadores.${nome} COMMAND tst_adaptadores_copia ${nome})
     set_tests_properties(mid.persistencia.adaptadores.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
@@ -163,7 +164,7 @@ endforeach()
 # sem vírgula no nome (L-45).
 add_executable(tst_migracao_banco tst_migracao_banco.cpp)
 target_include_directories(tst_migracao_banco PRIVATE ${CMAKE_SOURCE_DIR}/src/mid/persistencia)
-target_link_libraries(tst_migracao_banco PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_warnings)
+target_link_libraries(tst_migracao_banco PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_foundation_log nl_warnings)
 
 foreach(nome IN ITEMS
     semConfirmacaoNaoMigra
@@ -199,7 +200,8 @@ foreach(nome IN ITEMS
     migracaoPreservaIdDeLinha
     preservacaoDivergenteNaoTroca
     preservacaoLeORealNumaTransacaoNova
-    estruturaDeNConferida)
+    estruturaDeNConferida
+    eventosSemCaminhoNomeOuValor)
     nl_registra_teste_qt(NAME mid.persistencia.migracao.${nome} COMMAND tst_migracao_banco ${nome})
     set_tests_properties(mid.persistencia.migracao.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()

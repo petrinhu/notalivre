@@ -14,6 +14,7 @@
 
 #include <QByteArray>
 
+#include <cstdint>
 #include <expected>
 #include <memory>
 #include <optional>
@@ -102,8 +103,37 @@ public:
                                                                   ResultadoPosTroca resultado) = 0;
 };
 
-/// Operações da migração: as seis frentes de hoje, mais o estado real, os cofres, as frentes da pré-troca (6c2) e a troca
-/// no real (6c3), por referência.
+/// Tipo do evento de log da migração (NL-3.1d, 6c4, DA-3.1d.15): fim (com ou sem aviso) ou recusa.
+enum class TipoDoEvento { Fim, Recusa };
+
+/// Evento de log da migração (NL-3.1d, 6c4, ADR-0005 seção 1): só inteiros e o código estável do Erro. Nenhum texto livre,
+/// nome, caminho, SHA-256 ou valor entra aqui.
+struct EventoDaMigracao {
+    TipoDoEvento tipo;
+    QByteArray codigo;
+    int versaoAnterior = 0;
+    int versaoNova = 0;
+    qint64 tabelas = 0;
+    qint64 tamanhoBytes = 0;
+    qint64 duracaoMs = 0;
+};
+
+/// Frente do registro de eventos da migração (NL-3.1d, 6c4, 1 método). No produto é o adaptador sobre o Log da Foundation.
+class RegistroDaMigracao {
+public:
+    virtual ~RegistroDaMigracao() = default;
+    virtual void registrar(const EventoDaMigracao& evento) noexcept = 0;
+};
+
+/// Relógio da duração da migração (NL-3.1d, 6c4, 1 método): milissegundos de um relógio monotônico, injetado.
+class RelogioDaMigracao {
+public:
+    virtual ~RelogioDaMigracao() = default;
+    [[nodiscard]] virtual std::int64_t agoraMs() = 0;
+};
+
+/// Operações da migração: as seis frentes de hoje, mais o estado real, os cofres, as frentes da pré-troca (6c2), a troca
+/// no real (6c3) e o registro e o relógio dos eventos (6c4), por referência.
 struct OperacoesDaMigracao {
     FonteDeTempo& tempo;
     ConexaoDoBancoReal& conexao;
@@ -116,6 +146,8 @@ struct OperacoesDaMigracao {
     PosseDasTravas& posse;
     TrocaNoTemporario& trocaNoTemporario;
     TrocaNoReal& trocaNoReal;
+    RegistroDaMigracao& registro;
+    RelogioDaMigracao& relogio;
 };
 
 /// Recusa com o instante de vencimento, que não cabe no Erro (molde de LugaresOcupados do passo 3).
