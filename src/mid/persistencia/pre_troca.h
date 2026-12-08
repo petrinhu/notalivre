@@ -13,6 +13,13 @@
 
 namespace nl::mid::persistencia {
 
+/// Dados do passo 2 que a pré-troca confere (NL-3.1d, 6c2; privado do Mid, nunca no cabeçalho público): o catálogo do produto
+/// (N) e o nome do banco que o passo 2 viu. Vão por parâmetro desde passosDeEstado; o PlanoDaMigracao fica como está.
+struct DadosDoPasso2 {
+    const CatalogoDeCopia& produto;
+    const QByteArray& banco;
+};
+
 /// Conferência do real contra o que o passo 2 viu (NL-3.1d, 6c2; a troca do 6c3 a repete antes do RENAME): a conexão ainda
 /// está no banco do passo 2 (migracao.banco_trocado) e o banco ainda tem k migrações (migracao.versao_mudou; nl_migracao
 /// vazia também é mudança de versão). Só leitura, sem transação: a leitura de origem é a de lerMigracoesOrigem.

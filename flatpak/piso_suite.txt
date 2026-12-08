@@ -1,4 +1,5 @@
 541
+# NL-3.1d, passo 6c2b (G, ESTIMADO; o próximo run mede): +0 entradas de CTest (a linha nova de versao_maior entra em tst_migracao_banco, entrada que já existia, sem guarda NL_FLATPAK_BUILD): 541 -> 541.
 # NL-3.1d, passo 6c2 (G, ESTIMADO; o próximo run mede): +7 entradas de CTest que rodam no Flatpak (as seis novas de tst_migracao_banco e dadosDaTrocaComInstanteDoServidor de tst_adaptadores_copia, sem guarda NL_FLATPAK_BUILD): 534 -> 541.
 # NL-3.1d, passo 6c1 (G, ESTIMADO; o próximo run mede): +2 entradas de CTest que rodam no Flatpak (ehDdlDoRealAceitaSoOsLiterais e trocaSemLiteralDoParRecusaAntesDaCopia, sem guarda NL_FLATPAK_BUILD): 532 -> 534.
 # NL-3.1d, passo 6b2 (G, ESTIMADO; o próximo run mede): +4 entradas de CTest que rodam no Flatpak (as quatro novas de tst_migracao_banco, sem guarda NL_FLATPAK_BUILD): 528 -> 532.

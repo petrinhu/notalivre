@@ -349,7 +349,7 @@ Resultado<qint64> SessaoSqlDeEscrita::atualizarMigracao(const nl::foundation::sq
 
 TrocaSqlNoTemporario::TrocaSqlNoTemporario(AbrirConexaoPeloNome abrir) : abrir_(std::move(abrir)) {}
 
-// Valor da linha da marca do banco reservado pedido. Sem linha, devolve vazio: a pré-troca o recusa como divergente.
+// Valor da linha da marca do banco reservado pedido. Sem linha, ou sem coluna valor, é migracao.marca_divergente (6c2b).
 Resultado<QByteArray> TrocaSqlNoTemporario::lerValorDaMarca(BancoReservado banco)
 {
     auto conexao = abrir_(nomeDoBanco(banco));
@@ -363,8 +363,8 @@ Resultado<QByteArray> TrocaSqlNoTemporario::lerValorDaMarca(BancoReservado banco
     if (!linhas) {
         return std::unexpected(semTextoDoServidor(linhas.error()));
     }
-    if (linhas->isEmpty()) {
-        return QByteArray();
+    if (linhas->isEmpty() || linhas->first().isEmpty()) {
+        return std::unexpected(erroMarcaDivergente());
     }
     const auto* valor = std::get_if<QByteArray>(&linhas->first().at(0));
     return valor != nullptr ? *valor : QByteArray();

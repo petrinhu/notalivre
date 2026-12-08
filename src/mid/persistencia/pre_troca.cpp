@@ -54,7 +54,7 @@ Resultado<void> conferirPosseDasTravas(PosseDasTravas& posse)
     return {};
 }
 
-// Valor relido da linha da marca contra o da memória. Linha apagada relê vazio, que nunca é igual aos 16 bytes da memória.
+// Valor relido da linha da marca contra o da memória. Linha ausente ou sem coluna já sai do adaptador como migracao.marca_divergente.
 Resultado<void> conferirMarcaDoTemporario(TrocaNoTemporario& frente, const BancoDeTrabalho& banco)
 {
     const auto valor = frente.lerValorDaMarca(banco.reservado());
@@ -73,34 +73,52 @@ Resultado<void> gravarDadosDaTroca(TrocaNoTemporario& frente, const BancoDeTraba
     return frente.gravarDadosDaTroca(banco.reservado(), banco.valorDaMarca(), dados);
 }
 
-} // namespace
-
-Resultado<void> conferirRealComoNoPasso2(OperacoesDaMigracao& operacoes, const QByteArray& bancoDoPasso2, int versaoK,
-                                         const CatalogoDeCopia& produto)
+// Átomo de leitura (6c2b): a conexão ainda está no banco do passo 2. Diferente dá migracao.banco_trocado.
+Resultado<void> conferirBancoDoReal(OperacoesDaMigracao& operacoes, const DadosDoPasso2& passo2)
 {
     const auto banco = operacoes.conexao.bancoDaConexaoReal();
     if (!banco) {
         return std::unexpected(banco.error());
     }
-    if (*banco != bancoDoPasso2) {
+    if (*banco != passo2.banco) {
         return std::unexpected(erroBancoTrocado());
     }
+    return {};
+}
+
+// Átomo de leitura (6c2b): o real tem k migrações. nl_migracao vazia é mudança de versão, não banco novo (decisão do CTO,
+// 6c2), e recusa antes de migracoesDoBanco. Tamanho diferente de k também é mudança. Erro de leitura sai como veio.
+// O terceiro parâmetro é a divergência nomeada do relatório: o catálogo de N vem do DadosDoPasso2.
+Resultado<void> conferirVersaoDoReal(OperacoesDaMigracao& operacoes, int versaoK, const DadosDoPasso2& passo2)
+{
     const auto linhas = operacoes.origem.lerMigracoesOrigem();
     if (!linhas) {
         return std::unexpected(linhas.error());
     }
-    const auto migracoes = sql::migracoesDoBanco(*linhas, produto.migracoes);
+    if (linhas->empty()) {
+        return std::unexpected(erroVersaoMudou());
+    }
+    const auto migracoes = sql::migracoesDoBanco(*linhas, passo2.produto.migracoes);
     if (!migracoes) {
-        // Sem nenhuma migração no banco (nl_migracao vazia) é mudança de versão, não banco novo (decisão do CTO, 6c2).
-        if (migracoes.error().codigo() == "copia.banco_sem_schema") {
-            return std::unexpected(erroVersaoMudou());
-        }
         return std::unexpected(migracoes.error());
     }
     if (static_cast<int>(migracoes->size()) != versaoK) {
         return std::unexpected(erroVersaoMudou());
     }
     return {};
+}
+
+} // namespace
+
+// Composta (6c2b): só chama os dois átomos, nesta ordem, com os mesmos chamadores de antes.
+Resultado<void> conferirRealComoNoPasso2(OperacoesDaMigracao& operacoes, const QByteArray& bancoDoPasso2, int versaoK,
+                                         const CatalogoDeCopia& produto)
+{
+    const DadosDoPasso2 passo2{produto, bancoDoPasso2};
+    if (auto banco = conferirBancoDoReal(operacoes, passo2); !banco) {
+        return std::unexpected(banco.error());
+    }
+    return conferirVersaoDoReal(operacoes, versaoK, passo2);
 }
 
 Resultado<void> preTroca(OperacoesDaMigracao& operacoes, const BancoDeTrabalho& banco, const CopiaGerada& copia,

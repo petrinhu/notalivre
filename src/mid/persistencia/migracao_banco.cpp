@@ -28,13 +28,6 @@ namespace {
 template <typename T>
 using Passo = std::expected<T, RecusaDaMigracao>;
 
-// Dados do passo 2 que a pré-troca confere (NL-3.1d, 6c2): o catálogo do produto (N) e o nome do banco que o passo 2 viu.
-// Vão por parâmetro até a pré-troca; o PlanoDaMigracao fica como está.
-struct DadosDoPasso2 {
-    const CatalogoDeCopia& produto;
-    const QByteArray& banco;
-};
-
 // Estado de antes, lido nos passos 4 e 4a: o que a decisão precisa, sem a cópia.
 struct EstadoDeAntes {
     EstadoDoBanco estado;
@@ -435,9 +428,11 @@ Passo<void> copiarERestaurar(OperacoesDaMigracao& operacoes, const CatalogoDeCop
 
 // Passos 4 a 11 da ordem: decisão de nada a migrar, lugares, catálogo da versão k, anterior conhecido, plano (5c), a cópia
 // até a C1, a migração para N (9), a preservação (10) e a pré-troca (11). O fim devolve migracao.nao_implementado até o 6c3.
-Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto,
-                                          const QByteArray& banco, ObservadorDaMigracao& observador)
+Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const DadosDoPasso2& passo2,
+                                          ObservadorDaMigracao& observador)
 {
+    const CatalogoDeCopia& produto = passo2.produto;
+    const QByteArray& banco = passo2.banco;
     const auto antes = lerEstadoDeAntes(operacoes, produto, banco);
     if (!antes) {
         return std::unexpected(antes.error());
@@ -462,7 +457,6 @@ Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const 
     if (!plano) {
         return std::unexpected(plano.error());
     }
-    const DadosDoPasso2 passo2{produto, banco};
     const auto copiado = copiarERestaurar(operacoes, *catalogoK, *plano, passo2, observador);
     if (!copiado) {
         return std::unexpected(copiado.error());
@@ -496,6 +490,8 @@ std::expected<ResultadoDaMigracao, RecusaDaMigracao> migrarBanco(OperacoesDaMigr
         return std::unexpected(recusaDe(erroDaMigracao("migracao.nome_reservado",
                                                        "o banco da conexão usa um nome reservado do app")));
     }
+    // Dados do passo 2 (produto e banco visto) que a pré-troca confere, sem I/O (6c2b).
+    const DadosDoPasso2 passo2{produto, *banco};
     // Passo 3: a base, depois a migração em curso. Se a segunda falha, a base sai e o erro dela é o devolvido.
     const auto base = operacoes.conexao.travar(Trava::BaseDoMigrador);
     if (!base) {
@@ -509,7 +505,7 @@ std::expected<ResultadoDaMigracao, RecusaDaMigracao> migrarBanco(OperacoesDaMigr
     // Só os passos ficam no try: a exceção deles solta as duas travas antes de sair (T3). A soltura normal vem depois.
     std::optional<Passo<ResultadoDaMigracao>> resultado;
     try {
-        resultado.emplace(passosDeEstado(operacoes, produto, *banco, observador));
+        resultado.emplace(passosDeEstado(operacoes, passo2, observador));
     } catch (...) {
         soltarTravasNaExcecao(operacoes);
         throw;
