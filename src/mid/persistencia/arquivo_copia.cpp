@@ -71,10 +71,24 @@ nl::base::Erro erroDeCopiaInseguro()
                           "a cópia não é um arquivo regular próprio do usuário");
 }
 
+nl::base::Erro erroDeCopiaAusente()
+{
+    return nl::base::Erro("copia.ausente", std::nullopt, "a cópia não está mais na pasta");
+}
+
+// Falha de renameat2 ou de unlinkat sobre o nome da cópia: ENOENT é a cópia que saiu da pasta depois da conferência.
+nl::base::Erro erroDeMudancaDoNome(int codigoDoSistema)
+{
+    if (codigoDoSistema == ENOENT) {
+        return erroDeCopiaAusente();
+    }
+    return erroDeGravacao(codigoDoSistema);
+}
+
 nl::base::Erro erroDeAberturaDaCopia(int codigoDoSistema)
 {
     if (codigoDoSistema == ENOENT) {
-        return nl::base::Erro("copia.ausente", std::nullopt, "a cópia não está mais na pasta");
+        return erroDeCopiaAusente();
     }
     if (codigoDoSistema == ELOOP) {
         return erroDeCopiaInseguro();
@@ -197,12 +211,13 @@ int renomearSemSobrescrever(int descritorDaPasta, const std::string& de, const s
     return errno;
 }
 
-// Abre o nome sem seguir link (O_NOFOLLOW), confere por fstat que é arquivo regular do dono com um vínculo só, e fecha o
-// descritor em todo caminho. Devolve a identidade do inode.
+// Abre o nome com O_PATH e O_NOFOLLOW, sem ler o arquivo: modo 000, FIFO e dispositivo não travam nem falham na conferência.
+// O fstat no descritor O_PATH confere o tipo (um link aberto assim é S_IFLNK, que cai em não regular), o dono e um vínculo
+// só. Fecha o descritor em todo caminho. Devolve a identidade do inode.
 std::expected<IdentidadeDaEntrada, nl::base::Erro> conferirEntradaRegularDoDono(int descritorDaPasta,
                                                                                 const std::string& nome)
 {
-    const int descritor = ::openat(descritorDaPasta, nome.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    const int descritor = ::openat(descritorDaPasta, nome.c_str(), O_PATH | O_NOFOLLOW | O_CLOEXEC);
     if (descritor < 0) {
         return std::unexpected(erroDeAberturaDaCopia(errno));
     }
@@ -216,16 +231,41 @@ std::expected<IdentidadeDaEntrada, nl::base::Erro> conferirEntradaRegularDoDono(
     return IdentidadeDaEntrada{estado.st_dev, estado.st_ino};
 }
 
-// Repete a conferência do inode sem seguir link, logo antes da mudança do nome. Qualquer diferença ou erro recusa.
+// Repete a conferência do inode sem seguir link, logo antes da mudança do nome. ENOENT é a cópia que saiu da pasta; outro
+// erro ou identidade diferente recusa como inseguro.
 std::expected<void, nl::base::Erro> mesmaEntrada(int descritorDaPasta, const std::string& nome,
                                                  IdentidadeDaEntrada esperada)
 {
     struct stat atual{};
-    if (::fstatat(descritorDaPasta, nome.c_str(), &atual, AT_SYMLINK_NOFOLLOW) != 0 ||
-        atual.st_dev != esperada.dispositivo || atual.st_ino != esperada.inode) {
+    if (::fstatat(descritorDaPasta, nome.c_str(), &atual, AT_SYMLINK_NOFOLLOW) != 0) {
+        if (errno == ENOENT) {
+            return std::unexpected(erroDeCopiaAusente());
+        }
+        return std::unexpected(erroDeCopiaInseguro());
+    }
+    if (atual.st_dev != esperada.dispositivo || atual.st_ino != esperada.inode) {
         return std::unexpected(erroDeCopiaInseguro());
     }
     return {};
+}
+
+// Nome novo da cópia com R: o nome sem .nlcopia, mais -R e o instante de saída, mais .nlcopia. O nome sai conferido com
+// lerNomeDaCopia (com R e saída presente) antes de qualquer troca; senão, nada é mudado. O chamador já validou que `nome`
+// é do padrão e não tem R. Esta conferência é defesa: a função pública já lê `nome` sem R, e um time_point representável
+// em ns do system_clock (1677 a 2262) dá ano de quatro dígitos. Só dispara se textoDoInstanteUtc devolver texto com ano
+// fora de quatro dígitos, caso que a função pública não alcança.
+std::expected<QByteArray, nl::base::Erro> nomeComR(const QByteArray& nome,
+                                                   std::chrono::system_clock::time_point saida)
+{
+    QByteArray novo = nome.chopped(kSufixoDaCopia.size());
+    novo += kSeparadorDeR;
+    novo += textoDoInstanteUtc(saida);
+    novo += kSufixoDaCopia;
+    const std::optional<NomeDaCopiaLido> conferido = lerNomeDaCopia(novo);
+    if (!conferido || !conferido->saidaDoAnterior) {
+        return std::unexpected(erroDeNomeForaDoPadrao());
+    }
+    return novo;
 }
 
 // Ordem crescente de bytes sem sinal (o char do Qt é com sinal em algumas plataformas).
@@ -235,6 +275,15 @@ bool antesEmBytes(const QByteArray& a, const QByteArray& b)
         return static_cast<unsigned char>(x) < static_cast<unsigned char>(y);
     });
 }
+
+// Fecha o DIR de fdopendir. Functor em vez de decltype(&closedir): o atributo __nonnull da função de C dispara
+// -Wignored-attributes como argumento de template, e o build é com -Werror.
+struct FechaDiretorio {
+    void operator()(DIR* diretorio) const noexcept
+    {
+        static_cast<void>(::closedir(diretorio));
+    }
+};
 
 // Confere que o descritor é arquivo regular do dono do processo (fstat, depois do O_NOFOLLOW da abertura).
 std::expected<void, nl::base::Erro> conferirRegularDoDono(int descritor)
@@ -424,19 +473,18 @@ std::expected<std::vector<QByteArray>, nl::base::Erro> listarCopias(const PastaC
     if (descritor < 0) {
         return std::unexpected(erroDeLeituraDaPasta());
     }
-    DIR* diretorio = ::fdopendir(descritor);
-    if (diretorio == nullptr) {
+    // O unique_ptr fecha o DIR em toda saída, inclusive a de bad_alloc no emplace_back ou no sort.
+    std::unique_ptr<DIR, FechaDiretorio> diretorio(::fdopendir(descritor));
+    if (!diretorio) {
         ::close(descritor);
         return std::unexpected(erroDeLeituraDaPasta());
     }
     std::vector<QByteArray> nomes;
     for (;;) {
         errno = 0;
-        const struct dirent* entrada = ::readdir(diretorio);
+        const struct dirent* entrada = ::readdir(diretorio.get());
         if (entrada == nullptr) {
-            const bool falhou = errno != 0;
-            static_cast<void>(::closedir(diretorio));
-            if (falhou) {
+            if (errno != 0) {
                 return std::unexpected(erroDeLeituraDaPasta());
             }
             break;
@@ -450,6 +498,8 @@ std::expected<std::vector<QByteArray>, nl::base::Erro> listarCopias(const PastaC
     return nomes;
 }
 
+// Janela residual, declarada (decisão 12 da ordem do passo 7; ADR-0010 do passo 13): entre o último fstatat e a troca do
+// nome, só um processo do próprio usuário, com acesso à pasta 0700 dele, pode trocar a entrada. Não é tratada aqui.
 std::expected<QByteArray, nl::base::Erro> renomearCopiaComR(const PastaCopias& pasta, const QByteArray& nome,
                                                            std::chrono::system_clock::time_point saida)
 {
@@ -462,26 +512,27 @@ std::expected<QByteArray, nl::base::Erro> renomearCopiaComR(const PastaCopias& p
     if (!identidade) {
         return std::unexpected(identidade.error());
     }
-    // O nome novo sai pronto antes da última conferência: nada entre mesmaEntrada e o renameat2.
-    QByteArray novo = nome.chopped(kSufixoDaCopia.size());
-    novo += kSeparadorDeR;
-    novo += textoDoInstanteUtc(saida);
-    novo += kSufixoDaCopia;
+    auto novo = nomeComR(nome, saida);
+    if (!novo) {
+        return std::unexpected(novo.error());
+    }
+    // A conversão sai antes da última conferência: entre mesmaEntrada e o renameat2 não há mais nada a fazer.
+    const std::string para = novo->toStdString();
     if (auto seguro = mesmaEntrada(pasta.descritor(), de, *identidade); !seguro) {
         return std::unexpected(seguro.error());
     }
-    const int codigo = renomearSemSobrescrever(pasta.descritor(), de, novo.toStdString());
+    const int codigo = renomearSemSobrescrever(pasta.descritor(), de, para);
     if (codigo == EEXIST) {
         return std::unexpected(nl::base::Erro("copia.destino_existe", std::nullopt,
                                               "já existe uma cópia com esse nome; nada foi mudado"));
     }
     if (codigo != 0) {
-        return std::unexpected(erroDeGravacao(codigo));
+        return std::unexpected(erroDeMudancaDoNome(codigo));
     }
     if (::fsync(pasta.descritor()) != 0) {
         return std::unexpected(erroDeGravacao(errno));
     }
-    return novo;
+    return *novo;
 }
 
 std::expected<void, nl::base::Erro> conferirCopia(const PastaCopias& pasta, const QByteArray& nome)
@@ -496,6 +547,8 @@ std::expected<void, nl::base::Erro> conferirCopia(const PastaCopias& pasta, cons
     return {};
 }
 
+// Janela residual, declarada (decisão 12 da ordem do passo 7; ADR-0010 do passo 13): entre o último fstatat e o unlinkat,
+// só um processo do próprio usuário, com acesso à pasta 0700 dele, pode trocar a entrada. Não é tratada aqui.
 std::expected<void, nl::base::Erro> removerCopia(const PastaCopias& pasta, const QByteArray& nome)
 {
     if (!lerNomeDaCopia(nome)) {
@@ -510,7 +563,7 @@ std::expected<void, nl::base::Erro> removerCopia(const PastaCopias& pasta, const
         return std::unexpected(seguro.error());
     }
     if (::unlinkat(pasta.descritor(), alvo.c_str(), 0) != 0) {
-        return std::unexpected(erroDeGravacao(errno));
+        return std::unexpected(erroDeMudancaDoNome(errno));
     }
     if (::fsync(pasta.descritor()) != 0) {
         return std::unexpected(erroDeGravacao(errno));

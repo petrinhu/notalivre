@@ -124,19 +124,28 @@ abrirCopiaParaLeitura(const PastaCopias& pasta, const NomeDaCopia& nome)
 [[nodiscard]] std::expected<std::vector<QByteArray>, nl::base::Erro> listarCopias(const PastaCopias& pasta);
 
 /// Renomeia a cópia `nome` (do padrão, sem R) para o nome com R do instante `saida`, sem sobrescrever. Devolve o nome
-/// novo. Erros: copia.nome_fora_do_padrao, copia.ausente, copia.arquivo_inseguro, copia.destino_existe, copia.gravacao,
-/// copia.sem_espaco; nenhum leva caminho.
+/// novo. Erros, todos sem caminho:
+/// - copia.nome_fora_do_padrao: o nome não é do padrão, já tem R, ou o nome novo não sai no padrão; nada muda.
+/// - copia.ausente: a cópia saiu da pasta; nada muda.
+/// - copia.arquivo_inseguro: não é arquivo regular do dono com um vínculo só, ou a entrada trocou de inode; nada muda.
+/// - copia.leitura: falha ao abrir o nome para a conferência (que não seja ENOENT); nada muda.
+/// - copia.destino_existe: já existe cópia com o nome novo; nada muda.
+/// - copia.sem_espaco (ENOSPC ou EDQUOT) ou copia.gravacao (qualquer outra falha da troca, EINVAL inclusive); nada muda.
+/// - fsync da pasta que falha depois da troca: copia.sem_espaco ou copia.gravacao, com a troca feita; o nome novo fica.
 [[nodiscard]] std::expected<QByteArray, nl::base::Erro> renomearCopiaComR(const PastaCopias& pasta,
                                                                          const QByteArray& nome,
                                                                          std::chrono::system_clock::time_point saida);
 
-/// Só leitura: confere que `nome` é uma cópia do padrão (com ou sem R) e arquivo regular do dono, sem mudar nada.
-/// Erros: copia.nome_fora_do_padrao, copia.ausente, copia.arquivo_inseguro.
+/// Só leitura: confere que `nome` é uma cópia do padrão (com ou sem R) e arquivo regular do dono com um vínculo só, sem
+/// mudar nada. Erros, todos sem caminho: copia.nome_fora_do_padrao, copia.ausente, copia.arquivo_inseguro e
+/// copia.leitura (falha ao abrir o nome para a conferência que não seja ENOENT).
 [[nodiscard]] std::expected<void, nl::base::Erro> conferirCopia(const PastaCopias& pasta, const QByteArray& nome);
 
 /// Remove a cópia `nome` só se for do padrão (com ou sem R) e arquivo regular do dono com um vínculo só, conferido de
-/// novo logo antes. Nunca segue link. Erros: copia.nome_fora_do_padrao, copia.ausente, copia.arquivo_inseguro,
-/// copia.gravacao.
+/// novo logo antes. Nunca segue link. Erros, todos sem caminho: copia.nome_fora_do_padrao, copia.ausente,
+/// copia.arquivo_inseguro, copia.leitura (falha ao abrir o nome para a conferência que não seja ENOENT), copia.gravacao
+/// ou copia.sem_espaco (falha do unlinkat, pelo mesmo mapeamento de erroDeGravacao). Se o fsync da pasta falha depois do
+/// unlinkat, o erro sai com a cópia já removida.
 [[nodiscard]] std::expected<void, nl::base::Erro> removerCopia(const PastaCopias& pasta, const QByteArray& nome);
 
 } // namespace nl::mid::persistencia
