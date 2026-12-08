@@ -390,6 +390,21 @@ Caetano (CTO), na mesma conferência da 4.6. Vale sobre as seções 5.1 a 5.4 on
 
 **Lista da 5.1 corrigida (só estes):** `src/mid/persistencia/migracao_banco.cpp` (passos 5b a 8); `src/mid/persistencia/conferencia_ao_vivo.h` e `.cpp` (novos, privados); `src/mid/persistencia/comparacao_de_linhas.h` e `.cpp` (novos, privados, item 1); `src/mid/include/nl/mid/persistencia/catalogo_copia_produto.h` (o campo `anteriorConhecido`, por último na struct); `src/mid/persistencia/copia_seguranca.cpp` (as chamadas de `conferirCompletude` e `compararEstrutura` com `catalogo.anteriorConhecido`, e a retirada das duas definições do item 1 com o `#include` novo); `src/mid/persistencia/CMakeLists.txt` (os dois `.cpp` novos); `tests/unit/mid/persistencia/tst_migracao_banco.cpp` e o `foreach` dele; `tests/unit/mid/persistencia/falsa_copia.h` (só os comportamentos das linhas do 6a4, inclusive a n-ésima leitura do isolamento e a mudança do real em `ponto:P3`, sem mudar o que os slots da prova usam); `tools/mutacao/mutante_copia.sh` (só âncora de `copia_seguranca.cpp` que deixar de aparecer exatamente 1 vez); no G, só no fim, `tests/funcoes_esperadas_por_distro.txt` e `flatpak/piso_suite.txt`.
 
+### 5.6 Emenda do CTO (07/12/2026): a base presa na geração
+
+Caetano (CTO), sobre a condição do Narciso ao aprovar o 6a2b: o T3 do `migrarBanco` tem de provar, com uma linha vermelha, que recolhe a base presa por exceção na soltura da base em `gerarCopia`. Como `gerarCopia` só é chamada a partir do 6a4, a linha entra no R6a4. Vale sobre as seções 5.1, 5.3, 5.4 e 7 onde divergem.
+
+1. **Linha nova `soltura_da_base_lanca_na_geracao`** na entrada existente `travasNaOrdemESoltasNoInverso`; as linhas do 6a3 não mudam.
+   - Montagem: `falhas` vazio e `lancar` com `destravar:base` desde o início. Antes da geração nada solta a base, e na falsa o `travar` não passa por esse ponto. Na falsa, `destravar` registra no diário, desconta e só então lança; por isso a soltura da base dentro de `gerarCopia` lança depois de descontar.
+   - Fim esperado do diário: `trava:base:travar`, `trava:migrando:travar`, ..., `ponto:P1`, `trava:base:travar` (a da geração), ..., `trava:base:destravar` (a da geração, que lançou), `trava:migrando:destravar`, `trava:base:destravar`. Não aparece `arquivo:publicar`, `ponto:P2` nem nenhum `ddl:`. A segunda soltura da base, no `catch` do T3, também lança e é engolida no `try` dela.
+   - Depois do diário: sai a mesma exceção, com `what()` "lançou de propósito", e `travas` termina vazio.
+   - A primeira asserção é o diário. No R6a4 a linha fica vermelha por ele, porque o esboço não chega à geração.
+2. **Limite declarado.** A falsa só reproduz a exceção que vem depois de o servidor soltar. Se a exceção vier antes, uma contagem da base fica presa até o fim da sessão, porque soltar de novo tiraria a posse do `migrarBanco` de fora (dívida já registrada na 3.6).
+3. **5.1** lê-se: "Nenhuma linha do 6a3 muda; o 6a4 acrescenta 1 linha em `travasNaOrdemESoltasNoInverso`".
+4. **5.4**: a contagem de vermelhas do R6a4 passa de 15 para 16.
+5. **Seção 7, 6a4**: +26 (eram +25), com nativo e Flatpak +1 sobre as bases que o 6a2b já subiu 2; `piso_suite` e `slots:` não mudam.
+6. **G6a3**: nada muda.
+
 ## 6. Slots de integração (`slots:` do `ci.yml`)
 
 | Parte | Slot | Executável | `slots:` |
