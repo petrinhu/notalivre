@@ -278,11 +278,13 @@ Resultado<void> descartarNosso(ConsultaDoTemporario& consulta, DdlDoTemporario& 
 {
     auto apagado = apagarTabelasConferido(consulta, ddl, alvo);
     auto soltou = conexao.destravar(Trava::RestauroDoTemporario);
-    if (!apagado) {
-        return std::unexpected(apagado.error());
-    }
+    // Se o apagar e a soltura falham juntos, sai o erro da soltura (NL-3.1d, 6c3d): trava presa na sessão do app bloqueia
+    // outra instância, e o desfecho da migração não pode esconder isso atrás do erro do apagar.
     if (!soltou) {
         return std::unexpected(soltou.error());
+    }
+    if (!apagado) {
+        return std::unexpected(apagado.error());
     }
     return {};
 }
