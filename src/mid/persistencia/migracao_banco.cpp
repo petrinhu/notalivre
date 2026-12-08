@@ -422,6 +422,11 @@ Passo<ResultadoDaMigracao> provarEConferirAoVivo(OperacoesDaMigracao& operacoes,
         return {};
     });
     if (!provada) {
+        // Descarte que falha depois do resultado gravado (NL-3.1d, 6c3c): o desfecho não cai; o temporário que sobra fica para a
+        // abertura seguinte (DA-3.1d.11). Só esse erro, e só com resultado: antes da pós-troca, o erro segue como hoje.
+        if (resultado && provada.error().codigo() == "copia.descarte_incompleto") {
+            return *resultado;
+        }
         return std::unexpected(recusaDe(provada.error()));
     }
     if (!resultado) {

@@ -18,12 +18,14 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <span>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace nl::mid::persistencia {
@@ -338,12 +340,13 @@ nl::base::Erro erroDaTroca(const nl::base::Erro& erro)
     return erro;
 }
 
-// Átomo da gravação do resultado (NL-3.1d, 6c3c). Esboço do R: reproduz o `!= 1` de hoje, só uma linha afetada passa.
+// Átomo da gravação do resultado (NL-3.1d, 6c3c): uma linha afetada passa; zero linhas passa só se a releitura trouxer o esperado.
 Resultado<void> gravacaoDoResultadoConfere(std::uint64_t afetadas, std::optional<int> lidoDepois, int esperado)
 {
-    static_cast<void>(lidoDepois);
-    static_cast<void>(esperado);
     if (afetadas == 1) {
+        return {};
+    }
+    if (afetadas == 0 && lidoDepois.has_value() && *lidoDepois == esperado) {
         return {};
     }
     return std::unexpected(Erro{"migracao.resultado_invalido", std::nullopt, "a marca do anterior não recebeu o resultado da conferência"});
@@ -358,8 +361,35 @@ void restaurarEsperaNaExcecao(Executor& executor)
         static_cast<void>(executor.executar(nl::foundation::sql::Consulta::de("SET SESSION lock_wait_timeout = DEFAULT"),
                                             std::span<const nl::foundation::sql::Parametro>{}));
     } catch (...) {
-        // Exceção secundária da volta: não troca a primária.
+        // Exceção secundária da volta: engole de propósito; o erro primário sai pelo throw (S3).
     }
+}
+
+// Relê o resultado gravado na marca do lugar, por SELECT literal de cada lugar (NF-34). Sem linha ou valor nulo, devolve vazio.
+Resultado<std::optional<int>> lerResultadoGravado(Executor& executor, nl::foundation::sql::LugarAnterior lugar)
+{
+    std::expected<nl::foundation::sql::Linhas, nl::base::Erro> linhas{nl::foundation::sql::Linhas{}};
+    switch (lugar) {
+    case nl::foundation::sql::LugarAnterior::Primeiro:
+        linhas = executor.consultar(nl::foundation::sql::Consulta::de("SELECT resultado_pos_troca FROM nl_ant_marca WHERE id = 1"),
+                                    std::span<const nl::foundation::sql::Parametro>{});
+        break;
+    case nl::foundation::sql::LugarAnterior::Segundo:
+        linhas = executor.consultar(nl::foundation::sql::Consulta::de("SELECT resultado_pos_troca FROM nl_ant2_marca WHERE id = 1"),
+                                    std::span<const nl::foundation::sql::Parametro>{});
+        break;
+    }
+    if (!linhas) {
+        return std::unexpected(semTextoDoServidor(linhas.error()));
+    }
+    if (linhas->isEmpty() || linhas->first().isEmpty()) {
+        return std::optional<int>{};
+    }
+    const auto* numero = std::get_if<qint64>(&linhas->first().first());
+    if (numero == nullptr) {
+        return std::optional<int>{};
+    }
+    return std::optional<int>{static_cast<int>(*numero)};
 }
 
 } // namespace
@@ -425,11 +455,16 @@ Resultado<void> TrocaSqlNoReal::gravarResultadoPosTroca(nl::foundation::sql::Lug
     if (!gravada) {
         return std::unexpected(semTextoDoServidor(gravada.error()));
     }
-    // A linha da marca do anterior tem de existir: sem ela, a gravação não aconteceu.
-    if (*gravada != 1) {
-        return std::unexpected(Erro{"migracao.resultado_invalido", std::nullopt, "a marca do anterior não recebeu o resultado da conferência"});
+    // Zero linhas afetadas pode ser o mesmo valor já gravado (MariaDB conta só linhas trocadas): relê só então.
+    std::optional<int> lidoDepois;
+    if (*gravada == 0) {
+        auto lido = lerResultadoGravado(executor_, lugar);
+        if (!lido) {
+            return std::unexpected(lido.error());
+        }
+        lidoDepois = *lido;
     }
-    return {};
+    return gravacaoDoResultadoConfere(static_cast<std::uint64_t>(*gravada), lidoDepois, static_cast<int>(valor));
 }
 
 } // namespace nl::mid::persistencia

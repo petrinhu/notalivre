@@ -97,8 +97,9 @@
 # NL-3.1d, passo 6c2 (G, ESTIMADO; o próximo run mede): +26 por distro (tst_migracao_banco, 6 entradas novas com linhas + 2: copiaApagadaAntesDaTrocaNaoTroca 3, copiaTrocadaAntesDaTrocaNaoTroca 3, travaPerdidaAntesDaTrocaNaoTroca 2+2, marcaDiferenteAntesDaTrocaNaoTroca 2+2, bancoRealTrocadoAntesDaTrocaNaoTroca 2+2 e dadosDaTrocaGravadosNaMarca 3; tst_adaptadores_copia, entrada nova dadosDaTrocaComInstanteDoServidor 3; mais +1 em falhaEmCadaPassoDeixaOOriginal e +1 em travasNaOrdemESoltasNoInverso, em entradas que já existiam). Conta por script (conta_pisos_6c2.py, na pasta do G, contra a base 4c53421, G6c1b). Nativo 2664 -> 2690 (4 distros), Flatpak 2382 -> 2408.
 # NL-3.1d, passo 6c2b (G, ESTIMADO; o próximo run mede): +1 por distro (tst_migracao_banco, entrada que já existia, bancoRealTrocadoAntesDaTrocaNaoTroca, linha nova versao_maior: 2 para 3 linhas). Conta por script (o + de newRow no r.patch, contra a base c5fb2ec, G6c2). Nativo 2690 -> 2691 (4 distros), Flatpak 2408 -> 2409. O piso_suite (flatpak/piso_suite.txt) fica 541: a linha entrou numa entrada que já existe.
 # NL-3.1d, passo 6c3 (G, ESTIMADO; o próximo run mede): +35 por distro (tst_migracao_banco +28, tst_adaptadores_copia +6, tst_sql_validacao +1, contadas por script contra a base 3e5c831). Nativo 2691 -> 2726 (4 distros), Flatpak 2409 -> 2444.
-fedora45 2726
-ubuntu26.04 2726
-manjaro 2726
-mint22.3 2726
-flatpak 2444
+# NL-3.1d, passo 6c3c (G, ESTIMADO; o próximo run mede): +7 por distro (tst_adaptadores_copia, entrada nova resultadoRegravadoComOMesmoValorConfere, sem linhas: 3; tst_migracao_banco, entrada nova descarteFalhaDepoisDaTrocaMantemOResultado, 2 linhas + 2 = 4). Conta à mão pelas regras do cabeçalho (sem linhas: 3; com linhas: linhas + 2) contra a base f764193 (R6c3c regerado). Nativo 2726 -> 2733 (4 distros), Flatpak 2444 -> 2451.
+fedora45 2733
+ubuntu26.04 2733
+manjaro 2733
+mint22.3 2733
+flatpak 2451
