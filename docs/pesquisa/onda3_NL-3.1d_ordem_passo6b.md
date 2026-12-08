@@ -128,6 +128,7 @@ A fixture de `geracaoUsaOCatalogoDoNDoBanco` usa `entradaNovos()` com `versaoIni
 - `tests/unit/mid/persistencia/tst_migracao_banco.cpp` e o `foreach` dele: a linha `literal_da_segunda_faixa_recusa` em `descarteDaVersaoLevaAUniao`, 4 slots novos, linhas em entradas existentes (3.3), a troca do esperado de `conferenciaAoVivoIgualSegueAoPasso9` e a fixture das duas linhas de `geracaoUsaOCatalogoDoNDoBanco` (decisão 6).
 - `tests/unit/mid/persistencia/falsa_copia.h`: só os comportamentos da decisão 5, todos opt-in, sem mudar o que os slots da prova usam.
 - `tools/mutacao/mutante_copia.sh`: só âncora de `copia_seguranca.cpp` que deixar de aparecer exatamente 1 vez.
+- O R6b2 toca também `src/mid/CMakeLists.txt` (o `.cpp` novo) e o `foreach` de `tests` (os slots novos); no ramo `if (lanca)` de `travasNaOrdemESoltasNoInverso`, `QVERIFY(lancou)` vem antes do `QCOMPARE` das travas, para `preservacao_lanca` nascer vermelha pela primeira asserção (decisão do CTO).
 - No G, só no fim: `tests/funcoes_esperadas_por_distro.txt` e `flatpak/piso_suite.txt`.
 
 ### 3.2 Contrato
