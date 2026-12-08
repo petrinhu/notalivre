@@ -177,6 +177,7 @@ Textos (NF-18), sem nome de tabela, coluna ou valor: `migracao.preservacao_diver
 - **Linhas que nascem verdes:** nenhuma prevista. Se alguma nascer verde, vai listada antes do push para a sabotagem da P5, com o valor errado que a mata.
 - **Conferência dos esboços:** arquivo:linha de cada esboço no relatório; o main confere no blob antes do push (NF-09).
 - **G6b2:** 3.2 inteira; tudo verde; os 19 pares da cópia mortos; as âncoras conferidas por script.
+- **Fixture antiga (R6b1d):** A fixture de `restoComMarcaEParteDoCatalogoApagadoPorTabela` espelha `tabelas` em `tabelasDoDescarte` (R6b1d). O G6b2 confere que as 3 linhas de literal e de entrada seguem recusando pelo caminho de antes, e não pela S1.
 
 ---
 
