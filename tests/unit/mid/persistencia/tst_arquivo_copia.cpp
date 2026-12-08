@@ -9,6 +9,7 @@
 #include <QByteArray>
 #include <QDate>
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -22,13 +23,18 @@
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
+#include <fcntl.h>
+#include <linux/capability.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -52,6 +58,63 @@ public:
 
 private:
     mode_t anterior_;
+};
+
+// Tira CAP_DAC_OVERRIDE e CAP_DAC_READ_SEARCH do conjunto efetivo enquanto vive, e devolve o efetivo de antes ao sair
+// (QCOMPARE retorna cedo, e o destrutor roda do mesmo jeito). Root lê arquivo de modo 000 só por essas capacidades;
+// sem elas, o processo tem o acesso de qualquer usuário. A decisão vem da capacidade lida, não de geteuid().
+// Syscall direta (capget e capset), sem libcap (NF-05).
+class GuardaCapacidadesDeLeitura
+{
+public:
+    GuardaCapacidadesDeLeitura()
+    {
+        __user_cap_header_struct cabecalho{_LINUX_CAPABILITY_VERSION_3, 0};
+        if (::syscall(SYS_capget, &cabecalho, original_) != 0) {
+            const int erroCapget = errno;
+            erro_ = QStringLiteral("capget falhou com errno %1, a montagem não consegue isolar a leitura").arg(erroCapget);
+            return;
+        }
+        const std::uint32_t mascara = (1U << CAP_DAC_OVERRIDE) | (1U << CAP_DAC_READ_SEARCH);
+        if ((original_[0].effective & mascara) == 0) {
+            aplicado_ = true;
+            return;
+        }
+        __user_cap_data_struct ajustado[2] = {original_[0], original_[1]};
+        ajustado[0].effective &= ~mascara;
+        if (!gravaEfetivo(ajustado)) {
+            const int erroCapset = errno;
+            erro_ = QStringLiteral("capset falhou com errno %1, a montagem não consegue isolar a leitura").arg(erroCapset);
+            return;
+        }
+        trocou_ = true;
+        aplicado_ = true;
+    }
+
+    ~GuardaCapacidadesDeLeitura()
+    {
+        if (trocou_ && !gravaEfetivo(original_)) {
+            qWarning("capset não devolveu o conjunto efetivo ao fim do teste (errno %d)", errno);
+        }
+    }
+
+    GuardaCapacidadesDeLeitura(const GuardaCapacidadesDeLeitura&) = delete;
+    GuardaCapacidadesDeLeitura& operator=(const GuardaCapacidadesDeLeitura&) = delete;
+
+    bool aplicado() const { return aplicado_; }
+    QString erro() const { return erro_; }
+
+private:
+    static bool gravaEfetivo(const __user_cap_data_struct* dados)
+    {
+        __user_cap_header_struct cabecalho{_LINUX_CAPABILITY_VERSION_3, 0};
+        return ::syscall(SYS_capset, &cabecalho, dados) == 0;
+    }
+
+    __user_cap_data_struct original_[2]{};
+    bool aplicado_ = false;
+    bool trocou_ = false;
+    QString erro_;
 };
 
 int modoDe(const QString& caminho)
@@ -813,6 +876,8 @@ void TstArquivoCopia::remocaoSoDeArquivoRegularDoDono()
     const QString caminhoRegular = pastaPath + QStringLiteral("/") + regular.texto();
     const auto outro = mid::nomeDaCopia(instanteUtc(2026, 11, 28, 18, 39, 0), 0x3333333333333333ULL);
     QByteArray nomeChamado = regular.texto().toLatin1();
+    // Só o caso sem_permissao_de_leitura usa o guarda: tirado depois do chmod e devolvido ao fim do slot.
+    std::optional<GuardaCapacidadesDeLeitura> guarda;
 
     if (caso == QStringLiteral("regular_do_dono")) {
         QVERIFY2(gravaTudo(*pasta, regular, conteudo).has_value(), "a cópia tem de ser gravada");
@@ -835,6 +900,17 @@ void TstArquivoCopia::remocaoSoDeArquivoRegularDoDono()
     } else if (caso == QStringLiteral("sem_permissao_de_leitura")) {
         QVERIFY2(gravaTudo(*pasta, regular, conteudo).has_value(), "a cópia tem de ser gravada");
         QVERIFY(::chmod(QFile::encodeName(caminhoRegular).constData(), 0) == 0);
+        guarda.emplace();
+        QVERIFY2(guarda->aplicado(), qPrintable(guarda->erro()));
+        const int descritor = ::open(QFile::encodeName(caminhoRegular).constData(), O_RDONLY | O_CLOEXEC);
+        const int erroDoOpen = errno;
+        if (descritor >= 0) {
+            ::close(descritor);
+        }
+        QVERIFY2(descritor < 0 && erroDoOpen == EACCES,
+                 qPrintable(QStringLiteral("a montagem exige EACCES no open O_RDONLY, veio descritor %1 e errno %2")
+                                .arg(descritor)
+                                .arg(erroDoOpen)));
     }
 
     const QStringList antes = entradasDaPasta(pastaPath);
