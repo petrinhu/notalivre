@@ -14,8 +14,8 @@
 
 namespace nl::mid::persistencia {
 
-/// Passos 12 a 14 (NL-3.1d, 6c3): troca, conferência de que ela aconteceu, pós-troca e gravação do resultado. Esboço do R:
-/// devolve migracao.nao_implementado sem chamar nenhuma frente; o G6c3 põe a lógica.
+/// Passos 12 a 14 (NL-3.1d, 6c3): troca, conferência de que ela aconteceu, pós-troca e gravação do resultado. Chama, nesta
+/// ordem, trocar, conferirTrocaFeita, conferenciaPosTroca e registrarResultadoPosTroca. O sucesso devolve o resultado da migração.
 [[nodiscard]] Resultado<ResultadoDaMigracao> trocaEPosTroca(BancoDeTrabalho& banco, OperacoesDaMigracao& operacoes,
                                                            const PlanoDaMigracao& plano, const DadosDoPasso2& passo2,
                                                            const CatalogoDeCopia& produto, ObservadorDaMigracao& observador);

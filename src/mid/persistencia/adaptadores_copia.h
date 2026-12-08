@@ -151,6 +151,21 @@ private:
     AbrirConexaoPeloNome abrir_;
 };
 
+/// Troca no real pela conexão do app (NL-3.1d, 6c3): o RENAME só com o literal conferido (renomearConferido), espera de 30 s que
+/// volta ao padrão em todo caminho, e o resultado da pós-troca na marca do anterior por literal fixo de cada lugar.
+class TrocaSqlNoReal final : public TrocaNoReal {
+public:
+    TrocaSqlNoReal(nl::foundation::sql::Executor& executor, const CatalogoDeCopia& produto);
+    [[nodiscard]] Resultado<void> executarTroca(const nl::foundation::sql::Ddl& renomear, nl::foundation::sql::ParVersoes par,
+                                                nl::foundation::sql::LugarAnterior lugar,
+                                                nl::foundation::sql::BancoDeTrabalho banco) override;
+    [[nodiscard]] Resultado<void> gravarResultadoPosTroca(nl::foundation::sql::LugarAnterior lugar, ResultadoPosTroca resultado) override;
+
+private:
+    nl::foundation::sql::Executor& executor_;
+    const CatalogoDeCopia& produto_;
+};
+
 /// Arquivos da cópia sobre a pasta privada (DA-3.1c.54). Dono da pasta: a pasta fica aberta enquanto o adaptador viver.
 class ArquivosEmDisco final : public ArquivosDaCopia {
 public:

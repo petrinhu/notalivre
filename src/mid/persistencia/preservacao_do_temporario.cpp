@@ -22,15 +22,6 @@ namespace sql = nl::foundation::sql;
 
 namespace {
 
-// Entrada da tabela de nome dado dentro do catálogo de uma versão, ou nulo se ela não está nessa versão.
-const EntradaDeCopia* entradaDaTabela(const CatalogoDeCopia& catalogo, const QByteArray& nome)
-{
-    const auto achada = std::find_if(catalogo.tabelas.begin(), catalogo.tabelas.end(), [&nome](const EntradaDeCopia& entrada) {
-        return QByteArrayView(entrada.catalogo.tabela) == QByteArrayView(nome);
-    });
-    return achada == catalogo.tabelas.end() ? nullptr : &*achada;
-}
-
 // Regra sem entrada na versão é divergência: a Foundation só dá regra para tabela de cat(N), então isto não acontece.
 nl::base::Erro semEntrada()
 {
@@ -68,19 +59,21 @@ Resultado<void> conferirEstruturaEmN(ConsultaDoTemporario& consulta, BancoReserv
     return {};
 }
 
-// Uma tabela que existe nas duas versões: página a página, a do real pela entrada de cat(k) e a do temporário pela de cat(N),
-// até as duas acabarem juntas. Página que não bate, ou uma acabar antes da outra, é a divergência da Foundation.
-Resultado<void> preservarTabelaEmKEEmN(LeituraDaOrigem& origem, SessaoDeLeitura& sessao, const EntradaDeCopia& entradaK,
+} // namespace
+
+// Uma tabela que existe nas duas versões: página a página, a de k pelo lerK e a de N pelo lerN, até as duas acabarem juntas.
+// Página que não bate, ou uma acabar antes da outra, é a divergência da Foundation.
+Resultado<void> preservarTabelaEmKEEmN(const LerPagina& lerK, const LerPagina& lerN, const EntradaDeCopia& entradaK,
                                        const EntradaDeCopia& entradaN, const sql::PreservacaoDaTabela& regra)
 {
     std::optional<sql::Linha> aposReal;
     std::optional<sql::Linha> aposTemp;
     for (;;) {
-        auto real = origem.lerPaginaOrigem(entradaK, aposReal);
+        auto real = lerK(entradaK, aposReal);
         if (!real) {
             return std::unexpected(real.error());
         }
-        auto temp = sessao.lerPagina(entradaN, aposTemp);
+        auto temp = lerN(entradaN, aposTemp);
         if (!temp) {
             return std::unexpected(temp.error());
         }
@@ -95,41 +88,40 @@ Resultado<void> preservarTabelaEmKEEmN(LeituraDaOrigem& origem, SessaoDeLeitura&
     }
 }
 
-// Tabela só de N: o temporário tem de estar vazio. Lê só a primeira página e a confere contra nenhuma linha do real.
-Resultado<void> preservarTabelaSoEmN(SessaoDeLeitura& sessao, const EntradaDeCopia& entradaN, const sql::PreservacaoDaTabela& regra)
+// Tabela só de N: a primeira página lida pelo lerN tem de bater com nenhuma linha.
+Resultado<void> preservarTabelaSoEmN(const LerPagina& lerN, const EntradaDeCopia& entradaN, const sql::PreservacaoDaTabela& regra)
 {
-    auto temp = sessao.lerPagina(entradaN, std::nullopt);
+    auto temp = lerN(entradaN, std::nullopt);
     if (!temp) {
         return std::unexpected(temp.error());
     }
     return sql::conferirPaginaPreservada(regra, sql::Linhas{}, *temp);
 }
 
-// Uma regra do plano: a tabela de cat(N) é conferida pela comparação dela, com o real de cat(k) quando ela existe nas duas.
-Resultado<void> preservarTabela(LeituraDaOrigem& origem, SessaoDeLeitura& sessao, const PlanoDaMigracao& plano,
-                                const sql::PreservacaoDaTabela& regra)
+Resultado<void> preservarTabela(const LerPagina& lerK, const LerPagina& lerN, const EntradaDaVersao& entradaK,
+                                const EntradaDaVersao& entradaN, const sql::PreservacaoDaTabela& regra)
 {
-    const EntradaDeCopia* entradaN = entradaDaTabela(plano.catalogoN, regra.tabela);
-    if (entradaN == nullptr) {
-        return std::unexpected(semEntrada());
+    auto doN = entradaN(regra.tabela);
+    if (!doN) {
+        return std::unexpected(doN.error());
     }
     if (regra.comparacao == sql::ComparacaoDaTabela::SoEmN) {
-        return preservarTabelaSoEmN(sessao, *entradaN, regra);
+        return preservarTabelaSoEmN(lerN, *doN, regra);
     }
-    const EntradaDeCopia* entradaK = entradaDaTabela(plano.catalogoK, regra.tabela);
-    if (entradaK == nullptr) {
-        return std::unexpected(semEntrada());
+    auto doK = entradaK(regra.tabela);
+    if (!doK) {
+        return std::unexpected(doK.error());
     }
-    return preservarTabelaEmKEEmN(origem, sessao, *entradaK, *entradaN, regra);
+    return preservarTabelaEmKEEmN(lerK, lerN, *doK, *doN, regra);
 }
 
-// Lê a tabela inteira do real, página a página pela chave (a mesma forma da conferência ao vivo).
-Resultado<sql::Linhas> lerTodaOrigem(LeituraDaOrigem& origem, const EntradaDeCopia& entrada)
+// Lê a tabela inteira, página a página pela chave (a mesma forma da conferência ao vivo).
+Resultado<sql::Linhas> lerToda(const LerPagina& ler, const EntradaDeCopia& entrada)
 {
     sql::Linhas todas;
     std::optional<sql::Linha> ultima;
     for (;;) {
-        auto pagina = origem.lerPaginaOrigem(entrada, ultima);
+        auto pagina = ler(entrada, ultima);
         if (!pagina) {
             return std::unexpected(pagina.error());
         }
@@ -141,45 +133,29 @@ Resultado<sql::Linhas> lerTodaOrigem(LeituraDaOrigem& origem, const EntradaDeCop
     }
 }
 
-// Lê a tabela inteira do temporário, página a página pela chave de cat(N).
-Resultado<sql::Linhas> lerTodaTemp(SessaoDeLeitura& sessao, const EntradaDeCopia& entrada)
-{
-    sql::Linhas todas;
-    std::optional<sql::Linha> ultima;
-    for (;;) {
-        auto pagina = sessao.lerPagina(entrada, ultima);
-        if (!pagina) {
-            return std::unexpected(pagina.error());
-        }
-        if (pagina->isEmpty()) {
-            return todas;
-        }
-        todas.append(*pagina);
-        ultima = pagina->last();
-    }
-}
-
-// A nl_migracao tem regra própria (conferirNlMigracaoPreservada): as linhas 1 a k do real e as k+1 a N do catálogo.
-Resultado<void> preservarNlMigracao(LeituraDaOrigem& origem, SessaoDeLeitura& sessao, const PlanoDaMigracao& plano)
+Resultado<void> preservarNlMigracao(const LerPagina& lerK, const LerPagina& lerN, const EntradaDaVersao& entradaK,
+                                    const EntradaDaVersao& entradaN, sql::ParVersoes par,
+                                    std::span<const sql::Migracao> migracoesN)
 {
     const QByteArray nome = sql::entradaMigracoes().tabela.toByteArray();
-    const EntradaDeCopia* entradaK = entradaDaTabela(plano.catalogoK, nome);
-    const EntradaDeCopia* entradaN = entradaDaTabela(plano.catalogoN, nome);
-    if (entradaK == nullptr || entradaN == nullptr) {
-        return std::unexpected(semEntrada());
+    auto doK = entradaK(nome);
+    if (!doK) {
+        return std::unexpected(doK.error());
     }
-    auto real = lerTodaOrigem(origem, *entradaK);
+    auto doN = entradaN(nome);
+    if (!doN) {
+        return std::unexpected(doN.error());
+    }
+    auto real = lerToda(lerK, *doK);
     if (!real) {
         return std::unexpected(real.error());
     }
-    auto temp = lerTodaTemp(sessao, *entradaN);
+    auto temp = lerToda(lerN, *doN);
     if (!temp) {
         return std::unexpected(temp.error());
     }
-    return sql::conferirNlMigracaoPreservada(plano.par, plano.catalogoN.migracoes, *real, *temp);
+    return sql::conferirNlMigracaoPreservada(par, migracoesN, *real, *temp);
 }
-
-} // namespace
 
 Resultado<void> migrarTemporarioParaN(BancoDeTrabalho& banco, DdlDoTemporario& ddl, std::size_t n)
 {
@@ -209,13 +185,32 @@ Resultado<void> conferirPreservacao(BancoDeTrabalho& banco, LeituraDaOrigem& ori
         if (!sessao) {
             return std::unexpected(sessao.error());
         }
+        const LerPagina lerK = [&origem](const EntradaDeCopia& entrada, const std::optional<sql::Linha>& apos) {
+            return origem.lerPaginaOrigem(entrada, apos);
+        };
+        const LerPagina lerN = [&sessao](const EntradaDeCopia& entrada, const std::optional<sql::Linha>& apos) {
+            return (*sessao)->lerPagina(entrada, apos);
+        };
+        const EntradaDaVersao doK = [&plano](const QByteArray& nome) { return entradaDaVersao(plano.catalogoK, nome); };
+        const EntradaDaVersao doN = [&plano](const QByteArray& nome) { return entradaDaVersao(plano.catalogoN, nome); };
         for (const sql::PreservacaoDaTabela& regra : plano.regras) {
-            if (auto preservada = preservarTabela(origem, **sessao, plano, regra); !preservada) {
+            if (auto preservada = preservarTabela(lerK, lerN, doK, doN, regra); !preservada) {
                 return std::unexpected(preservada.error());
             }
         }
-        return preservarNlMigracao(origem, **sessao, plano);
+        return preservarNlMigracao(lerK, lerN, doK, doN, plano.par, plano.catalogoN.migracoes);
     });
+}
+
+Resultado<EntradaDeCopia> entradaDaVersao(const CatalogoDeCopia& catalogo, const QByteArray& nome)
+{
+    const auto achada = std::find_if(catalogo.tabelas.begin(), catalogo.tabelas.end(), [&nome](const EntradaDeCopia& entrada) {
+        return QByteArrayView(entrada.catalogo.tabela) == QByteArrayView(nome);
+    });
+    if (achada == catalogo.tabelas.end()) {
+        return std::unexpected(semEntrada());
+    }
+    return *achada;
 }
 
 } // namespace nl::mid::persistencia

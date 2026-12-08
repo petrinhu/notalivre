@@ -258,4 +258,23 @@ std::expected<void, nl::base::Erro> conferirLiteraisDoAnterior(const CatalogoDeC
     return {};
 }
 
+std::expected<EntradaDeCopia, nl::base::Erro> entradaNoAnterior(const EntradaDeCopia& entrada,
+                                                                 nl::foundation::sql::LugarAnterior lugar,
+                                                                 const CatalogoDeCopia& catalogo)
+{
+    // Um registro por nome e lugar (conferido por conferirLiteraisDoAnterior); sem registro, o catálogo não serve.
+    const auto achado = std::find_if(catalogo.paginasDoAnterior.begin(), catalogo.paginasDoAnterior.end(),
+                                     [&](const PaginasDoAnterior& registro) {
+                                         return registro.tabela == entrada.catalogo.tabela && registro.lugar == lugar;
+                                     });
+    if (achado == catalogo.paginasDoAnterior.end()) {
+        return std::unexpected(nl::foundation::sql::detalhe::catalogoInvalido());
+    }
+    EntradaDeCopia noAnterior = entrada;
+    noAnterior.catalogo.tabela = achado->tabelaNoAnterior;
+    noAnterior.catalogo.primeiraPagina = achado->primeiraPagina;
+    noAnterior.catalogo.proximaPagina = achado->proximaPagina;
+    return noAnterior;
+}
+
 } // namespace nl::mid::persistencia

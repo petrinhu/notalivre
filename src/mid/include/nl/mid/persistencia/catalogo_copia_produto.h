@@ -97,6 +97,13 @@ std::expected<std::span<const EntradaDeCopia>, nl::base::Erro> tabelasParaDescar
 /// Erro: "copia.catalogo_invalido" (registro a mais, a menos, de nome fora da união, ou com texto diferente do esperado).
 [[nodiscard]] std::expected<void, nl::base::Erro> conferirLiteraisDoAnterior(const CatalogoDeCopia& produto);
 
+/// Entrada da tabela no anterior, num lugar (NL-3.1d, 6c3, DA-3.1d.18): a cópia de `entrada` com a tabela e as duas consultas
+/// trocadas pelo registro de paginasDoAnterior do nome e do lugar. Só copia campos; nenhum SQL é montado em execução.
+/// Erro: "copia.catalogo_invalido" quando o catálogo não tem o registro.
+[[nodiscard]] std::expected<EntradaDeCopia, nl::base::Erro> entradaNoAnterior(const EntradaDeCopia& entrada,
+                                                                             nl::foundation::sql::LugarAnterior lugar,
+                                                                             const CatalogoDeCopia& catalogo);
+
 /// Verdadeiro se a entrada existe na versão dada (faixa inclusiva nos dois lados, DA-3.1d.4).
 [[nodiscard]] bool presenteNaVersao(const nl::foundation::sql::EntradaCatalogo& entrada, int versao);
 

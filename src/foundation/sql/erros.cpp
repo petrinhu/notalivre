@@ -38,7 +38,14 @@ nl::base::Erro erroDePreparo(unsigned erro, const char* mensagem)
 
 nl::base::Erro erroDeExecucao(unsigned erro, const char* mensagem)
 {
-    return comCodigo(conexaoPerdida(erro) ? "sql.conexao_perdida" : "sql.execucao", mensagem);
+    if (conexaoPerdida(erro)) {
+        return comCodigo("sql.conexao_perdida", mensagem);
+    }
+    // 1205 (ER_LOCK_WAIT_TIMEOUT): a espera por trava esgotou (NL-3.1d, 6c3, E6). Código próprio, antes do erro comum.
+    if (erro == 1205) {
+        return comCodigo("sql.espera_esgotada", mensagem);
+    }
+    return comCodigo("sql.execucao", mensagem);
 }
 
 nl::base::Erro erroDeLeitura(unsigned erro, const char* mensagem)

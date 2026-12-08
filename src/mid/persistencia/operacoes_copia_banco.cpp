@@ -6,15 +6,20 @@
 #include "nl/mid/persistencia/operacoes_copia_banco.h"
 
 #include "adaptadores_copia.h"
+#include "retencao.h"
 
 #include <nl/base/erro.h>
+#include <nl/foundation/sql/consulta.h>
 #include <nl/foundation/sql/copia_banco.h>
 #include <nl/foundation/sql/executor.h>
+#include <nl/foundation/sql/parametro.h>
 
 #include <QByteArray>
 
+#include <array>
 #include <cstddef>
 #include <expected>
+#include <span>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -308,18 +313,112 @@ QByteArray familiaPelaVersao(const QByteArray& versao)
     return versao.contains("MariaDB") ? QByteArray("MariaDB") : QByteArray("MySQL");
 }
 
-// Átomo da troca (NL-3.1d, 6c3). Esboço do R: aceita qualquer RENAME; o G6c3 põe a comparação com sql::literalDaTroca.
-Resultado<void> renomearConferido(const nl::foundation::sql::Ddl&, nl::foundation::sql::ParVersoes,
-                                  nl::foundation::sql::LugarAnterior, nl::foundation::sql::BancoDeTrabalho,
-                                  const CatalogoDeCopia&)
+// Átomo da troca (NL-3.1d, 6c3, DA-3.1d.7): o RENAME tem de ser o texto exato do literal do par, lugar e banco.
+Resultado<void> renomearConferido(const nl::foundation::sql::Ddl& renomear, nl::foundation::sql::ParVersoes par,
+                                  nl::foundation::sql::LugarAnterior lugar, nl::foundation::sql::BancoDeTrabalho banco,
+                                  const CatalogoDeCopia& produto)
 {
+    auto literal = nl::foundation::sql::literalDaTroca(produto.trocas, par, lugar, banco);
+    if (!literal) {
+        return std::unexpected(literal.error());
+    }
+    if (nl::foundation::sql::detalhe::vista(renomear.texto()) != nl::foundation::sql::detalhe::vista(literal->texto())) {
+        return std::unexpected(Erro{"migracao.ddl_fora_da_lista", std::nullopt,
+                                    "o comando da troca não é o literal declarado do par; nada foi trocado"});
+    }
     return {};
 }
 
-// Átomo da troca (NL-3.1d, 6c3). Esboço do R: devolve o erro como veio; o G6c3 troca sql.espera_esgotada.
+// Átomo da troca (NL-3.1d, 6c3, E6): a espera esgotada do RENAME vira migracao.troca_ocupada; o resto sai como veio.
 nl::base::Erro erroDaTroca(const nl::base::Erro& erro)
 {
+    if (erro.codigo() == "sql.espera_esgotada") {
+        return Erro{"migracao.troca_ocupada", std::nullopt, "outra conexão está usando o banco; a troca não foi feita e será tentada de novo"};
+    }
     return erro;
+}
+
+namespace {
+
+// Volta a espera ao padrão do servidor na exceção: exceção secundária dessa volta é engolida, a primária segue (T3).
+void restaurarEsperaNaExcecao(Executor& executor)
+{
+    try {
+        static_cast<void>(executor.executar(nl::foundation::sql::Consulta::de("SET SESSION lock_wait_timeout = DEFAULT"),
+                                            std::span<const nl::foundation::sql::Parametro>{}));
+    } catch (...) {
+        // Exceção secundária da volta: não troca a primária.
+    }
+}
+
+} // namespace
+
+TrocaSqlNoReal::TrocaSqlNoReal(Executor& executor, const CatalogoDeCopia& produto) : executor_(executor), produto_(produto) {}
+
+// O RENAME só com o literal conferido, com espera de 30 s; a espera volta ao padrão em todo caminho (ressalva 3 do CISO).
+Resultado<void> TrocaSqlNoReal::executarTroca(const nl::foundation::sql::Ddl& renomear, nl::foundation::sql::ParVersoes par,
+                                              nl::foundation::sql::LugarAnterior lugar, nl::foundation::sql::BancoDeTrabalho banco)
+{
+    if (auto conferido = renomearConferido(renomear, par, lugar, banco, produto_); !conferido) {
+        return std::unexpected(conferido.error());
+    }
+    auto limitada = executor_.executar(nl::foundation::sql::Consulta::de("SET SESSION lock_wait_timeout = 30"),
+                                       std::span<const nl::foundation::sql::Parametro>{});
+    if (!limitada) {
+        return std::unexpected(erroDaTroca(semTextoDoServidor(limitada.error())));
+    }
+    std::expected<void, Erro> feita;
+    try {
+        feita = executor_.executarDdl(renomear);
+    } catch (...) {
+        restaurarEsperaNaExcecao(executor_);
+        throw;
+    }
+    auto restaurada = executor_.executar(nl::foundation::sql::Consulta::de("SET SESSION lock_wait_timeout = DEFAULT"),
+                                         std::span<const nl::foundation::sql::Parametro>{});
+    if (!feita) {
+        return std::unexpected(erroDaTroca(semTextoDoServidor(feita.error())));
+    }
+    if (!restaurada) {
+        return std::unexpected(semTextoDoServidor(restaurada.error()));
+    }
+    return {};
+}
+
+// Resultado da pós-troca na marca do anterior, por literal fixo de cada lugar (ressalva (c) do tech-lead). Sem resultado não grava.
+Resultado<void> TrocaSqlNoReal::gravarResultadoPosTroca(nl::foundation::sql::LugarAnterior lugar, ResultadoPosTroca resultado)
+{
+    qint64 valor = 0;
+    switch (resultado) {
+    case ResultadoPosTroca::Aprovada:
+        valor = 1;
+        break;
+    case ResultadoPosTroca::Retido:
+        valor = 2;
+        break;
+    case ResultadoPosTroca::SemResultado:
+        return std::unexpected(Erro{"migracao.resultado_invalido", std::nullopt, "a conferência pós-troca não tem resultado para gravar"});
+    }
+    const std::array<nl::foundation::sql::Parametro, 1> parametros{nl::foundation::sql::Parametro::inteiro(valor)};
+    std::expected<qint64, Erro> gravada{qint64{0}};
+    switch (lugar) {
+    case nl::foundation::sql::LugarAnterior::Primeiro:
+        gravada = executor_.executar(nl::foundation::sql::Consulta::de("UPDATE nl_ant_marca SET resultado_pos_troca = ? WHERE id = 1"),
+                                     parametros);
+        break;
+    case nl::foundation::sql::LugarAnterior::Segundo:
+        gravada = executor_.executar(nl::foundation::sql::Consulta::de("UPDATE nl_ant2_marca SET resultado_pos_troca = ? WHERE id = 1"),
+                                     parametros);
+        break;
+    }
+    if (!gravada) {
+        return std::unexpected(semTextoDoServidor(gravada.error()));
+    }
+    // A linha da marca do anterior tem de existir: sem ela, a gravação não aconteceu.
+    if (*gravada != 1) {
+        return std::unexpected(Erro{"migracao.resultado_invalido", std::nullopt, "a marca do anterior não recebeu o resultado da conferência"});
+    }
+    return {};
 }
 
 } // namespace nl::mid::persistencia

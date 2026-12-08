@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Orquestração da migração (NL-3.1d, passos 0 a 11, ordens 6a3, 6a4, 6b2 e 6c2). O fim devolve migracao.nao_implementado até o
-// 6c3, com o banco real intacto e as travas soltas em todo caminho (T3).
+// Orquestração da migração (NL-3.1d, passos 0 a 14, ordens 6a3 a 6c3). O resultado sai da troca e da pós-troca; as travas saem
+// em todo caminho e o banco real fica intacto até a troca (T3).
 
 #include "nl/mid/persistencia/migracao_banco.h"
 
@@ -10,6 +10,7 @@
 #include "entrada_do_estado.h"
 #include "preservacao_do_temporario.h"
 #include "pre_troca.h"
+#include "troca_do_banco.h"
 
 #include <QByteArray>
 
@@ -379,11 +380,12 @@ Resultado<void> preservacaoDoTemporario(BancoDeTrabalho& banco, OperacoesDaMigra
     return conferirPreservacao(banco, operacoes.origem, operacoes.consulta, plano);
 }
 
-// Corpo de comBancoDeTrabalho (6b2 e 6c2): a prova e a C1 (P3), o passo 9, o passo 10 e a pré-troca (passo 11). O primeiro
-// erro sai na hora.
-Resultado<void> corpoDoTemporario(BancoDeTrabalho& banco, OperacoesDaMigracao& operacoes, OperacoesDaConferencia& conferencia,
-                                  const CatalogoDeCopia& catalogoK, const CopiaGerada& copia, const PlanoDaMigracao& plano,
-                                  ObservadorDaMigracao& observador, const DadosDoPasso2& passo2)
+// Corpo de comBancoDeTrabalho (6b2, 6c2 e 6c3): a prova e a C1 (P3), o passo 9, o passo 10, a pré-troca (passo 11) e a troca
+// com a pós-troca (passos 12 a 14). O primeiro erro sai na hora.
+Resultado<ResultadoDaMigracao> corpoDoTemporario(BancoDeTrabalho& banco, OperacoesDaMigracao& operacoes,
+                                                 OperacoesDaConferencia& conferencia, const CatalogoDeCopia& catalogoK,
+                                                 const CopiaGerada& copia, const PlanoDaMigracao& plano,
+                                                 ObservadorDaMigracao& observador, const DadosDoPasso2& passo2)
 {
     if (auto provada = provaEConferenciaAoVivo(banco, conferencia, operacoes, catalogoK, copia, observador); !provada) {
         return std::unexpected(provada.error());
@@ -394,30 +396,44 @@ Resultado<void> corpoDoTemporario(BancoDeTrabalho& banco, OperacoesDaMigracao& o
     if (auto preservada = preservacaoDoTemporario(banco, operacoes, plano, observador); !preservada) {
         return std::unexpected(preservada.error());
     }
-    return preTroca(operacoes, banco, copia, plano, passo2.banco, passo2.produto);
+    if (auto preTrocada = preTroca(operacoes, banco, copia, plano, passo2.banco, passo2.produto); !preTrocada) {
+        return std::unexpected(preTrocada.error());
+    }
+    return trocaEPosTroca(banco, operacoes, plano, passo2, passo2.produto, observador);
 }
 
 // Passo 2 (6a4) com o corpo do temporário (6b2): restaura, roda o corpo e descarta o temporário em todo caminho.
-Passo<void> provarEConferirAoVivo(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK, const CopiaGerada& copia,
-                                  const PlanoDaMigracao& plano, const DadosDoPasso2& passo2, ObservadorDaMigracao& observador)
+Passo<ResultadoDaMigracao> provarEConferirAoVivo(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK,
+                                                 const CopiaGerada& copia, const PlanoDaMigracao& plano, const DadosDoPasso2& passo2,
+                                                 ObservadorDaMigracao& observador)
 {
     observador.chegou(PontoDaMigracao::P2);
     OperacoesDaRestauracao restauracao{operacoes.tempo, operacoes.conexao, operacoes.consulta, operacoes.ddl,
                                        operacoes.arquivos};
     OperacoesDaConferencia conferencia{operacoes.origem, operacoes.consulta, operacoes.arquivos};
+    // O corpo guarda o resultado da troca; o comBancoDeTrabalho só devolve sucesso depois que o corpo rodou.
+    std::optional<ResultadoDaMigracao> resultado;
     const auto provada = comBancoDeTrabalho(restauracao, catalogoK, copia, [&](BancoDeTrabalho& banco) -> Resultado<void> {
-        return corpoDoTemporario(banco, operacoes, conferencia, catalogoK, copia, plano, observador, passo2);
+        auto fim = corpoDoTemporario(banco, operacoes, conferencia, catalogoK, copia, plano, observador, passo2);
+        if (!fim) {
+            return std::unexpected(fim.error());
+        }
+        resultado = *fim;
+        return {};
     });
     if (!provada) {
         return std::unexpected(recusaDe(provada.error()));
     }
-    return {};
+    if (!resultado) {
+        return std::unexpected(recusaDe(erroDaMigracao("migracao.resultado_invalido", "a troca não devolveu resultado")));
+    }
+    return *resultado;
 }
 
 // Passos 6 a 8 (NL-3.1d, 6a4): encadeia a geração (P1) e a prova com a conferência ao vivo (P2, P3 e passo 8). As travas
 // saem em migrarBanco; o temporário sai dentro de provarEConferirAoVivo.
-Passo<void> copiarERestaurar(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK, const PlanoDaMigracao& plano,
-                             const DadosDoPasso2& passo2, ObservadorDaMigracao& observador)
+Passo<ResultadoDaMigracao> copiarERestaurar(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK,
+                                            const PlanoDaMigracao& plano, const DadosDoPasso2& passo2, ObservadorDaMigracao& observador)
 {
     auto copia = gerarCopiaDeK(operacoes, catalogoK, observador);
     if (!copia) {
@@ -426,8 +442,8 @@ Passo<void> copiarERestaurar(OperacoesDaMigracao& operacoes, const CatalogoDeCop
     return provarEConferirAoVivo(operacoes, catalogoK, *copia, plano, passo2, observador);
 }
 
-// Passos 4 a 11 da ordem: decisão de nada a migrar, lugares, catálogo da versão k, anterior conhecido, plano (5c), a cópia
-// até a C1, a migração para N (9), a preservação (10) e a pré-troca (11). O fim devolve migracao.nao_implementado até o 6c3.
+// Passos 4 a 14 da ordem: decisão de nada a migrar, lugares, catálogo da versão k, anterior conhecido, plano (5c), a cópia
+// até a C1, a migração para N (9), a preservação (10), a pré-troca (11), a troca (12) e a pós-troca (13 e 14).
 Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const DadosDoPasso2& passo2,
                                           ObservadorDaMigracao& observador)
 {
@@ -461,7 +477,7 @@ Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const 
     if (!copiado) {
         return std::unexpected(copiado.error());
     }
-    return std::unexpected(recusaDe(erroDaMigracao("migracao.nao_implementado", "não implementado")));
+    return *copiado;
 }
 
 } // namespace
