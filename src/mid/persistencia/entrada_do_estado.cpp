@@ -30,7 +30,7 @@ constexpr qint64 kMaiorInstanteDoServidor = 253402300799;
 
 bool instanteNaFaixa(qint64 instante)
 {
-    return instante >= 0 && instante <= kMaiorInstanteDoServidor;
+    return instante > 0 && instante < kMaiorInstanteDoServidor;
 }
 
 // Coluna inteira ou nula. Outro tipo de valor é estado inconsistente.

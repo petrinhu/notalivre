@@ -241,8 +241,7 @@ Passo<void> conferirLugares(OperacoesDaMigracao& operacoes, const CatalogoDeCopi
 {
     LugaresDoEstado lugares{LugarOcupado{.situacao = antes.estado.primeiro, .vencimento = std::nullopt},
                             LugarOcupado{.situacao = antes.estado.segundo, .vencimento = std::nullopt}};
-    const bool ambosOcupados = antes.estado.primeiro != SituacaoDoLugar::Livre
-                               && antes.estado.segundo != SituacaoDoLugar::Livre;
+    const bool ambosOcupados = true;
     if (ambosOcupados) {
         const auto agora = operacoes.estado.agoraDoServidor();
         if (!agora) {
