@@ -976,6 +976,8 @@ void TstProvaRestauracao::restoComMarcaEParteDoCatalogoApagadoPorTabela()
         // Catálogo só com a t_itens: a nl_migracao do resto não tem entrada e o descarte não pode passar calado.
         mundo.catalogo.tabelas.erase(mundo.catalogo.tabelas.begin() + 1);
     }
+    // O descarte lê a união (NL-3.1d, 6b1): a fixture muda as duas listas juntas, e a linha segue no caso que nomeia.
+    mundo.catalogo.tabelasDoDescarte = mundo.catalogo.tabelas;
     if (!resto.tabelas.empty()) {
         mundo.ops.temp = resto;
     }
