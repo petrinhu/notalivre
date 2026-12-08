@@ -146,6 +146,19 @@ sql::Linhas linhasDoInstante(const QByteArray& forma)
     return sql::Linhas{}; // sem_linha
 }
 
+// Real em k=1: a migração de número 2 some da origem (a origem só tem as duas primeiras).
+void realEmK1(Mundo& m)
+{
+    m.ops.tabelaOrigem("nl_migracao")->linhas.removeLast();
+}
+
+// Cópia da tabela com outro nome (o anterior, nl_ant_), mesmas colunas e sem linhas.
+sql::TabelaBanco renomeada(sql::TabelaBanco t, const char* nome)
+{
+    t.nome = nome;
+    return t;
+}
+
 } // namespace
 
 class TstMigracaoBanco : public QObject {
@@ -251,6 +264,9 @@ void TstMigracaoBanco::catalogoDoProdutoValidadoAntesDeTudo()
         produto = catalogoComColunaCifradaQueSai();
     } else if (caso == "faixas_sobrepostas") {
         produto.tabelas.push_back(produto.tabelas.front());
+    } else if (caso == "produto_passa") {
+        produto = mid::catalogoDoProduto(QByteArray("1.0.0"));
+        mundo.ops.tabelaOrigem("nl_migracao")->linhas.clear();
     }
     ObservadorFalso observador{mundo.ops};
     auto operacoes = mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
@@ -379,24 +395,46 @@ void TstMigracaoBanco::estadoDeAntesDecideAntesDaCopia()
     ObservadorFalso observador{mundo.ops};
     auto operacoes = mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
                                               mundo.ops, mundo.ops, mundo.ops};
-    const mid::CatalogoDeCopia produto = mundo.catalogo;
-    const auto marcaAtiva = [] {
-        return sql::Linhas{marcaLinha("notalivre_produto", 1, 2, 1000000, "copia_x", 2)};
-    };
+    mid::CatalogoDeCopia produto = mundo.catalogo;
+    if (caso == "schema_mais_novo") {
+        mundo.ops.tabelaOrigem("nl_migracao")->linhas.push_back(linhaMigracao(3, "tres", 'C', "2026-11-27 10:00:00.000000", 1));
+    } else if (caso == "anterior_alheio") {
+        mundo.ops.origem.push_back(Tabela{tabelaBanco("nl_ant_x", {colunaBanco("id", "int")}), sql::Linhas{}});
+    } else if (caso == "estado_inconsistente") {
+        mundo.ops.origem.push_back(Tabela{renomeada(tabelaMarcaBanco(), "nl_ant_marca"), sql::Linhas{}});
+    } else if (caso == "um_lugar_ocupado_segue") {
+        // Real em k=2 (duas migrações na origem) e N=3: o fluxo segue até o passo 4 e para no esboço do passo seguinte.
+        sql::Migracao tres;
+        tres.versao = 3;
+        tres.descricao = QStringLiteral("tres");
+        tres.checksum = checksumDe('C');
+        produto.migracoes.push_back(tres);
+        mundo.ops.migracoesDoBinario = produto.migracoes;
+        mundo.ops.origem.push_back(Tabela{renomeada(tabelaItensBanco(), "nl_ant_t_itens"), sql::Linhas{}});
+        mundo.ops.origem.push_back(Tabela{renomeada(tabelaMigracaoBanco(), "nl_ant_nl_migracao"), sql::Linhas{}});
+        mundo.ops.origem.push_back(Tabela{renomeada(tabelaMarcaBanco(), "nl_ant_marca"), sql::Linhas{}});
+        mundo.ops.marcaPrimeiro = sql::Linhas{marcaLinha("notalivre_produto", 1, 2, 1000000, "copia_x", 1)};
+    }
     if (caso == "lugares_ocupados_com_instante" || caso == "lugares_ocupados_cofre_atrasado_sem_instante"
         || caso == "cofre_indisponivel_segura") {
-        mundo.ops.marcaPrimeiro = marcaAtiva();
-        mundo.ops.marcaSegundo = marcaAtiva();
+        const sql::Linhas marcaDoPrimeiro{marcaLinha("notalivre_produto", 1, 2, 1000000, "copia_x", 1)};
+        const sql::Linhas marcaDoSegundo{marcaLinha("notalivre_produto", 1, 2, 1000050, "copia_x", 1)};
+        mundo.ops.marcaPrimeiro = marcaDoPrimeiro;
+        mundo.ops.marcaSegundo = marcaDoSegundo;
         mundo.ops.agoraSegundosUtc = 1000100;
         mundo.ops.cofreAtrasadoResposta = caso == "lugares_ocupados_cofre_atrasado_sem_instante";
         mundo.ops.cofreIndisponivel = caso == "cofre_indisponivel_segura";
-        // Os dois casos de cofre chamam o átomo direto, com um catálogo de teste não validado (emenda 4.6 item 3).
+        if (caso != "lugares_ocupados_com_instante") {
+            // Coluna cifrada que sai entre k e k+1: com o gancho de hoje, o cofre é lido e a vida do anterior sai sem instante.
+            produto = catalogoComColunaCifradaQueSai();
+        }
+        // Os dois lugares ocupados, por construção: é aí que o átomo lê agoraDoServidor (4.3, passo 4b).
         const mid::EstadoDoBanco estado{.precisaMigrar = true,
                                         .primeiro = mid::SituacaoDoLugar::Guardado,
-                                        .segundo = mid::SituacaoDoLugar::Retido};
+                                        .segundo = mid::SituacaoDoLugar::Guardado};
         const auto lugares = mid::lugaresOcupados(produto, estado, 2,
-                                                  mid::marcaDaLinha(marcaAtiva()).value_or(std::nullopt),
-                                                  mid::marcaDaLinha(marcaAtiva()).value_or(std::nullopt),
+                                                  mid::marcaDaLinha(marcaDoPrimeiro).value_or(std::nullopt),
+                                                  mid::marcaDaLinha(marcaDoSegundo).value_or(std::nullopt),
                                                   mid::InstanteDoServidor{1000100}, mundo.ops);
         if (!lugares) {
             QCOMPARE(QString::fromStdString(lugares.error().codigo()), esperado);
@@ -413,10 +451,16 @@ void TstMigracaoBanco::estadoDeAntesDecideAntesDaCopia()
     }
     const auto resultado = mid::migrarBanco(operacoes, produto, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
     if (caso == "um_lugar_ocupado_segue") {
-        QVERIFY2(mundo.ops.diario.join(QLatin1Char(' ')).startsWith(QStringLiteral("banco:conexao trava:base:travar trava:migrando:travar")),
-                 "o diário deve começar pela conexão e as duas travas");
+        QVERIFY2(mundo.ops.diario.join(QLatin1Char(' ')).startsWith(QStringLiteral("banco:conexao trava:base:travar trava:migrando:travar origem:migracoes origem:descrever estado:marca:primeiro temp:ler temp2:ler")),
+                 "o diário deve começar pela conexão, as duas travas e as leituras do passo 4");
     }
     QCOMPARE(textoDaMigracao(resultado), esperado);
+    if (caso != "um_lugar_ocupado_segue") {
+        // Recusa e nada_a_migrar: o banco real não recebe arquivo, DDL nem sessão de escrita (item 9 da decisão).
+        QVERIFY(!mundo.ops.diario.join(QLatin1Char(' ')).contains(QStringLiteral("arquivo:novo"))
+                && !mundo.ops.diario.join(QLatin1Char(' ')).contains(QStringLiteral("ddl:"))
+                && !mundo.ops.diario.join(QLatin1Char(' ')).contains(QStringLiteral("sessao:")));
+    }
 }
 
 void TstMigracaoBanco::falhaEmCadaPassoDeixaOOriginal_data()
@@ -450,8 +494,9 @@ void TstMigracaoBanco::falhaEmCadaPassoDeixaOOriginal()
         mundo.ops.falhas << QStringLiteral("temp:ler");
     } else if (passo == "catalogo_k") {
         for (mid::EntradaDeCopia& tabela : produto.tabelas) {
-            tabela.catalogo.versaoFinal = 1;
+            tabela.catalogo.versaoInicial = 2;
         }
+        realEmK1(mundo);
     }
     ObservadorFalso observador{mundo.ops};
     auto operacoes = mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
