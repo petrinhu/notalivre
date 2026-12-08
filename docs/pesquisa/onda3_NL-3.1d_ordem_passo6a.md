@@ -418,6 +418,19 @@ Caetano (CTO), sobre os desvios do executor do G6a3 e as revisões do tech-lead 
 4. **5.4**: as 4 linhas do item 2 nascem vermelhas pela primeira asserção; a do item 3 nasce verde.
 5. **Seção 7, 6a4**: +31 (com a 5.6: eram +25, +1 da 5.6, +1 do item 3, +4 do item 2); nativo e Flatpak sobem 5 além do +1 da 5.6; `piso_suite` e `slots:` não mudam.
 
+### 5.8 Emenda do CTO (07/12/2026): par R6a4b, divergências do G6a4 e ressalvas do security
+
+Caetano (CTO), sobre a parada do executor do G6a4 e a revisão do security-engineer ao G6a3 (APROVA COM RESSALVAS). Vale sobre 5.3, 5.5, 5.7 e 7 onde divergem. Tudo entra num commit só de teste, R6a4b, antes do G6a4.
+
+1. **Três linhas do R6a4 que o G não alcança sem mudar teste.**
+   - `geracaoUsaOCatalogoDoNDoBanco`: conta só o diário antes de `ponto:P2` (a C1 lê as páginas do real depois). Ganha uma tabela `t_novos` com `versaoInicial = k + 1`; o esperado segue `t_itens nl_migracao`, e a linha passa a separar cat(k) de cat(N).
+   - `anteriorConhecidoForaDaCopia`: o real fica em k=2 (sem `realEmK1`) e o binário ganha uma terceira migração, para a marca 1 para 2 passar a regra 3 de `estadoDoBanco`.
+   - Em `anteriorConhecidoForaDaCopia` e `conferenciaAoVivoIgualSegueAoPasso9`, P1, P2 e P3 deixam de ser exigidos contíguos e passam a ser exigidos em ordem, por índice no diário.
+2. **Faixa do instante completa** (ressalva do security sobre a 5.7). Vermelhas: `marcaLidaPorForma` `troca_negativa` (troca -1) e `instanteDoServidorPorForma` `acima_do_teto` (253402300800), ambas com `migracao.estado_inconsistente`. Verdes, listadas para sabotagem depois do G6a4: `troca_no_teto` e `troca_zero` na marca, `no_teto` e `zero` no instante. A sabotagem troca `>` por `>=` no teto e `< 0` por `<= 0` no piso, e as linhas da borda correspondente têm de ficar vermelhas.
+3. **Marca incompleta num lugar ocupado** (achado novo do security, fail-open). Em `lugaresOcupados`, antes de `cifradaSaiDaMarca`, um lugar fora de `Livre` sem marca, sem `versaoAnterior` ou sem `troca` devolve `migracao.estado_inconsistente`; nunca é tratado como "cifrada não sai". Linha vermelha `lugar_ocupado_sem_versao_anterior`, pelo átomo, no molde das linhas de cofre.
+4. **Lista de arquivos da 5.5:** `src/mid/persistencia/entrada_do_estado.cpp` entra no 6a4 (a faixa da 5.7 e a regra do item 3 moram nele).
+5. **Totais:** o R6a4b deixa 23 linhas vermelhas pela primeira asserção. Seção 7, 6a4: +38 (eram +31); nativo 2613, Flatpak 2331; `piso_suite` 526; `slots:` 78. Os números entram no G6a4.
+
 ## 6. Slots de integração (`slots:` do `ci.yml`)
 
 | Parte | Slot | Executável | `slots:` |
