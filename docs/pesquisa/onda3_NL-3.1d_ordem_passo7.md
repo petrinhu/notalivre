@@ -292,6 +292,14 @@ Nenhum achado reabre o G7b2: ele cumpriu o escopo fechado da 3.7. Este texto val
 | 7c | 14 da 4.4; 2 linhas na retenção; `integridadeDaCopiaListadaPeloRodape` 3 + 2 = 5; total +21 | 15 | 2834 | 2552 | 569 |
 | 7d | 8 da 5.4; 2 linhas na trilha; total +10 | 6 | 2844 | 2562 | 571 |
 
+### 3.9 Emenda da 7c: as três dúvidas do executor do G7c (decisão do CTO, 08/12/2026)
+
+Vale sobre a 4.1 e a 4.2 onde divergir. Nenhum teste muda; nenhum código de erro novo.
+
+1. **Reler as marcas: nem a opção 1 como veio, nem a 2, nem a 3.** `lerMarcasDosLugares` lê só onde a tabela-marca está na lista que recebe; com a lista do início, o lugar limpo nesta abertura teria a tabela-marca já apagada, e o SELECT real (`EstadoDoRealSql::lerMarca`) falha no servidor, coisa que a falsa não mostra. A lista precisa ser relida também. Decisão: `leitura_do_estado.{h,cpp}` entram na lista permitida só para (a) levar `struct MarcasDosLugares` do namespace anônimo para o `.h`, sem mudar campo, e (b) exportar uma função nova, `relerMarcasDosLugares(OperacoesDaMigracao&, const CatalogoDeCopia&) -> Passo<MarcasDosLugares>`, que só chama `lerVersaoETabelasDoReal` e depois `lerMarcasDosLugares` com a lista nova. Os corpos de hoje não mudam; os dois continuam no namespace anônimo. Recusadas: a 2 (re-decide o estado e pode recusar com `inconsistente` no meio de uma limpeza parcial, o que muda o contrato da E8) e a 3 (cópia de `lerMarcaDoLugar`, L-17). `removerCopiasVencidas` chama `relerMarcasDosLugares` e devolve o erro dela como `.erro`, sem remover nada.
+2. **Um átomo, três sítios, nome neutro.** O par `copia.ausente` e `copia.arquivo_inseguro` é o mesmo nos três sítios (guarda, `acharCopiaCitada` e o erro de `removerCopia`), então é um átomo só (L-17). Como no terceiro sítio nenhum lugar está em jogo, o nome da 3.8 passa a `copiaAusenteOuInsegura(const Erro&) -> bool`. Isto emenda a T-5 da 3.8; não é desvio a registrar.
+3. **Agora do servidor: leitura preguiçosa, aprovada.** Se a abertura já leu o agora (algum lugar ocupado), `removerCopiasVencidas` usa esse valor, sem ler de novo (o instante mais antigo só pode guardar mais, nunca remover mais). Se não leu, lê `agoraDoServidor()` uma vez, depois de `listarCopias()` e só se algum nome listado está no padrão (`lerNomeDaCopia` não vazio); a falha devolve o erro e nada sai (4.2, `sem_servidor_nao_remove`). Sem nome no padrão, nenhuma leitura. Se algum slot da 7b mudar de cor com isso, o executor para e devolve.
+
 ## 4. Parte 7c (Mid): as cópias vencidas e só na abertura
 
 ### 4.1 Arquivos
