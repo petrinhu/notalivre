@@ -171,6 +171,13 @@ std::expected<void, nl::base::Erro> validarCatalogoDoProduto(const CatalogoDeCop
 
 namespace {
 
+// O nome da tabela termina no marcador: o caractere seguinte é espaço ou fim do texto. Sem isso, " FROM t_itens" casaria
+// o começo de " FROM t_itens_extra" (NL-3.1d, 6c1b).
+bool fronteiraDoIdentificador(std::string_view depois)
+{
+    return depois.empty() || depois.front() == ' ';
+}
+
 // Uma página do anterior confere com a da entrada: a única ocorrência de " FROM <tabela>" da entrada vira " FROM <no
 // anterior>", e o resto do texto é igual. Compara pedaços, sem montar o texto de uma consulta.
 bool paginaConfere(std::string_view daEntrada, std::string_view doRegistro, std::string_view tabela,
@@ -183,6 +190,9 @@ bool paginaConfere(std::string_view daEntrada, std::string_view doRegistro, std:
     }
     const std::string_view antes = daEntrada.substr(0, pos);
     const std::string_view depois = daEntrada.substr(pos + marcador.size());
+    if (!fronteiraDoIdentificador(depois)) {
+        return false;
+    }
     const std::string_view from = " FROM ";
     if (doRegistro.size() != antes.size() + from.size() + noAnterior.size() + depois.size()) {
         return false;
