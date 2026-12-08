@@ -86,6 +86,7 @@ private slots:
     void valoresDaChaveTiradosDaLinha_data();
     void familiaPelaVersao();
     void familiaPelaVersao_data();
+    void dadosDaTrocaComInstanteDoServidor();
 };
 
 void TstAdaptadoresCopia::semTextoDoServidorTrocaOTexto_data()
@@ -468,6 +469,17 @@ void TstAdaptadoresCopia::familiaPelaVersao()
     QFETCH(QByteArray, versao);
     QFETCH(QByteArray, esperada);
     QCOMPARE(mid::familiaPelaVersao(versao), esperada);
+}
+
+// Gravação dos dados da troca (NL-3.1d, 6c2; emenda (f) do G4a e ressalva 13 do CISO): o instante é o UTC_TIMESTAMP() do
+// servidor, dentro do comando. Nenhum NOW( e nenhum relógio do app vão ao banco.
+void TstAdaptadoresCopia::dadosDaTrocaComInstanteDoServidor()
+{
+    const QByteArray texto = mid::consultaGravarDadosDaTroca().texto().toByteArray();
+    QCOMPARE(texto, QByteArray("UPDATE nl_restauro_marca SET dona = ?, versao_anterior = ?, versao_nova = ?, troca_em = "
+                               "UTC_TIMESTAMP(), nome_da_copia = ? WHERE id = 1 AND valor = ?"));
+    QVERIFY(texto.contains("troca_em = UTC_TIMESTAMP()"));
+    QVERIFY(!texto.contains("NOW("));
 }
 
 QTEST_APPLESS_MAIN(TstAdaptadoresCopia)

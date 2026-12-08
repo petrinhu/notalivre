@@ -70,6 +70,9 @@ struct AlvoDoDescarte {
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlApagarMarca(BancoReservado banco);
 [[nodiscard]] const nl::foundation::sql::Ddl& ddlTabelaDaMarca();
 [[nodiscard]] const nl::foundation::sql::Consulta& consultaGravarMarca();
+/// Leitura do valor da marca e gravação dos dados da troca (NL-3.1d, 6c2). Esboço do R: o G6c2 põe o texto literal.
+[[nodiscard]] const nl::foundation::sql::Consulta& consultaLerValorDaMarca();
+[[nodiscard]] const nl::foundation::sql::Consulta& consultaGravarDadosDaTroca();
 
 /// Literais de descarte do catálogo: cada tabela tem o DROP TABLE do próprio nome, no banco de cada nome reservado.
 /// Erro: copia.catalogo_invalido, antes de qualquer DDL.

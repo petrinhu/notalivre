@@ -146,6 +146,19 @@ const Consulta& consultaGravarMarca()
     return consulta;
 }
 
+// Esboço do R6c2 (NL-3.1d, 6c2): o literal de verdade entra no G6c2, com o instante do servidor no comando.
+const Consulta& consultaLerValorDaMarca()
+{
+    static const Consulta consulta = Consulta::de("SELECT 1");
+    return consulta;
+}
+
+const Consulta& consultaGravarDadosDaTroca()
+{
+    static const Consulta consulta = Consulta::de("SELECT 1");
+    return consulta;
+}
+
 Resultado<void> conferirLiteraisDoDescarte(std::span<const EntradaDeCopia> tabelas)
 {
     static constexpr std::string_view kPrefixoPrimeiro = "DROP TABLE " NL_NOME_DO_TEMPORARIO ".";

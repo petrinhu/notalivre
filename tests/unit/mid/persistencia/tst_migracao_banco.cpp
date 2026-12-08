@@ -79,10 +79,11 @@ sql::Linha marcaLinha(const QByteArray& dona, qint64 k, qint64 n, qint64 troca,
 
 sql::Valor nulo() { return sql::Valor(sql::Nulo{}); }
 
-// Operações da migração sobre o mundo falso (NL-3.1d, 6c1). As partes seguintes acrescentam frentes só aqui.
+// Operações da migração sobre o mundo falso (NL-3.1d, 6c1; frentes da pré-troca no 6c2). As partes seguintes acrescentam frentes só aqui.
 mid::OperacoesDaMigracao operacoesDe(Mundo& mundo)
 {
-    return mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops};
+    return mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
+                                    mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops};
 }
 
 // DROP do anterior com a tabela de itens sem o prefixo do lugar (NL-3.1d, 6c1; caso drop_do_anterior_sem_prefixo).
@@ -350,6 +351,18 @@ private slots:
     void preservacaoLeORealNumaTransacaoNova();
     void estruturaDeNConferida_data();
     void estruturaDeNConferida();
+
+    // Pré-troca (NL-3.1d, 6c2, passo 11): uma cópia, posse, marca ou real que mudou antes do RENAME recusa sem trocar nada.
+    void copiaApagadaAntesDaTrocaNaoTroca();
+    void copiaTrocadaAntesDaTrocaNaoTroca();
+    void travaPerdidaAntesDaTrocaNaoTroca_data();
+    void travaPerdidaAntesDaTrocaNaoTroca();
+    void marcaDiferenteAntesDaTrocaNaoTroca_data();
+    void marcaDiferenteAntesDaTrocaNaoTroca();
+    void bancoRealTrocadoAntesDaTrocaNaoTroca_data();
+    void bancoRealTrocadoAntesDaTrocaNaoTroca();
+    // Pré-troca (6c2): a troca grava na marca do temporário os dados (dona, versões, nome do arquivo), um só registro.
+    void dadosDaTrocaGravadosNaMarca();
 };
 
 void TstMigracaoBanco::semConfirmacaoNaoMigra()
@@ -764,6 +777,7 @@ void TstMigracaoBanco::falhaEmCadaPassoDeixaOOriginal_data()
     QTest::newRow("conferencia_ao_vivo") << QByteArray("conferencia_ao_vivo") << QStringLiteral("teste.falha.origem:isolamento");
     QTest::newRow("migracao_do_temporario") << QByteArray("migracao_do_temporario") << QStringLiteral("teste.falha.sessao:migrar");
     QTest::newRow("preservacao") << QByteArray("preservacao") << QStringLiteral("teste.falha.origem:pagina");
+    QTest::newRow("gravacao_da_troca") << QByteArray("gravacao_da_troca") << QStringLiteral("teste.falha.troca:gravar");
 }
 
 void TstMigracaoBanco::falhaEmCadaPassoDeixaOOriginal()
@@ -807,6 +821,9 @@ void TstMigracaoBanco::falhaEmCadaPassoDeixaOOriginal()
         realEmK1(mundo);
     } else if (passo == "preservacao") {
         realEmK1(mundo);
+    } else if (passo == "gravacao_da_troca") {
+        mundo.ops.falhas << QStringLiteral("troca:gravar");   // a pré-troca grava os dados da troca na marca (6c2)
+        realEmK1(mundo);
     }
     const std::vector<Tabela> antes = mundo.ops.origem;
     ObservadorFalso observador{mundo.ops};
@@ -820,7 +837,8 @@ void TstMigracaoBanco::falhaEmCadaPassoDeixaOOriginal()
     QVERIFY(mundo.ops.travas.empty());
     // A cópia publicada fica (Fase 5): só a geração, que falha antes de publicar, não deixa arquivo.
     const bool copiaPublicada = passo == "restauracao" || passo == "prova" || passo == "conferencia_ao_vivo"
-                                || passo == "migracao_do_temporario" || passo == "preservacao";
+                                || passo == "migracao_do_temporario" || passo == "preservacao"
+                                || passo == "gravacao_da_troca";
     QCOMPARE(!mundo.ops.arquivos.empty(), copiaPublicada);
     QVERIFY(mundo.ops.nomesTemp().isEmpty());
     QVERIFY(!mundo.ops.temp2 || mundo.ops.temp2->tabelas.empty());
@@ -853,6 +871,10 @@ void TstMigracaoBanco::travasNaOrdemESoltasNoInverso_data()
     QTest::newRow("preservacao_lanca") << QByteArray("preservacao_lanca")
         << QStringLiteral("trava:base:travar trava:migrando:travar trava:base:travar trava:base:destravar trava:base:travar trava:restauro:travar trava:base:destravar trava:restauro:destravar trava:migrando:destravar trava:base:destravar")
         << QStringLiteral("lancou");
+    // Pré-troca (6c2): lança na posse da base, depois da preservação; as travas saem como na preservação.
+    QTest::newRow("pre_troca_lanca") << QByteArray("pre_troca_lanca")
+        << QStringLiteral("trava:base:travar trava:migrando:travar trava:base:travar trava:base:destravar trava:base:travar trava:restauro:travar trava:base:destravar trava:restauro:destravar trava:migrando:destravar trava:base:destravar")
+        << QStringLiteral("lancou");
 }
 
 void TstMigracaoBanco::travasNaOrdemESoltasNoInverso()
@@ -880,6 +902,9 @@ void TstMigracaoBanco::travasNaOrdemESoltasNoInverso()
         mundo.ops.lancar << QStringLiteral("destravar:migrando");
     } else if (caso == "preservacao_lanca") {
         realEmK1(mundo);   // k < N: o fluxo chega à preservação (passo 10)
+    } else if (caso == "pre_troca_lanca") {
+        mundo.ops.lancar << QStringLiteral("posse:base");   // a pré-troca toma a posse da base depois da preservação (6c2)
+        realEmK1(mundo);
     }
     ObservadorFalso observador{mundo.ops};
     if (caso == "preservacao_lanca") {
@@ -889,7 +914,7 @@ void TstMigracaoBanco::travasNaOrdemESoltasNoInverso()
     auto operacoes = operacoesDe(mundo);
     const bool lanca = caso == "estado_lanca" || caso == "soltura_da_base_lanca_na_geracao"
                        || caso == "travar_migrando_lanca" || caso == "soltura_de_migrando_lanca"
-                       || caso == "preservacao_lanca";
+                       || caso == "preservacao_lanca" || caso == "pre_troca_lanca";
     if (lanca) {
         bool lancou = false;
         try {
@@ -1299,6 +1324,166 @@ void TstMigracaoBanco::estruturaDeNConferida()
     QCOMPARE(textoDaMigracao(resultado), esperado);
     QVERIFY(mundo.ops.nomesTemp().isEmpty());
     QVERIFY(mundo.ops.travas.empty());
+}
+
+namespace {
+
+// Cópia com um byte do corpo trocado e o rodapé refeito (SHA-256 do corpo novo). A conferência do arquivo passa e a
+// identidade (SHA-256 do arquivo inteiro, o da memória) falha: copia.arquivo_trocado. Sem refazer o rodapé, o byte
+// cairia em copia.arquivo_corrompido, e o teste não chegaria ao caso.
+QByteArray comUmByteTrocadoNoCorpo(const QByteArray& bytes)
+{
+    QByteArray corpo = bytes.first(bytes.size() - sql::kTamanhoRodapeCopia);
+    corpo[corpo.size() - 1] = static_cast<char>(corpo[corpo.size() - 1] ^ 0x01);
+    return corpo + sha256(corpo);
+}
+
+} // namespace
+
+void TstMigracaoBanco::copiaApagadaAntesDaTrocaNaoTroca()
+{
+    Mundo mundo;
+    realEmK1(mundo);
+    const std::vector<Tabela> antes = mundo.ops.origem;
+    ObservadorFalso observador{mundo.ops};
+    observador.mudaEm = mid::PontoDaMigracao::P5;
+    observador.mudanca = [](FalsaOperacoes& ops) { ops.arquivos.clear(); };
+    auto operacoes = operacoesDe(mundo);
+    const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    QCOMPARE(textoDaMigracao(resultado), QStringLiteral("copia.ausente"));
+    QVERIFY(mundo.ops.nomesTemp().isEmpty());
+    QVERIFY(mundo.ops.travas.empty());
+    QVERIFY(mesmoReal(antes, mundo.ops.origem));
+    QVERIFY(entradasComPrefixo(mundo.ops.diario, QStringLiteral("troca:gravar:")).isEmpty());
+}
+
+void TstMigracaoBanco::copiaTrocadaAntesDaTrocaNaoTroca()
+{
+    Mundo mundo;
+    realEmK1(mundo);
+    const std::vector<Tabela> antes = mundo.ops.origem;
+    ObservadorFalso observador{mundo.ops};
+    observador.mudaEm = mid::PontoDaMigracao::P5;
+    observador.mudanca = [](FalsaOperacoes& ops) {
+        for (auto& arquivo : ops.arquivos) {
+            arquivo.second = comUmByteTrocadoNoCorpo(arquivo.second);
+        }
+    };
+    auto operacoes = operacoesDe(mundo);
+    const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    QCOMPARE(textoDaMigracao(resultado), QStringLiteral("copia.arquivo_trocado"));
+    QVERIFY(!mundo.ops.arquivos.empty());
+    QVERIFY(mundo.ops.nomesTemp().isEmpty());
+    QVERIFY(mundo.ops.travas.empty());
+    QVERIFY(mesmoReal(antes, mundo.ops.origem));
+    QVERIFY(entradasComPrefixo(mundo.ops.diario, QStringLiteral("troca:gravar:")).isEmpty());
+}
+
+void TstMigracaoBanco::travaPerdidaAntesDaTrocaNaoTroca_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::newRow("trava_da_base") << QByteArray("trava_da_base");
+    QTest::newRow("trava_do_restauro") << QByteArray("trava_do_restauro");
+}
+
+void TstMigracaoBanco::travaPerdidaAntesDaTrocaNaoTroca()
+{
+    QFETCH(QByteArray, caso);
+    Mundo mundo;
+    realEmK1(mundo);
+    if (caso == "trava_da_base") {
+        mundo.ops.posseDaBase = false;
+    } else if (caso == "trava_do_restauro") {
+        mundo.ops.posseDoRestauro = false;
+    }
+    const std::vector<Tabela> antes = mundo.ops.origem;
+    ObservadorFalso observador{mundo.ops};
+    auto operacoes = operacoesDe(mundo);
+    const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    QCOMPARE(textoDaMigracao(resultado), QStringLiteral("migracao.trava_perdida"));
+    QVERIFY(mundo.ops.nomesTemp().isEmpty());
+    QVERIFY(mundo.ops.travas.empty());
+    QVERIFY(!mundo.ops.arquivos.empty());
+    QVERIFY(mesmoReal(antes, mundo.ops.origem));
+    QVERIFY(entradasComPrefixo(mundo.ops.diario, QStringLiteral("troca:gravar:")).isEmpty());
+}
+
+void TstMigracaoBanco::marcaDiferenteAntesDaTrocaNaoTroca_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::newRow("valor_trocado") << QByteArray("valor_trocado");
+    QTest::newRow("linha_apagada") << QByteArray("linha_apagada");
+}
+
+void TstMigracaoBanco::marcaDiferenteAntesDaTrocaNaoTroca()
+{
+    QFETCH(QByteArray, caso);
+    Mundo mundo;
+    realEmK1(mundo);
+    const std::vector<Tabela> antes = mundo.ops.origem;
+    ObservadorFalso observador{mundo.ops};
+    observador.mudaEm = mid::PontoDaMigracao::P5;
+    if (caso == "valor_trocado") {
+        observador.mudanca = [](FalsaOperacoes& ops) {
+            ops.tabelaTemp(NL_TABELA_DA_MARCA)->linhas[0][1] = sql::Valor(QByteArray(mid::kTamanhoDaMarca, 'X'));
+        };
+    } else {
+        observador.mudanca = [](FalsaOperacoes& ops) { ops.tabelaTemp(NL_TABELA_DA_MARCA)->linhas.clear(); };
+    }
+    auto operacoes = operacoesDe(mundo);
+    const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    QCOMPARE(textoDaMigracao(resultado), QStringLiteral("migracao.marca_divergente"));
+    QVERIFY(mundo.ops.nomesTemp().isEmpty());
+    QVERIFY(mundo.ops.travas.empty());
+    QVERIFY(!mundo.ops.arquivos.empty());
+    QVERIFY(mesmoReal(antes, mundo.ops.origem));
+    QVERIFY(entradasComPrefixo(mundo.ops.diario, QStringLiteral("troca:gravar:")).isEmpty());
+}
+
+void TstMigracaoBanco::bancoRealTrocadoAntesDaTrocaNaoTroca_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::addColumn<QString>("esperado");
+    QTest::newRow("nome_trocado") << QByteArray("nome_trocado") << QStringLiteral("migracao.banco_trocado");
+    QTest::newRow("versao_mudou") << QByteArray("versao_mudou") << QStringLiteral("migracao.versao_mudou");
+}
+
+void TstMigracaoBanco::bancoRealTrocadoAntesDaTrocaNaoTroca()
+{
+    QFETCH(QByteArray, caso);
+    QFETCH(QString, esperado);
+    Mundo mundo;
+    realEmK1(mundo);
+    if (caso == "nome_trocado") {
+        mundo.ops.conexaoMudaDepoisDeP5 = true;
+    } else if (caso == "versao_mudou") {
+        mundo.ops.migracoesMudamDepoisDeP5 = true;
+    }
+    const std::vector<Tabela> antes = mundo.ops.origem;
+    ObservadorFalso observador{mundo.ops};
+    auto operacoes = operacoesDe(mundo);
+    const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    QCOMPARE(textoDaMigracao(resultado), esperado);
+    QVERIFY(mundo.ops.nomesTemp().isEmpty());
+    QVERIFY(mundo.ops.travas.empty());
+    QVERIFY(!mundo.ops.arquivos.empty());
+    QVERIFY(mesmoReal(antes, mundo.ops.origem));
+    QVERIFY(entradasComPrefixo(mundo.ops.diario, QStringLiteral("troca:gravar:")).isEmpty());
+}
+
+void TstMigracaoBanco::dadosDaTrocaGravadosNaMarca()
+{
+    Mundo mundo;
+    realEmK1(mundo);
+    ObservadorFalso observador{mundo.ops};
+    auto operacoes = operacoesDe(mundo);
+    const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    // O único arquivo da cópia publicada dá o nome que a gravação leva; ele não tem pasta (emenda (f) do G4a).
+    const QString nome = mundo.ops.arquivos.empty() ? QString() : mundo.ops.arquivos.begin()->first;
+    QCOMPARE(entradasComPrefixo(mundo.ops.diario, QStringLiteral("troca:gravar:")),
+             (QStringList{QStringLiteral("troca:gravar:notalivre_produto:1:2:") + nome}));
+    QVERIFY(!nome.contains(QLatin1Char('/')));
+    QCOMPARE(textoDaMigracao(resultado), QStringLiteral("migracao.nao_implementado"));
 }
 
 QTEST_APPLESS_MAIN(TstMigracaoBanco)

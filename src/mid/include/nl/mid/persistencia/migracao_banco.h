@@ -59,7 +59,35 @@ public:
     [[nodiscard]] virtual Resultado<bool> cofreAtrasado() = 0;
 };
 
-/// Operações da migração: as seis frentes de hoje, mais o estado real e os cofres, por referência.
+/// Frente da posse das travas na pré-troca (NL-3.1d, 6c2, plano 11 r): um método por trava, sem enum nem switch, para que
+/// nenhum valor desconhecido caia calado na trava errada. Cada método diz se a migração ainda tem a trava.
+class PosseDasTravas {
+public:
+    virtual ~PosseDasTravas() = default;
+    [[nodiscard]] virtual Resultado<bool> possuiABase() = 0;
+    [[nodiscard]] virtual Resultado<bool> possuiORestauro() = 0;
+};
+
+/// Dados da troca gravados na linha da marca do temporário (NL-3.1d, 6c2, emenda (f) do G4a). `copia` leva só o nome do
+/// arquivo, sem pasta; sem ele a gravação recusa (a pré-troca sempre o preenche).
+struct DadosDaTroca {
+    QByteArray dona;
+    int versaoAnterior = 0;
+    int versaoNova = 0;
+    std::optional<NomeDaCopia> copia;
+};
+
+/// Frente da marca no temporário (NL-3.1d, 6c2): relê o valor da linha da marca e grava os dados da troca nela, pelo valor.
+class TrocaNoTemporario {
+public:
+    virtual ~TrocaNoTemporario() = default;
+    [[nodiscard]] virtual Resultado<QByteArray> lerValorDaMarca(BancoReservado banco) = 0;
+    [[nodiscard]] virtual Resultado<void> gravarDadosDaTroca(BancoReservado banco, const QByteArray& valorDaMarca,
+                                                             const DadosDaTroca& dados) = 0;
+};
+
+/// Operações da migração: as seis frentes de hoje, mais o estado real, os cofres e as frentes da pré-troca (6c2), por
+/// referência.
 struct OperacoesDaMigracao {
     FonteDeTempo& tempo;
     ConexaoDoBancoReal& conexao;
@@ -69,6 +97,8 @@ struct OperacoesDaMigracao {
     ArquivosDaCopia& arquivos;
     EstadoDoReal& estado;
     VersoesDosCofres& cofres;
+    PosseDasTravas& posse;
+    TrocaNoTemporario& trocaNoTemporario;
 };
 
 /// Recusa com o instante de vencimento, que não cabe no Erro (molde de LugaresOcupados do passo 3).

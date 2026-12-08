@@ -524,7 +524,8 @@ private:
     QBuffer buffer_;
 };
 
-// Falsa das seis frentes. O diário registra cada operação; `falhas` injeta falhas pelo nome do ponto (vários por vez).
+// Falsa das seis frentes, mais as duas da pré-troca (NL-3.1d, 6c2). O diário registra cada operação; `falhas` injeta falhas
+// pelo nome do ponto (vários por vez).
 class FalsaOperacoes final : public mid::FonteDeTempo,
                              public mid::ConexaoDoBancoReal,
                              public mid::LeituraDaOrigem,
@@ -532,10 +533,17 @@ class FalsaOperacoes final : public mid::FonteDeTempo,
                              public mid::DdlDoTemporario,
                              public mid::ArquivosDaCopia,
                              public mid::EstadoDoReal,
-                             public mid::VersoesDosCofres {
+                             public mid::VersoesDosCofres,
+                             public mid::PosseDasTravas,
+                             public mid::TrocaNoTemporario {
 public:
     QStringList diario;
     QByteArray conexao = QByteArray("notalivre_produto");
+    // Pré-troca (NL-3.1d, 6c2): posse de cada trava; e os dois ganchos que mudam o real depois de ponto:P5 (só a pré-troca os vê).
+    bool posseDaBase = true;
+    bool posseDoRestauro = true;
+    bool conexaoMudaDepoisDeP5 = false;
+    bool migracoesMudamDepoisDeP5 = false;
     // Frentes do 6a3 (ordem 4.2 e 4.4): a marca de cada lugar (vazia = sem linha), o instante do servidor e o cofre.
     std::optional<nl::foundation::sql::Linhas> marcaPrimeiro;
     std::optional<nl::foundation::sql::Linhas> marcaSegundo;
@@ -615,6 +623,10 @@ public:
         diario.append("banco:conexao");
         if (falha("conexao")) {
             return std::unexpected(falsoErro("conexao"));
+        }
+        // Gancho da pré-troca (6c2): o banco da conexão muda depois de ponto:P5.
+        if (conexaoMudaDepoisDeP5 && diario.contains(QStringLiteral("ponto:P5"))) {
+            return QByteArray("notalivre_produto_trocado");
         }
         return conexao;
     }
@@ -702,7 +714,86 @@ public:
                                                      std::get<QByteArray>(linha.at(2)),
                                                      static_cast<int>(std::get<qint64>(linha.at(4)))});
         }
+        // Gancho da pré-troca (6c2): o real perde uma migração depois de ponto:P5.
+        if (migracoesMudamDepoisDeP5 && diario.contains(QStringLiteral("ponto:P5")) && !linhas.empty()) {
+            linhas.pop_back();
+        }
         return linhas;
+    }
+
+    // PosseDasTravas (NL-3.1d, 6c2): uma posse por trava, com o ponto de falha da trava.
+    mid::Resultado<bool> possuiABase() override
+    {
+        diario << QStringLiteral("posse:base");
+        if (falha(QStringLiteral("posse:base"))) {
+            return std::unexpected(falsoErro("posse:base"));
+        }
+        return posseDaBase;
+    }
+
+    mid::Resultado<bool> possuiORestauro() override
+    {
+        diario << QStringLiteral("posse:restauro");
+        if (falha(QStringLiteral("posse:restauro"))) {
+            return std::unexpected(falsoErro("posse:restauro"));
+        }
+        return posseDoRestauro;
+    }
+
+    // TrocaNoTemporario (NL-3.1d, 6c2): a marca é a linha 1 da tabela-marca do temporário pedido.
+    mid::Resultado<QByteArray> lerValorDaMarca(mid::BancoReservado banco) override
+    {
+        diario << QStringLiteral("troca:marca:ler");
+        if (falha(QStringLiteral("troca:marca:ler"))) {
+            return std::unexpected(falsoErro("troca:marca:ler"));
+        }
+        const Tabela* marca = tabelaTempDe(banco, QByteArray(NL_TABELA_DA_MARCA));
+        if (marca == nullptr || marca->linhas.isEmpty()) {
+            return QByteArray();   // ausente: a pré-troca recusa como divergente
+        }
+        const sql::Valor& valor = marca->linhas.first().value(1);
+        if (const auto* bytes = std::get_if<QByteArray>(&valor)) {
+            return *bytes;
+        }
+        return QByteArray();
+    }
+
+    mid::Resultado<void> gravarDadosDaTroca(mid::BancoReservado banco, const QByteArray& valorDaMarca,
+                                            const mid::DadosDaTroca& dados) override
+    {
+        const QString nome = dados.copia ? dados.copia->texto() : QString();
+        diario << QStringLiteral("troca:gravar:%1:%2:%3:%4")
+                      .arg(QString::fromUtf8(dados.dona), QString::number(dados.versaoAnterior),
+                           QString::number(dados.versaoNova), nome);
+        if (falha(QStringLiteral("troca:gravar"))) {
+            return std::unexpected(falsoErro("troca:gravar"));
+        }
+        Tabela* marca = tabelaTempDe(banco, QByteArray(NL_TABELA_DA_MARCA));
+        if (marca == nullptr) {
+            return std::unexpected(erroComCodigo("teste.sem_marca"));
+        }
+        // Como o literal do G: uma linha, com o valor da marca; qualquer outra contagem é divergência.
+        sql::Linha* alvo = nullptr;
+        int casadas = 0;
+        for (sql::Linha& linha : marca->linhas) {
+            if (valoresIguais(linha.value(1), sql::Valor(valorDaMarca))) {
+                alvo = &linha;
+                ++casadas;
+            }
+        }
+        if (casadas != 1) {
+            return std::unexpected(erroComCodigo("migracao.marca_divergente"));
+        }
+        // As colunas da troca, na ordem do DDL da marca (id, valor, dona, versao_anterior, versao_nova, troca_em,
+        // nome_da_copia, resultado_pos_troca). O instante é do servidor: a falsa não o tem e grava nulo.
+        alvo->resize(8);
+        (*alvo)[2] = sql::Valor(dados.dona);
+        (*alvo)[3] = sql::Valor(qint64(dados.versaoAnterior));
+        (*alvo)[4] = sql::Valor(qint64(dados.versaoNova));
+        (*alvo)[5] = sql::Valor(sql::Nulo{});
+        (*alvo)[6] = sql::Valor(nome.toUtf8());
+        (*alvo)[7] = sql::Valor(sql::Nulo{});
+        return {};
     }
 
     mid::Resultado<qint64> contarLinhas(const mid::EntradaDeCopia& entrada) override
