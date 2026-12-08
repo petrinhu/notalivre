@@ -10,6 +10,7 @@
 #include "nl/base/erro.h"
 #include "nl/mid/persistencia/pasta_copias.h"
 
+#include <QByteArray>
 #include <QString>
 #include <sys/types.h>
 
@@ -20,6 +21,7 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 
 class QIODevice;
 
@@ -115,6 +117,26 @@ abrirCopiaParaLeitura(const PastaCopias& pasta, const NomeDaCopia& nome)
 {
     return ArquivoCopiaLeitura::abrir(pasta, nome);
 }
+
+/// Nomes de todas as entradas da pasta (menos `.` e `..`), em ordem crescente de bytes, sem filtro: o filtro é da
+/// retenção. Erro: copia.leitura, sem caminho.
+[[nodiscard]] std::expected<std::vector<QByteArray>, nl::base::Erro> listarCopias(const PastaCopias& pasta);
+
+/// Renomeia a cópia `nome` (do padrão, sem R) para o nome com R do instante `saida`, sem sobrescrever. Devolve o nome
+/// novo. Erros: copia.nome_fora_do_padrao, copia.ausente, copia.arquivo_inseguro, copia.destino_existe, copia.gravacao,
+/// copia.sem_espaco; nenhum leva caminho.
+[[nodiscard]] std::expected<QByteArray, nl::base::Erro> renomearCopiaComR(const PastaCopias& pasta,
+                                                                         const QByteArray& nome,
+                                                                         std::chrono::system_clock::time_point saida);
+
+/// Só leitura: confere que `nome` é uma cópia do padrão (com ou sem R) e arquivo regular do dono, sem mudar nada.
+/// Erros: copia.nome_fora_do_padrao, copia.ausente, copia.arquivo_inseguro.
+[[nodiscard]] std::expected<void, nl::base::Erro> conferirCopia(const PastaCopias& pasta, const QByteArray& nome);
+
+/// Remove a cópia `nome` só se for do padrão (com ou sem R) e arquivo regular do dono com um vínculo só, conferido de
+/// novo logo antes. Nunca segue link. Erros: copia.nome_fora_do_padrao, copia.ausente, copia.arquivo_inseguro,
+/// copia.gravacao.
+[[nodiscard]] std::expected<void, nl::base::Erro> removerCopia(const PastaCopias& pasta, const QByteArray& nome);
 
 } // namespace nl::mid::persistencia
 

@@ -339,4 +339,27 @@ QIODevice& ArquivoCopiaLeitura::dispositivo() noexcept
     return estado_->arquivo;
 }
 
+// Esboços do R7a (ordem do passo 7, seção 2.4 e emenda E11): ainda não implementados. Só existem para o teste compilar
+// e ficar vermelho pela primeira asserção.
+std::expected<std::vector<QByteArray>, nl::base::Erro> listarCopias(const PastaCopias&)
+{
+    return std::vector<QByteArray>{};
+}
+
+std::expected<QByteArray, nl::base::Erro> renomearCopiaComR(const PastaCopias&, const QByteArray&,
+                                                           std::chrono::system_clock::time_point)
+{
+    return std::unexpected(nl::base::Erro("copia.nao_implementado", std::nullopt, "operação ainda não implementada"));
+}
+
+std::expected<void, nl::base::Erro> conferirCopia(const PastaCopias&, const QByteArray&)
+{
+    return std::unexpected(nl::base::Erro("copia.nao_implementado", std::nullopt, "operação ainda não implementada"));
+}
+
+std::expected<void, nl::base::Erro> removerCopia(const PastaCopias&, const QByteArray&)
+{
+    return std::unexpected(nl::base::Erro("copia.nao_implementado", std::nullopt, "operação ainda não implementada"));
+}
+
 } // namespace nl::mid::persistencia
