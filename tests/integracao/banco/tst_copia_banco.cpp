@@ -605,14 +605,13 @@ private slots:
     void instanteDaTrocaLidoComoInteiro();
 };
 
-// Marca do anterior no banco de teste, gravada pelo SQL literal da própria prova (6a3): nl_ant_marca com as seis colunas do
-// SELECT do adaptador. Usada só pelos dois slots do estado real.
+// Marca do anterior no banco de teste pelo DDL de produção (ddlTabelaDaMarca) e o RENAME para o lugar do anterior,
+// como a troca a deixa (6a3).
 static bool criarMarcaDoAnterior(sql::Executor& real)
 {
-    return real.executarDdl(sql::Ddl::de("CREATE TABLE nl_ant_marca (dona VARBINARY(64) NULL, versao_anterior INT NULL, "
-                                         "versao_nova INT NULL, troca_em DATETIME NULL, nome_da_copia VARBINARY(255) NULL, "
-                                         "resultado_pos_troca INT NULL) ENGINE=InnoDB"))
-        .has_value();
+    return real.executarDdl(mid::ddlTabelaDaMarca()).has_value()
+           && real.executarDdl(sql::Ddl::de("RENAME TABLE " NL_TABELA_DA_MARCA " TO " NL_PREFIXO_DO_ANTERIOR "marca"))
+                  .has_value();
 }
 
 void TesteCopiaBanco::estadoDoRealLidoPeloServidor()
@@ -630,7 +629,8 @@ void TesteCopiaBanco::estadoDoRealLidoPeloServidor()
         sql::Consulta::de("INSERT INTO nl_ant_marca (id, valor, dona, versao_anterior, versao_nova, troca_em, nome_da_copia, "
                           "resultado_pos_troca) VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)"),
         parametros);
-    QVERIFY2(inserida.has_value() && *inserida == 1, "a linha de marca devia entrar");
+    QVERIFY2(inserida.has_value() && *inserida == 1,
+             inserida ? "a linha de marca devia entrar" : situacao(inserida).constData());
 
     auto estado = mid::estadoDoRealSobre(*cenario.real);
     const auto linhas = estado->lerMarca(sql::LugarAnterior::Primeiro);
@@ -663,7 +663,8 @@ void TesteCopiaBanco::instanteDaTrocaLidoComoInteiro()
         sql::Consulta::de("INSERT INTO nl_ant_marca (id, valor, dona, versao_anterior, versao_nova, troca_em, nome_da_copia, "
                           "resultado_pos_troca) VALUES (?, ?, ?, ?, ?, MAKEDATE(1970, 2), ?, ?)"),
         parametros);
-    QVERIFY2(inserida.has_value() && *inserida == 1, "a linha de marca devia entrar");
+    QVERIFY2(inserida.has_value() && *inserida == 1,
+             inserida ? "a linha de marca devia entrar" : situacao(inserida).constData());
 
     auto estado = mid::estadoDoRealSobre(*cenario.real);
     const auto linhas = estado->lerMarca(sql::LugarAnterior::Primeiro);
