@@ -59,10 +59,10 @@ QByteArray FonteDeTempoDoSistema::aleatorio16()
     return marcaDoLeitor(&::getrandom);
 }
 
-// R8a: relógio provisório que devolve 0, para o slot relogioDaMigracaoDoSistemaAnda ficar vermelho na primeira asserção.
+// Relógio da duração da migração (NL-3.1d, passo 8a): o monotônico do sistema, em milissegundos. Não volta no tempo.
 std::int64_t RelogioDaMigracaoDoSistema::agoraMs() noexcept
 {
-    return 0;
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 } // namespace nl::mid::persistencia

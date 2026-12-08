@@ -53,6 +53,7 @@ private:
 };
 
 /// Valida o catálogo (validarCatalogoDoProduto) antes de ligar qualquer frente; o primeiro erro sai sem nada aberto.
+/// cofres nulo é recusado com "cofre.indisponivel" antes de abrir qualquer coisa; quem chama hoje passa cofresSemGancho().
 [[nodiscard]] std::expected<std::unique_ptr<OperacoesReaisDaMigracao>, nl::base::Erro> operacoesReaisDaMigracao(
     nl::foundation::sql::Executor& executorDoApp, PastaCopias pasta, AbrirConexaoPeloNome abrirPeloNome,
     std::span<const nl::foundation::sql::MigracaoEmbutida> migracoes, CatalogoDeCopia produto, std::ostream& destinoDoLog,

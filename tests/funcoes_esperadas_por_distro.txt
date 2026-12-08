@@ -107,8 +107,9 @@
 # NL-3.1d, passo 7b, R7b3 e G7b2 (ordem 3.7, medido por conta.py contra fcc0ade): nativo 2779 -> 2813 (+34, duas linhas novas em tst_retencao_abertura, a 7b e o R7b3), Flatpak 2497 -> 2531; piso_suite 566 sem mudança (as linhas novas não são entradas novas).
 # NL-3.1d, passo 7c (G, medido por conta.py contra 19f712f): +22 por distro, 21 do G7c mais 1 do R7c2 (tst_retencao_abertura, limpezaSoNaAbertura 3, prazoDaCopiaNaAbertura 9 + 2 = 11, linha nova citada_com_r_fica_outra_sai em prazoDaCopiaNaAbertura, e duas linhas novas em limpezaNaOrdemDadosArquivoMarca, copia_corrompida_fica e integridade_com_falha_fica, de 6 para 8; tst_arquivo_copia, integridadeDaCopiaListadaPeloRodape 3 + 2 = 5). Nativo 2813 -> 2835, Flatpak 2531 -> 2553; piso_suite 566 -> 569 (ordem 3.11, seção 8).
 # NL-3.1d, passo 7d (G, medido por conta.py contra 7dbecf3, o run mede): +11 por distro (tst_retencao_abertura, limpezaDeixaTrilhaNoLog, seis linhas + 2 = 8; tst_adaptadores_copia, camposDaLimpezaSoDaAllowlist, sem linhas: 3). Nativo 2835 -> 2846 (4 distros), Flatpak 2553 -> 2564; piso_suite 569 -> 571 (ordem 3.12 e 3.11, seção 8).
-fedora45 2846
-ubuntu26.04 2846
-manjaro 2846
-mint22.3 2846
-flatpak 2564
+# NL-3.1d, passo 8a (G, ESTIMADO pela regra do cabeçalho, o run mede): +3 por distro (tst_adaptadores_copia, relogioDaMigracaoDoSistemaAnda, entrada nova sem linhas: 3). Nativo 2846 -> 2849 (4 distros), Flatpak 2564 -> 2567; piso_suite 571 -> 572. O conta.py contra 0eb6b8a soma +6 e +2 porque expande o foreach(slot) de integração como uma entrada só; a integração fica fora do piso (ordem 8a, seção 6), e esse +3 e esse +1 são descontados.
+fedora45 2849
+ubuntu26.04 2849
+manjaro 2849
+mint22.3 2849
+flatpak 2567
