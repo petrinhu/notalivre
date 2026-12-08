@@ -24,6 +24,15 @@ nl::base::Erro estadoInconsistente()
                           "o estado do banco não corresponde a nenhum ponto da migração; nada foi apagado"};
 }
 
+// Maior instante que o DATETIME do servidor guarda (9999-12-31 23:59:59 UTC). Fora de [0, este valor] é estado inconsistente
+// (emenda 5.7 item 2 e 5.8 item 2): um instante negativo ou estourado não entra em conta de prazo.
+constexpr qint64 kMaiorInstanteDoServidor = 253402300799;
+
+bool instanteNaFaixa(qint64 instante)
+{
+    return instante >= 0 && instante <= kMaiorInstanteDoServidor;
+}
+
 // Coluna inteira ou nula. Outro tipo de valor é estado inconsistente.
 std::expected<std::optional<qint64>, nl::base::Erro> inteiroOpcional(const sql::Valor& valor)
 {
@@ -173,6 +182,9 @@ std::expected<std::optional<MarcaDoAnterior>, nl::base::Erro> marcaDaLinha(const
     marca.versaoAnterior = *versaoAnterior;
     marca.versaoNova = *versaoNova;
     if (troca->has_value()) {
+        if (!instanteNaFaixa(**troca)) {
+            return std::unexpected(estadoInconsistente());
+        }
         marca.troca = InstanteDoServidor{**troca};
     }
     marca.nomeDaCopia = *nome;
@@ -186,7 +198,7 @@ std::expected<qint64, nl::base::Erro> instanteDaLinha(const sql::Linhas& linhas)
         return std::unexpected(estadoInconsistente());
     }
     const auto instante = inteiroOpcional(linhas.front()[0]);
-    if (!instante || !instante->has_value()) {
+    if (!instante || !instante->has_value() || !instanteNaFaixa(**instante)) {
         return std::unexpected(estadoInconsistente());
     }
     return **instante;
@@ -203,6 +215,15 @@ std::expected<LugaresDoEstado, nl::base::Erro> lugaresOcupados(
     InstanteDoServidor agora, VersoesDosCofres& cofres)
 {
     // Só é chamada com os dois lugares ocupados: o agora do servidor é lido antes, só nesse caso (passo 4b).
+    // Lugar ocupado sem marca completa é estado inconsistente, e nunca "cifrada não sai" (emenda 5.8 item 3).
+    const bool ocupadoSemMarcaCompleta =
+        (estado.primeiro != SituacaoDoLugar::Livre
+         && (!marcaPrimeiro || !marcaPrimeiro->versaoAnterior || !marcaPrimeiro->troca))
+        || (estado.segundo != SituacaoDoLugar::Livre
+            && (!marcaSegundo || !marcaSegundo->versaoAnterior || !marcaSegundo->troca));
+    if (ocupadoSemMarcaCompleta) {
+        return std::unexpected(estadoInconsistente());
+    }
     const bool cifradaPrimeiro = cifradaSaiDaMarca(produto, marcaPrimeiro, versaoEmUso);
     const bool cifradaSegundo = cifradaSaiDaMarca(produto, marcaSegundo, versaoEmUso);
     const auto cofresDoLugar = estadoDosCofres(cofres, cifradaPrimeiro || cifradaSegundo);

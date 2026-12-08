@@ -7,6 +7,7 @@
 #include <nl/mid/persistencia/copia_seguranca.h>
 
 #include "banco_temporario.h"
+#include "comparacao_de_linhas.h"
 #include "restauracao.h"
 
 #include <nl/foundation/sql/copia_catalogo.h>
@@ -113,36 +114,6 @@ bool secaoEhDaPosicao(const SecaoLida& secao, const CatalogoDeCopia& catalogo, s
     return posicao < catalogo.tabelas.size() && QByteArrayView(secao.nome) == catalogo.tabelas[posicao].catalogo.tabela;
 }
 
-bool valoresIguais(const Valor& esquerda, const Valor& direita)
-{
-    if (esquerda.index() != direita.index()) {
-        return false;
-    }
-    if (const auto* inteiro = std::get_if<qint64>(&esquerda)) {
-        return *inteiro == std::get<qint64>(direita);
-    }
-    if (const auto* bytes = std::get_if<QByteArray>(&esquerda)) {
-        return *bytes == std::get<QByteArray>(direita);
-    }
-    if (const auto* dia = std::get_if<QDate>(&esquerda)) {
-        return *dia == std::get<QDate>(direita);
-    }
-    return true;   // nulo: os dois são nulos
-}
-
-bool linhasIguais(const Linha& esquerda, const Linha& direita)
-{
-    if (esquerda.size() != direita.size()) {
-        return false;
-    }
-    for (qsizetype i = 0; i < esquerda.size(); ++i) {
-        if (!valoresIguais(esquerda.at(i), direita.at(i))) {
-            return false;
-        }
-    }
-    return true;
-}
-
 // Uma passagem pelo arquivo: o dispositivo reaberto e conferido por inteiro contra o SHA-256 da memória antes do parse
 // (DA-3.1c.20 e .33). O leitor só nasce daqui, então nenhum byte não conferido é interpretado.
 struct Passagem {
@@ -243,7 +214,7 @@ Resultado<GeracaoPendente> geracaoNaTransacao(OperacoesDaGeracao& ops, const Cat
     if (!banco) {
         return std::unexpected(banco.error());
     }
-    auto posicoes = nl::foundation::sql::conferirCompletude(entradasDoCatalogo(catalogo), *banco);
+    auto posicoes = nl::foundation::sql::conferirCompletude(entradasDoCatalogo(catalogo), *banco, catalogo.anteriorConhecido);
     if (!posicoes) {
         return std::unexpected(posicoes.error());
     }
@@ -749,7 +720,8 @@ Resultado<void> conferir(const BancoDeTrabalho& banco, OperacoesDaConferencia& o
     if (!lido->has_value()) {
         return std::unexpected(erroEstruturaSemTemporario());
     }
-    if (auto estrutura = nl::foundation::sql::compararEstrutura(real->tabelas, (*lido)->tabelas, kTabelaDaMarca.toByteArray());
+    if (auto estrutura = nl::foundation::sql::compararEstrutura(real->tabelas, (*lido)->tabelas, kTabelaDaMarca.toByteArray(),
+                                                                catalogo.anteriorConhecido);
         !estrutura) {
         return std::unexpected(estrutura.error());
     }

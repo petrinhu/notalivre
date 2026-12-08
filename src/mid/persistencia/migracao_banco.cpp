@@ -6,12 +6,15 @@
 #include "nl/mid/persistencia/migracao_banco.h"
 
 #include "banco_temporario.h"
+#include "conferencia_ao_vivo.h"
 #include "entrada_do_estado.h"
 
 #include <QByteArray>
 
 #include <algorithm>
+#include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace nl::mid::persistencia {
@@ -27,6 +30,7 @@ using Passo = std::expected<T, RecusaDaMigracao>;
 struct EstadoDeAntes {
     EstadoDoBanco estado;
     int versaoDoReal = 0;
+    std::vector<QByteArray> tabelasDoReal;
     std::optional<MarcaDoAnterior> marcaPrimeiro;
     std::optional<MarcaDoAnterior> marcaSegundo;
 };
@@ -49,11 +53,40 @@ bool nomeReservado(const QByteArray& banco)
            || minusculo.startsWith(NL_PREFIXO_DO_ANTERIOR2);
 }
 
-// Soltura das duas travas na ordem inversa da tomada: migrando, depois base. A primeira falha é a devolvida, e a
-// segunda soltura roda mesmo assim.
+// Soltura de uma trava com exceção em curso (T3): roda no seu próprio try, e a exceção secundária dela é engolida aqui.
+// A primária segue com `throw;` no chamador.
+void soltarTravaNaExcecao(ConexaoDoBancoReal& conexao, Trava trava)
+{
+    try {
+        static_cast<void>(conexao.destravar(trava));
+    } catch (...) {
+        // Exceção secundária da soltura: não troca a primária.
+    }
+}
+
+// Tomada da migração em curso (emenda 5.7 item 2): se o travar lançar, a base sai no seu próprio try e a exceção segue.
+Resultado<void> travarMigracao(OperacoesDaMigracao& operacoes)
+{
+    try {
+        return operacoes.conexao.travar(Trava::MigracaoEmCurso);
+    } catch (...) {
+        soltarTravaNaExcecao(operacoes.conexao, Trava::BaseDoMigrador);
+        throw;
+    }
+}
+
+// Soltura das duas travas na ordem inversa da tomada: migrando, depois base. Se a soltura da migração lançar, a base sai
+// no seu próprio try antes de a exceção seguir, e nada é solto duas vezes (emenda 5.7 item 2). A primeira falha devolvida
+// é a de migrando, e a soltura da base roda mesmo assim.
 Resultado<void> soltarTravas(OperacoesDaMigracao& operacoes)
 {
-    const Resultado<void> migrando = operacoes.conexao.destravar(Trava::MigracaoEmCurso);
+    Resultado<void> migrando;
+    try {
+        migrando = operacoes.conexao.destravar(Trava::MigracaoEmCurso);
+    } catch (...) {
+        soltarTravaNaExcecao(operacoes.conexao, Trava::BaseDoMigrador);
+        throw;
+    }
     const Resultado<void> base = operacoes.conexao.destravar(Trava::BaseDoMigrador);
     if (!migrando) {
         return std::unexpected(migrando.error());
@@ -61,20 +94,11 @@ Resultado<void> soltarTravas(OperacoesDaMigracao& operacoes)
     return base;
 }
 
-// Caminho de exceção: cada soltura roda no seu próprio try e a exceção primária segue como veio (T3). Só a soltura
-// que lança aqui é engolida.
+// Caminho de exceção do corpo: cada soltura roda no seu próprio try, e a exceção primária segue como veio (T3).
 void soltarTravasNaExcecao(OperacoesDaMigracao& operacoes)
 {
-    try {
-        static_cast<void>(operacoes.conexao.destravar(Trava::MigracaoEmCurso));
-    } catch (...) {
-        // Exceção secundária da soltura: não troca a primária.
-    }
-    try {
-        static_cast<void>(operacoes.conexao.destravar(Trava::BaseDoMigrador));
-    } catch (...) {
-        // Exceção secundária da soltura: não troca a primária.
-    }
+    soltarTravaNaExcecao(operacoes.conexao, Trava::MigracaoEmCurso);
+    soltarTravaNaExcecao(operacoes.conexao, Trava::BaseDoMigrador);
 }
 
 // Resto do banco de trabalho: verdadeiro se algum dos dois nomes tem tabela da cópia a apagar (passo 4).
@@ -188,6 +212,7 @@ Passo<EstadoDeAntes> decidirEstadoDeAntes(const CatalogoDeCopia& produto, const 
     antes.versaoDoReal = leitura.versaoDoReal;
     antes.marcaPrimeiro = marcas.primeiro;
     antes.marcaSegundo = marcas.segundo;
+    antes.tabelasDoReal = leitura.tabelasDoReal;
     return antes;
 }
 
@@ -241,9 +266,98 @@ Passo<void> conferirLugares(OperacoesDaMigracao& operacoes, const CatalogoDeCopi
     return {};
 }
 
-// Passos 4 a 5 da ordem: decisão de nada a migrar, lugares e catálogo da versão k. Passo 6 em diante é do 6a4.
+// Passo 5b (DA-3.1d.16): o anterior conhecido de cada lugar ocupado, a união das duas listas. Cada conjunto é conferido
+// contra o banco pela Foundation; um conjunto que não bate é copia.estrutura_divergente, como veio.
+Passo<std::vector<QByteArray>> anteriorConhecidoDosOcupados(const CatalogoDeCopia& produto, const EstadoDeAntes& antes,
+                                                            const QByteArray& banco)
+{
+    const std::vector<sql::EntradaCatalogo> entradas = entradasDoCatalogo(produto);
+    std::vector<QByteArray> uniao;
+    const auto doLugar = [&](SituacaoDoLugar situacao, const std::optional<MarcaDoAnterior>& marca,
+                             sql::LugarAnterior lugar) -> Passo<void> {
+        if (situacao == SituacaoDoLugar::Livre) {
+            return {};
+        }
+        if (!marca || !marca->dona || !marca->versaoAnterior) {
+            return std::unexpected(recusaDe(erroDaMigracao("migracao.estado_inconsistente",
+                                                           "o estado do banco não corresponde a nenhum ponto da migração; nada foi apagado")));
+        }
+        const auto conjunto = sql::conjuntoDoAnteriorConhecido(*marca->dona, banco, *marca->versaoAnterior, lugar,
+                                                               antes.tabelasDoReal, entradas);
+        if (!conjunto) {
+            return std::unexpected(recusaDe(conjunto.error()));
+        }
+        uniao.insert(uniao.end(), conjunto->begin(), conjunto->end());
+        return {};
+    };
+    const auto primeiro = doLugar(antes.estado.primeiro, antes.marcaPrimeiro, sql::LugarAnterior::Primeiro);
+    if (!primeiro) {
+        return std::unexpected(primeiro.error());
+    }
+    const auto segundo = doLugar(antes.estado.segundo, antes.marcaSegundo, sql::LugarAnterior::Segundo);
+    if (!segundo) {
+        return std::unexpected(segundo.error());
+    }
+    return uniao;
+}
+
+// Átomo de P1 (6a4): a geração do catálogo de k, com o ponto P1 antes da chamada.
+Passo<CopiaGerada> gerarCopiaDeK(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK,
+                                 ObservadorDaMigracao& observador)
+{
+    observador.chegou(PontoDaMigracao::P1);
+    OperacoesDaGeracao geracao{operacoes.tempo, operacoes.conexao, operacoes.origem, operacoes.arquivos};
+    auto copia = gerarCopia(geracao, catalogoK);
+    if (!copia) {
+        return std::unexpected(recusaDe(copia.error()));
+    }
+    return std::move(*copia);
+}
+
+// Átomo do corpo da prova (6a4): confere a restauração, marca P3 e confere o real em uso (passo 8).
+Resultado<void> provaEConferenciaAoVivo(BancoDeTrabalho& banco, OperacoesDaConferencia& conferencia,
+                                        OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK,
+                                        const CopiaGerada& copia, ObservadorDaMigracao& observador)
+{
+    if (auto conferida = conferir(banco, conferencia, catalogoK, copia); !conferida) {
+        return std::unexpected(conferida.error());
+    }
+    observador.chegou(PontoDaMigracao::P3);
+    return conferirAoVivo(banco, operacoes.origem, operacoes.conexao, operacoes.consulta, catalogoK);
+}
+
+// Átomo de P2 (6a4): restaura, roda a prova e descarta o temporário em todo caminho (comBancoDeTrabalho).
+Passo<void> provarEConferirAoVivo(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK, const CopiaGerada& copia,
+                                  ObservadorDaMigracao& observador)
+{
+    observador.chegou(PontoDaMigracao::P2);
+    OperacoesDaRestauracao restauracao{operacoes.tempo, operacoes.conexao, operacoes.consulta, operacoes.ddl,
+                                       operacoes.arquivos};
+    OperacoesDaConferencia conferencia{operacoes.origem, operacoes.consulta, operacoes.arquivos};
+    const auto provada = comBancoDeTrabalho(restauracao, catalogoK, copia, [&](BancoDeTrabalho& banco) -> Resultado<void> {
+        return provaEConferenciaAoVivo(banco, conferencia, operacoes, catalogoK, copia, observador);
+    });
+    if (!provada) {
+        return std::unexpected(recusaDe(provada.error()));
+    }
+    return {};
+}
+
+// Passos 6 a 8 (NL-3.1d, 6a4): encadeia a geração (P1) e a prova com a conferência ao vivo (P2, P3 e passo 8). As travas
+// saem em migrarBanco; o temporário sai dentro de provarEConferirAoVivo.
+Passo<void> copiarERestaurar(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK, ObservadorDaMigracao& observador)
+{
+    auto copia = gerarCopiaDeK(operacoes, catalogoK, observador);
+    if (!copia) {
+        return std::unexpected(copia.error());
+    }
+    return provarEConferirAoVivo(operacoes, catalogoK, *copia, observador);
+}
+
+// Passos 4 a 8 da ordem: decisão de nada a migrar, lugares, catálogo da versão k, anterior conhecido, e a cópia até a C1.
+// O passo 9 (6b) ainda não existe, e o fim devolve migracao.nao_implementado.
 Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto,
-                                          const QByteArray& banco)
+                                          const QByteArray& banco, ObservadorDaMigracao& observador)
 {
     const auto antes = lerEstadoDeAntes(operacoes, produto, banco);
     if (!antes) {
@@ -256,9 +370,18 @@ Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const 
     if (!lugares) {
         return std::unexpected(lugares.error());
     }
-    const auto catalogoK = catalogoDeCopiaDaVersao(produto, antes->versaoDoReal);
+    auto catalogoK = catalogoDeCopiaDaVersao(produto, antes->versaoDoReal);
     if (!catalogoK) {
         return std::unexpected(recusaDe(catalogoK.error()));
+    }
+    const auto anterior = anteriorConhecidoDosOcupados(produto, *antes, banco);
+    if (!anterior) {
+        return std::unexpected(anterior.error());
+    }
+    catalogoK->anteriorConhecido = *anterior;
+    const auto copiado = copiarERestaurar(operacoes, *catalogoK, observador);
+    if (!copiado) {
+        return std::unexpected(copiado.error());
     }
     return std::unexpected(recusaDe(erroDaMigracao("migracao.nao_implementado", "não implementado")));
 }
@@ -270,9 +393,6 @@ std::expected<ResultadoDaMigracao, RecusaDaMigracao> migrarBanco(OperacoesDaMigr
                                                                  std::optional<ConfirmacaoDaMigracao> confirmacao,
                                                                  ObservadorDaMigracao& observador)
 {
-    // O observador é declarado no 6a3 e não é chamado: P1 a P3 entram no 6a4.
-    static_cast<void>(observador);
-
     // Passo 0: o catálogo do produto é validado antes de qualquer tomada (DA-3.1d.19).
     const auto validado = validarCatalogoDoProduto(produto);
     if (!validado) {
@@ -297,26 +417,28 @@ std::expected<ResultadoDaMigracao, RecusaDaMigracao> migrarBanco(OperacoesDaMigr
     if (!base) {
         return std::unexpected(recusaDe(base.error()));
     }
-    const auto migrando = operacoes.conexao.travar(Trava::MigracaoEmCurso);
+    const auto migrando = travarMigracao(operacoes);
     if (!migrando) {
         static_cast<void>(operacoes.conexao.destravar(Trava::BaseDoMigrador));
         return std::unexpected(recusaDe(migrando.error()));
     }
+    // Só os passos ficam no try: a exceção deles solta as duas travas antes de sair (T3). A soltura normal vem depois.
+    std::optional<Passo<ResultadoDaMigracao>> resultado;
     try {
-        const auto resultado = passosDeEstado(operacoes, produto, *banco);
-        // As duas travas saem em todo caminho. Erro primário não se troca por erro de soltura (regra do 5b).
-        const auto soltura = soltarTravas(operacoes);
-        if (!resultado) {
-            return std::unexpected(resultado.error());
-        }
-        if (!soltura) {
-            return std::unexpected(recusaDe(soltura.error()));
-        }
-        return *resultado;
+        resultado.emplace(passosDeEstado(operacoes, produto, *banco, observador));
     } catch (...) {
         soltarTravasNaExcecao(operacoes);
         throw;
     }
+    // As duas travas saem em todo caminho. Erro primário não se troca por erro de soltura (regra do 5b).
+    const auto soltura = soltarTravas(operacoes);
+    if (!*resultado) {
+        return std::unexpected(resultado->error());
+    }
+    if (!soltura) {
+        return std::unexpected(recusaDe(soltura.error()));
+    }
+    return **resultado;
 }
 
 } // namespace nl::mid::persistencia
