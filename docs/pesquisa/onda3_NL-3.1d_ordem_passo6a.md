@@ -405,6 +405,19 @@ Caetano (CTO), sobre a condição do Narciso ao aprovar o 6a2b: o T3 do `migrarB
 5. **Seção 7, 6a4**: +26 (eram +25), com nativo e Flatpak +1 sobre as bases que o 6a2b já subiu 2; `piso_suite` e `slots:` não mudam.
 6. **G6a3**: nada muda.
 
+### 5.7 Emenda do CTO (07/12/2026): achados das revisões do G6a3
+
+Caetano (CTO), sobre os desvios do executor do G6a3 e as revisões do tech-lead (REPROVA) e do security-engineer (APROVA COM RESSALVAS). Vale sobre as seções 4.3, 5.1, 5.3, 5.4 e 7 onde divergem.
+
+1. **Entram no G6a3.** A versão em uso de `lugaresOcupados` e `cifradaSaiDoAnterior` é a do real (k), não o N do binário (DA-3.1d.10). `cifradaSaiDoAnterior` confere a presença por faixa, sem `catalogoDaVersao`; `presenteNaVersao` tem uma só definição, em `catalogo_copia_produto`. `lerEstadoDeAntes` (NF-32) passa só a encadear quatro átomos em `migracao_banco.cpp`: `lerVersaoETabelasDoReal` (`lerMigracoesOrigem`, `migracoesDoBanco` e `descreverOrigem`; devolve k e os nomes das tabelas do real), `lerMarcasDosLugares` (as duas chamadas de `lerMarcaDoLugar`), `restoNoTrabalho` (já existe) e `decidirEstadoDeAntes` (monta a `EntradaDoEstado` e chama `estadoDoBanco`).
+2. **Ficam para o G6a4, com linha vermelha antes no R6a4** (sem par R6a3c: os defeitos só aparecem com exceção, que hoje só vem de `bad_alloc` ou da falsa, e não saem da branch antes do 6a4).
+   - `travar_migrando_lanca`, em `travasNaOrdemESoltasNoInverso`: `lancar` com `travar:migrando` (a falsa lança antes de tomar a trava). Travas do diário: `trava:base:travar trava:base:destravar`; depois sai a exceção com `what()` "lançou de propósito", e `travas` termina vazio. Correção no G6a4: `try`/`catch (...)` só em volta do `travar(MigracaoEmCurso)`; no `catch`, a base sai no seu próprio `try`, que engole só a exceção dela, e depois `throw;`. A soltura da base na recusa da segunda trava fica como está (exceção dela sem outra em curso é a primária, regra da 3.6).
+   - `soltura_de_migrando_lanca`, na mesma entrada, com o `Mundo` padrão (nada a migrar): `lancar` com `destravar:migrando`. Travas do diário: `trava:base:travar trava:migrando:travar trava:migrando:destravar trava:base:destravar`, sem nenhum `:sem_posse`; sai a exceção, e `travas` termina vazio. Correção no G6a4: só `passosDeEstado` fica dentro do `try`; `soltarTravas` vai para depois do `catch`, e dentro dela a soltura da migração ganha `try`/`catch (...)`: se lançar, a base sai no seu próprio `try` e depois `throw;`. Nada é solto duas vezes.
+   - Faixa do instante: `marcaDaLinha` e `instanteDaLinha` recusam instante fora de [0, 253402300799] (9999-12-31 23:59:59 UTC, teto do DATETIME) com `migracao.estado_inconsistente`, antes de `prazoDoAnterior` (some o estouro de inteiro com sinal em `retencao.cpp`). Constante `kMaiorInstanteDoServidor`. Linhas: `marcaLidaPorForma`, `troca_fora_da_faixa`, com `marcaLinha("notalivre_produto", 1, 2, 253402300800, "copia_x", 1)`, dá `migracao.estado_inconsistente`; `instanteDoServidorPorForma`, `fora_da_faixa`, com -1, dá `migracao.estado_inconsistente`.
+3. **`um_lugar_ocupado_nao_le_o_agora`**, na entrada `estadoDeAntesDecideAntesDaCopia` do R6a4: a fixture de `um_lugar_ocupado_segue` mais `falhas` com `estado:agora`. Primeira asserção: nenhum `estado:agora` no diário; depois, o código `migracao.nao_implementado`. Nasce verde (o G6a3 já se comporta assim) e entra listada antes do push, para a sabotagem da P5: trocar a condição dos dois ocupados por sempre ler o agora tem de deixar a linha vermelha.
+4. **5.4**: as 4 linhas do item 2 nascem vermelhas pela primeira asserção; a do item 3 nasce verde.
+5. **Seção 7, 6a4**: +31 (com a 5.6: eram +25, +1 da 5.6, +1 do item 3, +4 do item 2); nativo e Flatpak sobem 5 além do +1 da 5.6; `piso_suite` e `slots:` não mudam.
+
 ## 6. Slots de integração (`slots:` do `ci.yml`)
 
 | Parte | Slot | Executável | `slots:` |
