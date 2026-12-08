@@ -120,6 +120,8 @@ bool cifradaSai(const CatalogoDeCopia& produto, int versaoDoAnterior, int versao
     return false;
 }
 
+} // namespace
+
 // Mesma regra de cifradaSai, para uma marca que pode não existir.
 bool cifradaSaiDaMarca(const CatalogoDeCopia& produto, const std::optional<MarcaDoAnterior>& marca, int versaoEmUso)
 {
@@ -142,6 +144,8 @@ std::expected<EstadoDosCofres, nl::base::Erro> estadoDosCofres(VersoesDosCofres&
     }
     return std::unexpected(atrasado.error());
 }
+
+namespace {
 
 // Lugar ocupado com o vencimento da marca. Sem troca na marca, o estado é inconsistente.
 std::expected<LugarOcupado, nl::base::Erro> lugarDaMarca(const std::optional<MarcaDoAnterior>& marca,

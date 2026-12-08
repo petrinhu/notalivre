@@ -14,6 +14,14 @@
 
 namespace nl::mid::persistencia {
 
+/// Passo 13 (P7): conferência pós-troca das páginas do anterior contra o banco em uso (N). Divergência da preservação vira Retido.
+[[nodiscard]] Resultado<ResultadoPosTroca> conferenciaPosTroca(LeituraDaOrigem& origem, const PlanoDaMigracao& plano,
+                                                                                      const CatalogoDeCopia& produto);
+
+/// Passo 14: grava o resultado na marca do anterior. Sem resultado não grava nada.
+[[nodiscard]] Resultado<ResultadoDaMigracao> registrarResultadoPosTroca(TrocaNoReal& frente, nl::foundation::sql::LugarAnterior lugar,
+                                                                       ResultadoPosTroca resultado);
+
 /// Passos 12 a 14 (NL-3.1d, 6c3): troca, conferência de que ela aconteceu, pós-troca e gravação do resultado. Chama, nesta
 /// ordem, trocar, conferirTrocaFeita, conferenciaPosTroca e registrarResultadoPosTroca. O sucesso devolve o resultado da migração.
 [[nodiscard]] Resultado<ResultadoDaMigracao> trocaEPosTroca(BancoDeTrabalho& banco, OperacoesDaMigracao& operacoes,

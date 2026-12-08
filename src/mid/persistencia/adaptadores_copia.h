@@ -37,22 +37,22 @@ namespace nl::mid::persistencia {
 [[nodiscard]] bool ehDdlDoReal(const nl::foundation::sql::Ddl& ddl, const CatalogoDeCopia& produto);
 
 /// Átomo puro da troca no real (NL-3.1d, 6c3, DA-3.1d.7): o RENAME tem de ser exatamente o literal do par, lugar e banco
-/// declarados no catálogo (sql::literalDaTroca). Qualquer outro DDL recusa com migracao.ddl_fora_da_lista (esboço do R).
+/// declarados no catálogo (sql::literalDaTroca). Qualquer outro DDL recusa com migracao.ddl_fora_da_lista (NL-3.1d, 6c3).
 [[nodiscard]] Resultado<void> renomearConferido(const nl::foundation::sql::Ddl& renomear, nl::foundation::sql::ParVersoes par,
                                                 nl::foundation::sql::LugarAnterior lugar,
                                                 nl::foundation::sql::BancoDeTrabalho banco, const CatalogoDeCopia& produto);
 
-/// Átomo puro (NL-3.1d, 6c3): troca sql.espera_esgotada por migracao.troca_ocupada e devolve o outro erro como veio (esboço do R
+/// Átomo puro (NL-3.1d, 6c3): troca sql.espera_esgotada por migracao.troca_ocupada e devolve o outro erro como veio (NL-3.1d, 6c3)
 /// devolve o erro como veio em todos os casos).
 [[nodiscard]] nl::base::Erro erroDaTroca(const nl::base::Erro& erro);
 
 /// Átomo puro do DROP do anterior (NL-3.1d, 7b, DA-3.1d.7): o texto tem de ser um dos literais do registro para k e lugar
-/// (literaisDoDropDoAnterior). Qualquer outro texto recusa com migracao.ddl_fora_da_lista (esboço do R devolve sucesso).
+/// (literaisDoDropDoAnterior). Qualquer outro texto recusa com migracao.ddl_fora_da_lista .
 [[nodiscard]] Resultado<void> dropConferido(const nl::foundation::sql::Ddl& apagar, int k, nl::foundation::sql::LugarAnterior lugar,
                                             const CatalogoDeCopia& produto);
 
 /// Átomo puro (NL-3.1d, 7b, E15 b): troca sql.espera_esgotada por migracao.limpeza_ocupada e devolve o outro erro como veio
-/// (esboço do R devolve o erro como veio em todos os casos).
+/// (gêmeo de erroDaTroca, NL-3.1d, 7b).
 [[nodiscard]] nl::base::Erro erroDaLimpeza(const nl::base::Erro& erro);
 
 /// Átomo puro da gravação do resultado na marca do anterior (NL-3.1d, 6c3c): uma linha afetada passa; zero linhas passa só se a
@@ -181,7 +181,7 @@ private:
 };
 
 /// DROP do anterior pela conexão do app (NL-3.1d, 7b): só o literal conferido por dropConferido, com a espera limitada de 30 s
-/// que volta ao padrão em todo caminho. Esboço do R: os métodos devolvem migracao.nao_implementado.
+/// que volta ao padrão em todo caminho.
 class LimpezaSqlNoReal final : public LimpezaNoReal {
 public:
     LimpezaSqlNoReal(nl::foundation::sql::Executor& executor, const CatalogoDeCopia& produto);
@@ -193,7 +193,7 @@ private:
     const CatalogoDeCopia& produto_;
 };
 
-/// Arquivos da retenção sobre a pasta privada (NL-3.1d, 7b). Esboço do R: os métodos devolvem migracao.nao_implementado.
+/// Arquivos da retenção sobre a pasta privada (NL-3.1d, 7b): só as funções da 7a, sem lógica própria.
 class ArquivosDaRetencaoEmDisco final : public ArquivosDaRetencao {
 public:
     explicit ArquivosDaRetencaoEmDisco(PastaCopias pasta);

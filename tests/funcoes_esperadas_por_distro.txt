@@ -103,8 +103,9 @@
 # NL-3.1d, passo 6c4b (G, ESTIMADO; o próximo run mede): +6 por distro (tst_adaptadores_copia, 2 entradas novas sem linhas, frentesDoRegistroNaoLancam e codigoForaDoFormatoNaoVaiAoLog: 3 + 3). Conta por script (conta.py, base dae9bb4, antes dos slots do R; base de cada parte 3984042): DELTA funcoes/linhas +6, piso_suite +2. Nativo 2742 -> 2748 (4 distros), Flatpak 2460 -> 2466. O piso_suite (flatpak/piso_suite.txt) fica 555: as duas entradas rodam no Flatpak.
 # NL-3.1d, passo 7a (G, medido por conta.py contra a base 374d0f9, o run mede): +25 por distro (tst_arquivo_copia, 5 entradas novas: listagem 3, renomeação com R 4 + 2, conferência 3 + 2, remoção que não segue link 3, remoção só de arquivo regular 6 + 2). Nativo 2748 -> 2773 (4 distros), Flatpak 2466 -> 2491. O piso_suite sobe 555 -> 560.
 # NL-3.1d, passo 7a2 (G, medido por conta.py contra a base 7accd78 com só o tst_arquivo_copia de ce856fe (o R7b fica fora desta conta); o run mede): +6 linhas novas em entradas que já existiam (renomeacaoComRNuncaSobrescreve +3, conferenciaDaCopiaNaoMudaNada +2, remocaoSoDeArquivoRegularDoDono +1; a saida_fora_da_faixa saiu no R7a2b). Nativo 2773 -> 2779 (4 distros), Flatpak 2491 -> 2497. O piso_suite fica em 560.
-fedora45 2779
-ubuntu26.04 2779
-manjaro 2779
-mint22.3 2779
-flatpak 2497
+# NL-3.1d, passo 7b (G, medido por conta.py contra fcc0ade, o run mede): +32 por distro (tst_retencao_abertura, quatro slots com linhas: limpezaNaOrdemDadosArquivoMarca 5 + 2 = 7, morteNaLimpezaRefazComRConservador 2 + 2 = 4, posTrocaSemResultadoRefeitaNaAbertura 3 + 2 = 5, prazoDoAnteriorNaAbertura 8 + 2 = 10; tst_adaptadores_copia, dois slots sem linhas: dropDoAnteriorSoComOLiteralDaVersao 3 e esperaDoDropViraLimpezaOcupada 3). Nativo 2779 -> 2811 (4 distros), Flatpak 2497 -> 2529. O piso_suite sobe 560 -> 566.
+fedora45 2811
+ubuntu26.04 2811
+manjaro 2811
+mint22.3 2811
+flatpak 2529

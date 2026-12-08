@@ -134,6 +134,8 @@ Resultado<void> conferirTrocaFeita(OperacoesDaMigracao& operacoes, const PlanoDa
     return {};
 }
 
+} // namespace
+
 // Passo 13 (P7): a conferência pós-troca das páginas do anterior (lado k pelo entradaNoAnterior) contra o banco em uso (N), numa
 // leitura consistente nova. Divergência da preservação vira Retido; aprovada vira Aprovada; qualquer outro erro sai como veio.
 Resultado<ResultadoPosTroca> conferenciaPosTroca(LeituraDaOrigem& origem, const PlanoDaMigracao& plano, const CatalogoDeCopia& produto)
@@ -180,8 +182,6 @@ Resultado<ResultadoDaMigracao> registrarResultadoPosTroca(TrocaNoReal& frente, s
     }
     return ResultadoDaMigracao::MigradoComAnteriorRetido;
 }
-
-} // namespace
 
 Resultado<ResultadoDaMigracao> trocaEPosTroca(BancoDeTrabalho& banco, OperacoesDaMigracao& operacoes, const PlanoDaMigracao& plano,
                                              const DadosDoPasso2& passo2, const CatalogoDeCopia& produto,

@@ -365,6 +365,34 @@ void restaurarEsperaNaExcecao(Executor& executor)
     }
 }
 
+// Átomo da espera limitada (NL-3.1d, 6c3 e 7b, E15 b): SET de 30 s, o DDL e a volta ao padrão. O erro do limite e o do DDL
+// passam por `mapear` (o da troca ou o da limpeza); o da volta não passa por ele, e o do DDL tem precedência sobre o da volta.
+Resultado<void> executarComEsperaLimitada(Executor& executor, const nl::foundation::sql::Ddl& ddl,
+                                          nl::base::Erro (*mapear)(const nl::base::Erro&))
+{
+    auto limitada = executor.executar(nl::foundation::sql::Consulta::de("SET SESSION lock_wait_timeout = 30"),
+                                      std::span<const nl::foundation::sql::Parametro>{});
+    if (!limitada) {
+        return std::unexpected(mapear(semTextoDoServidor(limitada.error())));
+    }
+    std::expected<void, Erro> feita;
+    try {
+        feita = executor.executarDdl(ddl);
+    } catch (...) {
+        restaurarEsperaNaExcecao(executor);
+        throw;
+    }
+    auto restaurada = executor.executar(nl::foundation::sql::Consulta::de("SET SESSION lock_wait_timeout = DEFAULT"),
+                                        std::span<const nl::foundation::sql::Parametro>{});
+    if (!feita) {
+        return std::unexpected(mapear(semTextoDoServidor(feita.error())));
+    }
+    if (!restaurada) {
+        return std::unexpected(semTextoDoServidor(restaurada.error()));
+    }
+    return {};
+}
+
 // Relê o resultado gravado na marca do lugar, por SELECT literal de cada lugar (NF-34). Sem linha ou valor nulo, devolve vazio.
 Resultado<std::optional<int>> lerResultadoGravado(Executor& executor, nl::foundation::sql::LugarAnterior lugar)
 {
@@ -394,56 +422,43 @@ Resultado<std::optional<int>> lerResultadoGravado(Executor& executor, nl::founda
 
 } // namespace
 
-// Átomo do DROP do anterior (NL-3.1d, 7b): esboço do R, sucesso sem conferir (o G compara com o literal do registro).
-Resultado<void> dropConferido(const nl::foundation::sql::Ddl&, int, nl::foundation::sql::LugarAnterior, const CatalogoDeCopia&)
+// Átomo do DROP do anterior (NL-3.1d, 7b, DA-3.1d.7): o texto tem de ser, por igualdade, um dos literais do registro para a
+// versão k e o lugar. Qualquer outro texto, ou um lugar e versão sem registro, recusa antes de a conexão ser usada.
+Resultado<void> dropConferido(const nl::foundation::sql::Ddl& apagar, int k, nl::foundation::sql::LugarAnterior lugar,
+                              const CatalogoDeCopia& produto)
 {
-    return {};
+    const auto literais = nl::foundation::sql::literaisDoDropDoAnterior(produto.dropsDoAnterior, k, lugar);
+    if (literais) {
+        for (const nl::foundation::sql::Ddl& literal : *literais) {
+            if (literal.texto() == apagar.texto()) {
+                return {};
+            }
+        }
+    }
+    return std::unexpected(Erro{"migracao.ddl_fora_da_lista", std::nullopt,
+                                "o comando da limpeza não é o literal declarado do anterior; nada foi apagado"});
 }
 
-// Átomo da limpeza (NL-3.1d, 7b): esboço do R devolve o erro como veio.
+// Átomo da limpeza (NL-3.1d, 7b, E15 b, gêmeo de erroDaTroca): a espera esgotada vira limpeza ocupada; o resto sai como veio.
 nl::base::Erro erroDaLimpeza(const nl::base::Erro& erro)
 {
+    if (erro.codigo() == "sql.espera_esgotada") {
+        return Erro{"migracao.limpeza_ocupada", std::nullopt,
+                    "outra conexão está usando o banco; a limpeza do original guardado fica para a próxima abertura"};
+    }
     return erro;
 }
 
 LimpezaSqlNoReal::LimpezaSqlNoReal(Executor& executor, const CatalogoDeCopia& produto) : executor_(executor), produto_(produto) {}
 
-// Esboço do R7b: o DROP do anterior ainda não sai do adaptador.
-Resultado<void> LimpezaSqlNoReal::apagarDoAnterior(const nl::foundation::sql::Ddl&, nl::foundation::sql::LugarAnterior, int)
+// DROP do anterior: só o literal conferido por dropConferido, com a espera limitada do átomo (E15 b).
+Resultado<void> LimpezaSqlNoReal::apagarDoAnterior(const nl::foundation::sql::Ddl& apagar, nl::foundation::sql::LugarAnterior lugar,
+                                                   int versaoAnterior)
 {
-    return std::unexpected(Erro{"migracao.nao_implementado", std::nullopt, "limpeza do anterior ainda não implementada"});
-}
-
-TrocaSqlNoReal::TrocaSqlNoReal(Executor& executor, const CatalogoDeCopia& produto) : executor_(executor), produto_(produto) {}
-
-// O RENAME só com o literal conferido, com espera de 30 s; a espera volta ao padrão em todo caminho (ressalva 3 do CISO).
-Resultado<void> TrocaSqlNoReal::executarTroca(const nl::foundation::sql::Ddl& renomear, nl::foundation::sql::ParVersoes par,
-                                              nl::foundation::sql::LugarAnterior lugar, nl::foundation::sql::BancoDeTrabalho banco)
-{
-    if (auto conferido = renomearConferido(renomear, par, lugar, banco, produto_); !conferido) {
+    if (auto conferido = dropConferido(apagar, versaoAnterior, lugar, produto_); !conferido) {
         return std::unexpected(conferido.error());
     }
-    auto limitada = executor_.executar(nl::foundation::sql::Consulta::de("SET SESSION lock_wait_timeout = 30"),
-                                       std::span<const nl::foundation::sql::Parametro>{});
-    if (!limitada) {
-        return std::unexpected(erroDaTroca(semTextoDoServidor(limitada.error())));
-    }
-    std::expected<void, Erro> feita;
-    try {
-        feita = executor_.executarDdl(renomear);
-    } catch (...) {
-        restaurarEsperaNaExcecao(executor_);
-        throw;
-    }
-    auto restaurada = executor_.executar(nl::foundation::sql::Consulta::de("SET SESSION lock_wait_timeout = DEFAULT"),
-                                         std::span<const nl::foundation::sql::Parametro>{});
-    if (!feita) {
-        return std::unexpected(erroDaTroca(semTextoDoServidor(feita.error())));
-    }
-    if (!restaurada) {
-        return std::unexpected(semTextoDoServidor(restaurada.error()));
-    }
-    return {};
+    return executarComEsperaLimitada(executor_, apagar, erroDaLimpeza);
 }
 
 // Resultado da pós-troca na marca do anterior, por literal fixo de cada lugar (ressalva (c) do tech-lead). Sem resultado não grava.

@@ -5,6 +5,8 @@
 
 #include "adaptadores_copia.h"
 
+#include "nl/mid/persistencia/arquivo_copia.h"
+
 #include <nl/base/erro.h>
 
 #include <QIODevice>
@@ -70,27 +72,43 @@ Resultado<std::unique_ptr<LeituraCopia>> ArquivosEmDisco::abrirArquivoParaLeitur
     return std::unique_ptr<LeituraCopia>(std::make_unique<LeituraEmDisco>(std::move(*arquivo)));
 }
 
-// Esboço do R7b: a retenção em disco ainda não sai do adaptador.
+// Retenção sobre a pasta privada (NL-3.1d, 7b): só chama as funções da 7a, sem lógica própria; o erro passa por semTextoDoServidor.
 ArquivosDaRetencaoEmDisco::ArquivosDaRetencaoEmDisco(PastaCopias pasta) : pasta_(std::move(pasta)) {}
 
 Resultado<std::vector<QByteArray>> ArquivosDaRetencaoEmDisco::listarCopias()
 {
-    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "retenção em disco ainda não implementada"});
+    auto nomes = nl::mid::persistencia::listarCopias(pasta_);
+    if (!nomes) {
+        return std::unexpected(semTextoDoServidor(nomes.error()));
+    }
+    return nomes;
 }
 
-Resultado<void> ArquivosDaRetencaoEmDisco::conferirCopia(const QByteArray&)
+Resultado<void> ArquivosDaRetencaoEmDisco::conferirCopia(const QByteArray& nome)
 {
-    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "retenção em disco ainda não implementada"});
+    auto conferida = nl::mid::persistencia::conferirCopia(pasta_, nome);
+    if (!conferida) {
+        return std::unexpected(semTextoDoServidor(conferida.error()));
+    }
+    return {};
 }
 
-Resultado<QByteArray> ArquivosDaRetencaoEmDisco::renomearComR(const QByteArray&, std::chrono::system_clock::time_point)
+Resultado<QByteArray> ArquivosDaRetencaoEmDisco::renomearComR(const QByteArray& nome, std::chrono::system_clock::time_point saida)
 {
-    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "retenção em disco ainda não implementada"});
+    auto novo = nl::mid::persistencia::renomearCopiaComR(pasta_, nome, saida);
+    if (!novo) {
+        return std::unexpected(semTextoDoServidor(novo.error()));
+    }
+    return novo;
 }
 
-Resultado<void> ArquivosDaRetencaoEmDisco::removerCopia(const QByteArray&)
+Resultado<void> ArquivosDaRetencaoEmDisco::removerCopia(const QByteArray& nome)
 {
-    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "retenção em disco ainda não implementada"});
+    auto removida = nl::mid::persistencia::removerCopia(pasta_, nome);
+    if (!removida) {
+        return std::unexpected(semTextoDoServidor(removida.error()));
+    }
+    return {};
 }
 
 } // namespace nl::mid::persistencia

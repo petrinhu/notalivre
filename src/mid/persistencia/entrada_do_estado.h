@@ -30,6 +30,12 @@ struct LugaresDoEstado {
 /// Coluna cifrada que sai entre a versão k e a em uso (tabela ou coluna). Pura: sem coluna cifrada, nenhuma ausente na versão em uso.
 [[nodiscard]] bool cifradaSaiDoAnterior(const CatalogoDeCopia& produto, int versaoDoAnterior, int versaoEmUso);
 
+/// Mesma regra de cifradaSai para uma marca que pode não existir (a marca do lugar, ou nenhuma).
+[[nodiscard]] bool cifradaSaiDaMarca(const CatalogoDeCopia& produto, const std::optional<MarcaDoAnterior>& marca, int versaoEmUso);
+
+/// Estado dos cofres para o prazo: só lido quando alguma cifrada sai. Indisponível segura como atrasado; outro erro sai como veio.
+[[nodiscard]] std::expected<EstadoDosCofres, nl::base::Erro> estadoDosCofres(VersoesDosCofres& cofres, bool cifradaSaiAlgum);
+
 /// Só é chamada com os dois lugares ocupados; é aí que o orquestrador lê agoraDoServidor (4.3, passo 4b).
 [[nodiscard]] std::expected<LugaresDoEstado, nl::base::Erro> lugaresOcupados(
     const CatalogoDeCopia& produto, const EstadoDoBanco& estado, int versaoEmUso,
