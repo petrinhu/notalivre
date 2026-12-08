@@ -1,4 +1,5 @@
-511
+521
+# NL-3.1d, passo 6a3 (G, ESTIMADO; o próximo run mede): +10 entradas de CTest que rodam no Flatpak (as dez de tst_migracao_banco, sem guarda NL_FLATPAK_BUILD): 511 -> 521.
 # NL-3.1d, passo 6a2 (G, ESTIMADO; o próximo run mede): +2 entradas de CTest que rodam no Flatpak (excecaoLimpaComoOErro e restoNoSegundoNomeRecolhido, sem guarda NL_FLATPAK_BUILD): 509 -> 511.
 # NL-3.1d, passo 5c (G, ESTIMADO; o próximo run mede): +1 entrada de CTest que roda no Flatpak (tst_transacao, sem guarda NL_FLATPAK_BUILD): 508 -> 509.
 # NL-3.1d, RAII da porta (G, ESTIMADO; o próximo run mede): +1 entrada de CTest que roda no Flatpak (excecaoDoCorpoFazRollbackESoltaATrava, sem guarda NL_FLATPAK_BUILD): 507 -> 508.

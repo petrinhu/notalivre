@@ -27,7 +27,7 @@ struct LugaresDoEstado {
 /// sem passar por semTextoDoServidor (emenda 4.6 item 5).
 [[nodiscard]] std::expected<qint64, nl::base::Erro> instanteDaLinha(const nl::foundation::sql::Linhas& linhas);
 
-/// Coluna cifrada que sai entre a versão k e a em uso (tabela ou coluna). Esboço do R6a3: valor fixo.
+/// Coluna cifrada que sai entre a versão k e a em uso (tabela ou coluna). Pura: sem coluna cifrada, nenhuma ausente na versão em uso.
 [[nodiscard]] bool cifradaSaiDoAnterior(const CatalogoDeCopia& produto, int versaoDoAnterior, int versaoEmUso);
 
 /// Só é chamada com os dois lugares ocupados; é aí que o orquestrador lê agoraDoServidor (4.3, passo 4b).

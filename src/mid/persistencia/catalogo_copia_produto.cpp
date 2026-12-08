@@ -47,19 +47,43 @@ std::vector<QByteArray> nomesDasTabelas(const CatalogoDeCopia& catalogo)
     return nomes;
 }
 
+bool presenteNaVersao(const nl::foundation::sql::EntradaCatalogo& entrada, int versao)
+{
+    return entrada.versaoInicial <= versao && versao <= entrada.versaoFinal;
+}
+
 std::expected<CatalogoDeCopia, nl::base::Erro> catalogoDeCopiaDaVersao(const CatalogoDeCopia& produto, int versao)
 {
-    // Esboço do R6a3 (ordem 4.5): o corpo de contrato entra no G. Sem leitura.
-    static_cast<void>(produto);
-    static_cast<void>(versao);
-    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+    // k fora do catálogo de migrações do produto: o erro de versão da Foundation, com o mesmo código e texto.
+    if (versao < 1 || static_cast<std::size_t>(versao) > produto.migracoes.size()) {
+        return std::unexpected(nl::foundation::sql::detalhe::versaoForaDoCatalogo());
+    }
+    // A Foundation decide quando não há entrada alguma para k, e o erro dela sai como veio.
+    const std::vector<nl::foundation::sql::EntradaCatalogo> entradas = entradasDoCatalogo(produto);
+    const auto escolhidas = nl::foundation::sql::catalogoDaVersao(entradas, versao);
+    if (!escolhidas) {
+        return std::unexpected(escolhidas.error());
+    }
+    CatalogoDeCopia catalogo;
+    for (const EntradaDeCopia& tabela : produto.tabelas) {
+        if (presenteNaVersao(tabela.catalogo, versao)) {
+            catalogo.tabelas.push_back(tabela);
+        }
+    }
+    catalogo.migracoes.assign(produto.migracoes.begin(), produto.migracoes.begin() + versao);
+    catalogo.versaoDoApp = produto.versaoDoApp;
+    return catalogo;
 }
 
 std::expected<void, nl::base::Erro> validarCatalogoDoProduto(const CatalogoDeCopia& produto)
 {
-    // Esboço do R6a3 (ordem 4.5): o corpo de contrato entra no G. Sem validação.
-    static_cast<void>(produto);
-    return std::unexpected(nl::base::Erro{"migracao.nao_implementado", std::nullopt, "não implementado"});
+    // Primeiro as faixas e a coluna cifrada da Foundation; depois a chave estrangeira na migração (DA-3.1d.19).
+    const std::vector<nl::foundation::sql::EntradaCatalogo> entradas = entradasDoCatalogo(produto);
+    const std::expected<void, nl::base::Erro> validado = nl::foundation::sql::validarCatalogo(entradas);
+    if (!validado) {
+        return validado;
+    }
+    return nl::foundation::sql::recusarChaveEstrangeiraNaMigracao(produto.migracoes);
 }
 
 } // namespace nl::mid::persistencia

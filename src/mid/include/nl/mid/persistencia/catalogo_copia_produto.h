@@ -56,6 +56,9 @@ std::vector<QByteArray> nomesDasTabelas(const CatalogoDeCopia& catalogo);
 /// Valida o catálogo do produto antes de qualquer tomada (DA-3.1d.19): o da Foundation e a chave estrangeira na migração.
 [[nodiscard]] std::expected<void, nl::base::Erro> validarCatalogoDoProduto(const CatalogoDeCopia& produto);
 
+/// Verdadeiro se a entrada existe na versão dada (faixa inclusiva nos dois lados, DA-3.1d.4).
+[[nodiscard]] bool presenteNaVersao(const nl::foundation::sql::EntradaCatalogo& entrada, int versao);
+
 } // namespace nl::mid::persistencia
 
 #endif // NL_MID_PERSISTENCIA_CATALOGO_COPIA_PRODUTO_H

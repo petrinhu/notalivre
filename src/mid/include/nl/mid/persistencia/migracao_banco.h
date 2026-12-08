@@ -84,7 +84,7 @@ enum class ResultadoDaMigracao { NadaAMigrar, Migrado };
     OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto, std::optional<ConfirmacaoDaMigracao> confirmacao,
     ObservadorDaMigracao& observador);
 
-/// Fábrica real do estado: a conexão do app é a do executor dado. Esboço do R6a3; o corpo entra no G6a3.
+/// Fábrica real do estado: a conexão do app é a do executor dado. Adaptador real sobre o executor (SQL literal).
 [[nodiscard]] std::unique_ptr<EstadoDoReal> estadoDoRealSobre(nl::foundation::sql::Executor& executor);
 
 /// Gancho dos cofres de hoje (completo no R6a3, é contrato): recusa com "cofre.indisponivel".

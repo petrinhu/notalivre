@@ -88,8 +88,9 @@
 # NL-3.1d, passo 6a1 (G, ESTIMADO; o próximo run mede): +7 por distro (tst_migracao_trava, entrada que já existia: respostaDaSolturaPorForma, 7 linhas). Conta por script (conta_pisos_6a1.py, na pasta do G). Nativo 2485 -> 2492 (4 distros), Flatpak 2203 -> 2210. Os dois slots de integração (travas e executor) só somam no CI (slots: 75), não aqui.
 # NL-3.1d, passo 6a2 (G, ESTIMADO; o próximo run mede): +16 por distro (tst_prova_restauracao, entradas novas sem guarda: excecaoLimpaComoOErro 7 linhas + 2 = 9; restoNoSegundoNomeRecolhido 5 linhas + 2 = 7). Conta por script (conta_pisos_6a2.py, na pasta do G). Nativo 2492 -> 2508; flatpak 2210 -> 2226.
 # NL-3.1d, passo 6a2b (R, ESTIMADO; o próximo run mede): +2 por distro (tst_prova_restauracao, entradas novas excecaoLimpaComoOErro: soltura_da_base_lanca_com_restauracao_aprovada e erro_e_limpeza_lanca, 1 linha cada). Conta por script (linhas novas no _data). Nativo 2508 -> 2510; flatpak 2226 -> 2228.
-fedora45 2510
-ubuntu26.04 2510
-manjaro 2510
-mint22.3 2510
-flatpak 2228
+# NL-3.1d, passo 6a3 (G, ESTIMADO; o próximo run mede): +65 por distro (tst_migracao_banco, 10 entradas novas, cada uma com linhas + 2: 3+6+6+5+9+7+3+10+8+8). Conta por script, conta_pisos_6a3.py na pasta do G. Nativo 2510 -> 2575 (4 distros), Flatpak 2228 -> 2293. Os slots de integração (tst_travas_banco, tst_copia_banco) só somam no CI (slots: 78), não aqui.
+fedora45 2575
+ubuntu26.04 2575
+manjaro 2575
+mint22.3 2575
+flatpak 2293
