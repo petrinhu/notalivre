@@ -7,14 +7,16 @@ Caetano (CTO), 08/12/2026, em modo autônomo do líder. Worktree `worktrees/NL-3
 
 > Uso ou contagem de uso no repositório de um consumidor identificado nunca corta escopo, desenho ou qualidade de um produto feito para distribuição.
 
-**Executor:** um `bigtech:backend-engineer` por parte, instância nova a cada parte. **Revisores**, distintos do executor (L-12): `security-engineer` (Narciso) nas quatro partes (a troca e o DDL do banco real são o ponto mais sensível da fatia); `tech-lead` no 6c1 e no 6c3 (frentes novas e a orquestração da troca); `qa-engineer` no 6c2 e no 6c4. Manuais: `/home/petrus/IDrive/Documentos/projetos_claudebrain/Projects/plugin_bigtech/docs/house/` (CONTRACT.md, TESTES.md, DEPLOY_CHECKLIST.md, AUDITORIAS.md). O main inclui esse caminho no prompt de cada executor e revisor.
+**Executor:** um `bigtech:backend-engineer` por parte, instância nova a cada parte. **Revisores**, distintos do executor (L-12): `security-engineer` (Narciso) nas seis partes (a troca e o DDL do banco real são o ponto mais sensível da fatia); `tech-lead` no 6c1, no 6c1b e no 6c3 (frentes novas e a orquestração da troca); `qa-engineer` no 6c2, no 6c2b e no 6c4 (a 6c1b e a 6c2b seguem a frente da parte de que saem, escolha do main nesta ordem). Manuais: `/home/petrus/IDrive/Documentos/projetos_claudebrain/Projects/plugin_bigtech/docs/house/` (CONTRACT.md, TESTES.md, DEPLOY_CHECKLIST.md, AUDITORIAS.md). O main inclui esse caminho no prompt de cada executor e revisor.
 
-**O passo sai em quatro partes, em série, cada uma com R e G próprios** (decisão 1 da seção 11):
+**O passo sai em seis partes, em série, cada uma com R e G próprios** (decisão 1 da seção 11; a 6c1b e a 6c2b entram por decisão do CTO de 08/12/2026, seções 2.5 e 3.5):
 
 | Parte | Camada | Assunto |
 |---|---|---|
 | 6c1 | Mid | os literais da troca no catálogo do produto (RENAME do par, DROP do anterior, páginas do anterior), a validação deles no passo 0, a busca do literal do par antes da cópia (5c), o lugar da troca levado ao plano e a lista fechada `ehDdlDoReal` |
+| 6c1b | Mid | a validação dos literais das páginas do anterior (cinco casos novos em `catalogoDoProdutoValidadoAntesDeTudo`) e a fronteira de identificador em `paginaConfere` (átomo `fronteiraDoIdentificador`); já feita |
 | 6c2 | Mid | passo 11, a pré-troca: arquivo e SHA-256, posse das duas travas, marca relida, banco e versão do real, e a gravação dos dados da troca na marca (emenda (f) do G4a e ressalva 13 do CISO) |
+| 6c2b | Mid | ajustes da pré-troca: a linha `versao_maior`, a divisão de `conferirRealComoNoPasso2` em `conferirBancoDoReal` e `conferirVersaoDoReal`, a marca sem linha ou sem coluna como `migracao.marca_divergente`, e o banco do passo 2 por parâmetro como `DadosDoPasso2` |
 | 6c3 | Mid | passos 12 a 14: o RENAME literal, a conferência de que a troca aconteceu, a conferência pós-troca (P7 do líder), o resultado na marca do anterior, o descarte vazio e o fim `Migrado`; o `migracao.nao_implementado` some |
 | 6c4 | Mid | os eventos de log da migração (DA-3.1d.15), pela allowlist da ADR-0005 |
 
@@ -32,6 +34,7 @@ O executor faz **só a parte que o main mandar** e para. Cada parte começa depo
 
 **No código, por parte:**
 - 6c1: `src/mid/include/nl/mid/persistencia/catalogo_copia_produto.h` e `src/mid/persistencia/catalogo_copia_produto.cpp` inteiros; `src/foundation/sql/include/nl/foundation/sql/copia_catalogo.h:91-160` (`LugarAnterior`, `BancoDeTrabalho`, `NomesDoTrabalho`, `LiteralDaTroca`, `LiteraisDoAnterior`, `literalDaTroca`, `conferirLiteraisDaTroca`) e `src/foundation/sql/copia_troca.cpp` (o formato dos pedaços); `tests/unit/foundation/sql/tst_copia_catalogo.cpp` (as linhas que passam do `literalDaTrocaDoParCobreAsDuasVersoes`, modelo do texto dos literais); `src/mid/persistencia/adaptadores_copia.h` e `operacoes_copia_temporario.cpp:95-140` (`ehDdlDoTemporario`); `src/mid/persistencia/migracao_banco.cpp` (`conferirLugares`, `planoDaMigracao`, `passosDeEstado`); `preservacao_do_temporario.h` (`PlanoDaMigracao`); `estado_migracao.h` (`lugarDaProximaTroca`); `tests/unit/mid/persistencia/falsa_copia.h` (`entradaItens`, `entradaMigracao`, `entradaNovos`, `catalogoDeTeste`); `tst_migracao_banco.cpp` (`catalogoDoProdutoValidadoAntesDeTudo` e os 15 lugares com `mid::OperacoesDaMigracao{`); `tst_adaptadores_copia.cpp` (`segundoNomeNasGuardasDoReservado` do `tst_prova_restauracao` é o modelo da resposta juntada numa `QCOMPARE` só).
+- 6c1b: `src/mid/persistencia/catalogo_copia_produto.cpp` (`fronteiraDoIdentificador` e `paginaConfere`).
 - 6c2: `src/mid/include/nl/mid/persistencia/copia_seguranca.h` (as frentes e o teto de cinco métodos, DA-3.1c.36); `src/mid/persistencia/copia_seguranca.cpp:110-160` (`abrirPassagem`, a âncora M12) e `:395-410` (o valor da marca, local hoje); `restauracao.h` (`BancoDeTrabalho`); `banco_temporario.h` e `.cpp` (`ddlTabelaDaMarca`, as colunas da troca, `consultaGravarMarca`); `operacoes_copia_temporario.cpp` (`SessaoSqlDeEscrita`); `operacoes_copia_banco.cpp` (`ConexaoSqlDoApp`); `src/foundation/sql/include/nl/foundation/sql/copia_banco.h:75-90` (`posseDaTravaDaBase`, `posseDaTravaNomeada`); `src/mid/persistencia/arquivo_copia.cpp:55-65` (`copia.ausente`); `tools/mutacao/mutante_copia.sh:75-140`.
 - 6c3: `preservacao_do_temporario.cpp` inteiro (os átomos do 6b2, que esta parte generaliza); `copia_seguranca.cpp:255-300` e `:680-720` (`descartarNosso`, `comBancoDeTrabalho`); `banco_temporario.cpp:160-300` (`dropsDoResto`, `apagarTabelasConferido`); `entrada_do_estado.cpp:80-90` (o `resultado_pos_troca` lido: 1 é `Aprovada`, outro inteiro é `Retido`); `estado_migracao.h` (`MarcaDoAnterior`, `SituacaoDoLugar`); `retencao.h` (`ResultadoPosTroca`).
 - 6c4: `src/foundation/log/include/nl/foundation/log/log.h` e `redacao.h`; `src/foundation/log/redacao.cpp:73-100` (nomes e radicais proibidos); `src/mid/cofre/adaptador_credencial.cpp` (modelo de uso do `Log` no Mid); `src/mid/sefin/cliente/allowlist_log_sefin.cpp` (modelo de allowlist); `docs/adr/0005-logs-sem-pii.md`, seções 1 e 3.
@@ -138,6 +141,14 @@ Vermelhas no R pela primeira asserção: o mundo padrão está em k igual a N, e
 - **Conferência dos esboços:** arquivo:linha de cada esboço no relatório; o main confere no blob antes do push (NF-09).
 - **G6c1:** C1 a C5; tudo verde; as âncoras do `mutante_copia.sh` conferidas por script (cada `ANTIGOS[i]` exatamente 1 vez; esta parte não toca arquivo mutado por ele).
 
+### 2.5 Parte 6c1b (Mid): registro da ampliação do catálogo (já feita)
+
+Decisão 1 do CTO (08/12/2026). A 6c1b tem R e G feitos e verdes no host; esta seção só registra o que ela acrescentou ao que a 6c1 deixou:
+- **Cinco linhas novas em `catalogoDoProdutoValidadoAntesDeTudo`** (`tst_migracao_banco.cpp`), uma por caso de páginas do anterior recusado: `anterior_com_registro_a_mais`, `anterior_com_registro_a_menos`, `anterior_com_nome_fora_da_uniao`, `anterior_com_registro_duplicado` e `anterior_com_tabela_de_mesmo_prefixo`. Cada uma espera `copia.catalogo_invalido`, o erro de C2.
+- **Fronteira de identificador em `paginaConfere`**, no átomo `fronteiraDoIdentificador`: a página do anterior só confere quando o nome da tabela termina onde o `FROM` manda; prefixo que casa dentro de outro identificador não passa. Átomo puro, coberto pelas linhas acima; não cria entrada de teste.
+- **Pisos:** 2664 nativo, 2382 Flatpak, 534 `piso_suite` (seção 8).
+- Arquivos: os da 6c1 (seção 2.1).
+
 ---
 
 ## 3. Parte 6c2 (Mid): a pré-troca (passo 11)
@@ -180,7 +191,7 @@ Vermelhas no R pela primeira asserção: o mundo padrão está em k igual a N, e
 - `conferirRealComoNoPasso2(OperacoesDaMigracao&, const QByteArray& bancoDoPasso2, int versaoK, const CatalogoDeCopia& produto) -> Resultado<void>`: `bancoDaConexaoReal()` diferente do do passo 2 dá `migracao.banco_trocado`; `migracoesDoBanco(lerMigracoesOrigem())` com tamanho diferente de k dá `migracao.versao_mudou`.
 - `gravarDadosDaTroca(TrocaNoTemporario&, const BancoDeTrabalho&, const DadosDaTroca&) -> Resultado<void>`: chama a frente com o valor da memória.
 - `preTroca(...) -> Resultado<void>`: só encadeia, nesta ordem do plano (passo 11): `conferirCopiaNaPasta`, `conferirPosseDasTravas`, `conferirMarcaDoTemporario`, `conferirRealComoNoPasso2`, `gravarDadosDaTroca`. O primeiro erro sai na hora.
-- Em `migracao_banco.cpp`, `corpoDoTemporario` ganha a chamada de `preTroca` depois de `preservacaoDoTemporario`; `dona` é o nome do passo 2; `copia` é o `NomeDaCopia` da `CopiaGerada` (só o nome do arquivo, sem pasta, emenda (f)). O banco do passo 2 e o k chegam a `corpoDoTemporario` pelo `PlanoDaMigracao` (campos novos `bancoDoPasso2` e, se faltar, o k já está em `par.versaoAnterior`).
+- Em `migracao_banco.cpp`, `corpoDoTemporario` ganha a chamada de `preTroca` depois de `preservacaoDoTemporario`; `dona` é o nome do passo 2; `copia` é o `NomeDaCopia` da `CopiaGerada` (só o nome do arquivo, sem pasta, emenda (f)). O banco do passo 2 chega a `corpoDoTemporario` por parâmetro, como `DadosDoPasso2` (a 6c2b troca a via que esta frase descrevia; ver 3.5), e o k continua em `par.versaoAnterior`.
 - O fim do 6c2 segue `migracao.nao_implementado` (some no 6c3).
 
 **Códigos novos, com texto fixo (NF-18; sem nome, caminho ou valor):**
@@ -226,12 +237,43 @@ Vermelhas no R pela primeira asserção: o mundo padrão está em k igual a N, e
 
 ---
 
+### 3.5 Parte 6c2b (Mid): ajustes da pré-troca (decisão 2 do CTO, 08/12/2026)
+
+Parte nova, entre a 6c2 e a 6c3, com R e G próprios. Não muda o desenho da pré-troca: fecha três lacunas que a 6c2 deixou e prepara a conferência que a 6c3 usa antes do RENAME (seção 4.2, emenda E7b).
+
+**Pode tocar (e só estes):**
+- `src/mid/persistencia/pre_troca.cpp` (a divisão de `conferirRealComoNoPasso2`).
+- `src/mid/persistencia/migracao_banco.cpp` (só a via do `DadosDoPasso2` em `passosDeEstado`, `copiarERestaurar`, `provarEConferirAoVivo` e `corpoDoTemporario`).
+- `src/mid/persistencia/operacoes_copia_temporario.cpp` (só `lerValorDaMarca` do adaptador real).
+- O cabeçalho onde `DadosDoPasso2` for declarada (privado do Mid; o executor escolhe, sem incluir privado no cabeçalho público).
+- Testes: `falsa_copia.h` e `tst_migracao_banco.cpp`.
+- No G, e só no G: os dois arquivos de piso.
+
+**Não pode tocar:** `PlanoDaMigracao` e `preservacao_do_temporario.h` (ficam intactos nesta parte); `copia_seguranca.cpp`, `restauracao.h`, `banco_temporario.*`, `src/foundation/**`.
+
+**Contrato:**
+- **Divisão de `conferirRealComoNoPasso2`** (6c2) em dois átomos de leitura, sob a composta `conferirRealComoNoPasso2`, que fica e só os chama, nesta ordem (decisão do CTO, T3):
+  - `conferirBancoDoReal(OperacoesDaMigracao&, const DadosDoPasso2&) -> Resultado<void>`: `bancoDaConexaoReal()` diferente do banco do passo 2 dá `migracao.banco_trocado`; o Mid deixa de comparar o texto `copia.banco_sem_schema`.
+  - `conferirVersaoDoReal(OperacoesDaMigracao&, int versaoK) -> Resultado<void>`: linhas vazias de `nl_migracao` viram `migracao.versao_mudou` antes de `migracoesDoBanco`; `migracoesDoBanco(lerMigracoesOrigem())` com tamanho diferente de k dá `migracao.versao_mudou`.
+- **Marca sem linha ou sem coluna:** `lerValorDaMarca` (adaptador `TrocaSqlNoTemporario`) devolve `migracao.marca_divergente` quando a linha da marca está ausente ou a coluna `valor` não existe. Sem teste unitário novo: só a integração (8a) chega ao adaptador real.
+- **Via do passo 2:** `bancoDoPasso2` desce como `DadosDoPasso2` por parâmetro em `passosDeEstado`, `copiarERestaurar`, `provarEConferirAoVivo` e `corpoDoTemporario`. `PlanoDaMigracao` e `preservacao_do_temporario.h` ficam intactos.
+
+**Testes:**
+- **Linha nova `versao_maior`** em `bancoRealTrocadoAntesDaTrocaNaoTroca` (existente, da 6c2; +1): gancho que acrescenta a migração v2 à `nl_migracao` do real em `ponto:P5`. A falsa ganha o gancho; o nome dele o executor declara no relatório. Esperado `migracao.versao_mudou` pelo ramo do tamanho; as demais asserções da entrada, como as de 6c2 (nenhum `troca:gravar`, travas soltas, real igual).
+- **Pode nascer verde:** o ramo do tamanho já existe na 6c2, então `versao_maior` pode passar no R. Se nascer verde, vai listada antes do push com o valor errado que a mata (por exemplo, `conferirVersaoDoReal` ignorando a linha a mais), como manda a seção 9.
+
+**R6c2b e G6c2b:**
+- **R6c2b:** a linha `versao_maior` e o gancho da falsa. A divisão e a via do `DadosDoPasso2` são refatoração: as linhas de 6c2 provam o comportamento, e não há esboço a escrever.
+- **G6c2b:** 3.5 inteira; tudo verde; `conferirRealComoNoPasso2` vira a composta de `conferirBancoDoReal` e `conferirVersaoDoReal`, com os mesmos chamadores; `copia.banco_sem_schema` fora de comparação no Mid; as âncoras do `mutante_copia.sh` conferidas por script (se alguma citar `conferirRealComoNoPasso2`, o mutante muda no mesmo commit do G).
+- **Piso:** +1 (seção 8).
+
 ## 4. Parte 6c3 (Mid): a troca e a pós-troca (passos 12 a 14)
 
 ### 4.1 Arquivos
 
 **Pode tocar (e só estes):**
 - `src/mid/include/nl/mid/persistencia/migracao_banco.h` (a frente `TrocaNoReal`, o campo novo de `OperacoesDaMigracao` e o valor novo de `ResultadoDaMigracao`).
+- `src/mid/persistencia/pre_troca.h` e `pre_troca.cpp` (só a `conferenciaDeAntesDoRename` e a chamada dela em `preTroca`, emenda E7b).
 - `src/mid/persistencia/troca_do_banco.h` e `troca_do_banco.cpp` (novos, privados) e `src/mid/persistencia/CMakeLists.txt`.
 - `src/mid/persistencia/migracao_banco.cpp` (o encadeamento e o fim).
 - `src/mid/persistencia/preservacao_do_temporario.h` e `.cpp` (a generalização dos laços, decisão 8).
@@ -259,14 +301,17 @@ Vermelhas no R pela primeira asserção: o mundo padrão está em k igual a N, e
 **Átomos (NF-32):**
 - Em `catalogo_copia_produto`: `[[nodiscard]] Resultado<EntradaDeCopia> entradaNoAnterior(const EntradaDeCopia& entrada, nl::foundation::sql::LugarAnterior lugar, const CatalogoDeCopia& catalogo);`: a cópia da entrada com `catalogo.tabela`, `catalogo.primeiraPagina` e `catalogo.proximaPagina` trocados pelos do registro de `paginasDoAnterior` do nome e do lugar; sem registro, `copia.catalogo_invalido`. Só copia campos; nenhum texto montado.
 - Em `preservacao_do_temporario` (decisão 8): `using LerPagina = std::function<Resultado<sql::Linhas>(const EntradaDeCopia&, const std::optional<sql::Linha>&)>;`; `preservarTabelaEmKEEmN(const LerPagina& lerK, const LerPagina& lerN, ...)`, `preservarTabelaSoEmN(const LerPagina& lerN, ...)`, `lerToda(const LerPagina&, const EntradaDeCopia&)` (no lugar de `lerTodaOrigem` e `lerTodaTemp`, que somem), `preservarTabela` e `preservarNlMigracao` recebendo os dois leitores e as duas funções de entrada (k e N). `conferirPreservacao` monta os leitores do passo 10 (real pela `LeituraDaOrigem` com a entrada de cat(k); temporário pela sessão com a de cat(N)), sem mudar comportamento: os testes do 6b2 provam.
+- Em `pre_troca.cpp` (emenda E7b, só leitura): `conferenciaDeAntesDoRename(OperacoesDaMigracao& ops, const BancoDeTrabalho& banco, const DadosDoPasso2& passo2, int versaoK, const CatalogoDeCopia& produto) -> Resultado<void>`. Compõe, nesta ordem, `conferirPosseDasTravas(ops.posse)`, `conferirMarcaDoTemporario(ops.trocaNoTemporario, banco)` e `conferirRealComoNoPasso2` (a composta de `conferirBancoDoReal` e `conferirVersaoDoReal` desde a 6c2b). O primeiro erro sai na hora. Não grava nada.
+  - Chamadores, só estes dois: `preTroca`, antes de `gravarDadosDaTroca`; e `trocar`, logo antes de `P6`. Uma composição, uma leitura (L-17).
+  - `preTroca` da 6c2 passa a chamar essa composição no lugar dos três átomos. A ordem e as leituras são as mesmas, então o diário não muda.
 - Em `troca_do_banco.cpp`:
-  - `trocar(BancoDeTrabalho&, OperacoesDaMigracao&, const PlanoDaMigracao&, const QByteArray& bancoDoPasso2, const CatalogoDeCopia& produto, ObservadorDaMigracao&) -> Resultado<void>`: repete `conferirRealComoNoPasso2(ops, bancoDoPasso2, plano.par.versaoAnterior, produto)` (ressalva 4; assinatura da linha 177; mesma trava, nenhuma escrita); observador `P6`; `executarTroca` com `plano.renomearNoPrimeiro` ou `plano.renomearNoSegundo` pelo banco reservado (vazio é `copia.par_fora_do_catalogo`), mais o par, o lugar e o banco; aprovado, observador `P7`; com erro, `depoisDoErroDaTroca` (E8). Nada mais.
+  - `trocar(BancoDeTrabalho&, OperacoesDaMigracao&, const PlanoDaMigracao&, const DadosDoPasso2& passo2, const CatalogoDeCopia& produto, ObservadorDaMigracao&) -> Resultado<void>`: chama `conferenciaDeAntesDoRename(ops, banco, passo2, plano.par.versaoAnterior, produto)` logo antes de `P6`, como composição única (ressalva 4 e emenda E7b; mesma trava, nenhuma escrita); observador `P6`; `executarTroca` com `plano.renomearNoPrimeiro` ou `plano.renomearNoSegundo` pelo banco reservado (vazio é `copia.par_fora_do_catalogo`), mais o par, o lugar e o banco; aprovado, observador `P7`; com erro, `depoisDoErroDaTroca` (E8). Nada mais.
   - `estadoDaTroca(OperacoesDaMigracao&, const PlanoDaMigracao&, const CatalogoDeCopia& produto) -> Resultado<EstadoDaTroca>`, com `enum class EstadoDaTroca { Feita, NaoFeita, Divergente };`: só leitura; `lerMigracoesOrigem` e `descreverOrigem`; versão N com a marca do lugar é `Feita`; versão k sem a marca é `NaoFeita`; o resto é `Divergente`. Usado pelos dois átomos abaixo (L-17: uma releitura só).
   - `depoisDoErroDaTroca(...)` (ressalva 2): relê pelo `estadoDaTroca`. `NaoFeita`: devolve o erro da troca como veio. `Feita`: a troca aconteceu e o erro veio depois do efeito; observador `P7` e o fluxo segue para a pós-troca. `Divergente`: `migracao.troca_divergente`. A releitura falhou: `migracao.troca_incerta` ("não foi possível confirmar se a troca aconteceu; a próxima abertura confere o banco antes de tudo"). Nenhum texto de erro diz que nada foi trocado sem essa releitura; a abertura seguinte decide pelo estado (DA-3.1d.11).
   - `conferirTrocaFeita(OperacoesDaMigracao&, const PlanoDaMigracao&, const CatalogoDeCopia& produto) -> Resultado<void>`: `estadoDaTroca` diferente de `Feita`: `migracao.troca_divergente` ("o banco não ficou na versão nova depois da troca; nada foi apagado"). Nenhum DROP, nenhum DDL, nenhuma gravação.
   - `conferenciaPosTroca(LeituraDaOrigem&, const PlanoDaMigracao&, const CatalogoDeCopia& produto) -> Resultado<ResultadoPosTroca>`: numa `leituraConsistente` nova, as regras do plano com os dois leitores no real: k pelo `entradaNoAnterior(entrada de cat(k), plano.lugar, produto)`, N pela entrada de cat(N). `migracao.preservacao_divergente` vira `Retido`; aprovada vira `Aprovada`; qualquer outro erro sai como veio (sem resultado; a abertura seguinte refaz, plano seção 2, P7).
   - `registrarResultadoPosTroca(TrocaNoReal&, sql::LugarAnterior, ResultadoPosTroca) -> Resultado<ResultadoDaMigracao>`: grava e devolve `Migrado` ou `MigradoComAnteriorRetido`.
-  - `trocaEPosTroca(...)`: só encadeia `trocar`, `conferirTrocaFeita`, `conferenciaPosTroca` e `registrarResultadoPosTroca`. Recebe o `produto` e o `bancoDoPasso2` (o mesmo que a `preTroca` já recebe) e os leva a `trocar`, `conferirTrocaFeita` e `conferenciaPosTroca`.
+  - `trocaEPosTroca(...)`: só encadeia `trocar`, `conferirTrocaFeita`, `conferenciaPosTroca` e `registrarResultadoPosTroca`. Recebe o `produto` e os `DadosDoPasso2` (o mesmo que a `preTroca` já recebe, 6c2b) e os leva a `trocar`, `conferirTrocaFeita` e `conferenciaPosTroca`.
 - Em `migracao_banco.cpp`: `corpoDoTemporario` ganha `trocaEPosTroca` depois de `preTroca` e devolve o `ResultadoDaMigracao` dele ao fim do fluxo (o corpo de `comBancoDeTrabalho` continua `Resultado<void>`; o resultado sai por uma variável capturada, como o executor achar mais simples, sem mudar `comBancoDeTrabalho`). `passosDeEstado` devolve esse valor. **O `migracao.nao_implementado` sai do arquivo** (`grep -rn nao_implementado src/mid/persistencia/migracao_banco.cpp` vazio).
 
 **Regras de todos os caminhos:**
@@ -282,6 +327,7 @@ Vermelhas no R pela primeira asserção: o mundo padrão está em k igual a N, e
 - **Invariante do RENAME (decisão 6):** a falsa conta as sessões abertas (abertura soma, destrutor de `SessaoLeituraFalsa` e `SessaoEscritaFalsa` subtrai) e sabe se uma `leituraConsistente` está em curso; `executarTroca` com sessão aberta ou transação em curso devolve `teste.sessao_aberta_na_troca`. Todo fluxo que chega ao fim prova a regra sem asserção própria.
 - `gravarResultadoPosTroca` grava `real:resultado:<primeiro|segundo>:<aprovada|retido>`.
 - Chaves de falha e de exceção: `real:troca`, `real:resultado`.
+- Gancho novo da emenda E7b: `bool marcaMudaDepoisDaGravacao` (depois de um `troca:gravar:` no diário, o valor da linha da marca do temporário muda na falsa). Usado pela linha `marca_trocada_depois_da_gravacao` abaixo.
 - `textoDaMigracao` devolve `migrado_retido` para o valor novo.
 
 **Unidade, `tst_migracao_banco`:**
@@ -295,6 +341,7 @@ Vermelhas no R pela primeira asserção: o mundo padrão está em k igual a N, e
 | `leituraDoPosTrocaFalhaSemResultado` | sem linhas | `realEmK1`, S12; o observador põe `origem:pagina` em `falhas` em `ponto:P7` | `teste.falha.origem:pagina` | nenhum `real:resultado:`; `nomesTemp()` vazio; `travas` vazio |
 | `erroNaTrocaReleOEstado` | `erro_sem_efeito` (falha `real:troca`), `erro_depois_do_efeito` (`trocaFalhaDepoisDoEfeito`), `releitura_falha` (falha `real:troca` e `releituraFalhaDepoisDaTroca`) | `realEmK1`, S12 | depois do `real:troca:` o diário tem `origem:migracoes` (as três linhas) | `teste.falha.real:troca`, `migrado` e `migracao.troca_incerta`; `travas` vazio; `nomesTemp()` vazio |
 | `bancoRealTrocadoAntesDaTrocaNaoTroca` (existente, do 6c2) | +1: `nome_trocado_depois_da_gravacao` (gancho novo `conexaoMudaDepoisDaGravacao`: o nome muda depois de `troca:gravar:` no diário) | `realEmK1`, S12 | `migracao.banco_trocado` | nenhum `real:troca:` e nenhum `ponto:P6` no diário |
+| `marcaDiferenteAntesDaTrocaNaoTroca` (existente, do 6c2) | +1: `marca_trocada_depois_da_gravacao` (gancho novo `marcaMudaDepoisDaGravacao`: o valor da marca muda depois de `troca:gravar:` no diário) | `realEmK1`, S12 | `migracao.marca_divergente` | sem `real:troca:` e sem `ponto:P6` no diário; as demais asserções da entrada, como as de 6c2 |
 | `falhaEmCadaPassoDeixaOOriginal` (existente) | +1: `troca` | falha `real:troca` (antes do efeito) | `teste.falha.real:troca` | as asserções de hoje da entrada; a linha na lista de cópia publicada |
 | `travasNaOrdemESoltasNoInverso` (existente) | +1: `troca_lanca` | `lancar` com `real:troca` | `lancou` | as travas, pelo mesmo método do `pre_troca_lanca` |
 
@@ -326,10 +373,17 @@ Vermelhas no R pela asserção trocada (o código do R ainda devolve `migracao.n
 
 ### 4.5 R6c3 e G6c3
 
-- **R6c3:** os 5 slots novos e as 2 linhas novas; as 11 trocas de esperado; a falsa; a frente declarada e o ajudante com ela; `troca_do_banco.h` e `.cpp` com `trocaEPosTroca` como esboço que devolve `migracao.nao_implementado` sem chamar frente; o valor novo do enum e `avisoDaMigracao` como esboço que devolve `std::nullopt`; `migracao_banco.cpp` e `preservacao_do_temporario.*` sem mudança. Esperado: **18 linhas novas vermelhas pela primeira asserção** (3 + 2 + 2 + 1 + 1 + 1 + 1 + 3 do `erroNaTrocaReleOEstado` + 1 do `nome_trocado_depois_da_gravacao` + 1 + 1 dos dois slots de adaptador + 1 do `esperaEsgotadaTemCodigoProprio`) **e as 11 trocadas vermelhas pela asserção trocada**; 16 funções `initTestCase`/`cleanupTestCase` novas verdes. E no R6c3 os esboços novos: `renomearConferido` devolve sucesso; `erroDaTroca` devolve o erro como veio; o resto verde.
+- **R6c3:** os 5 slots novos e as 2 linhas novas; as 11 trocas de esperado; a falsa; a frente declarada e o ajudante com ela; `troca_do_banco.h` e `.cpp` com `trocaEPosTroca` como esboço que devolve `migracao.nao_implementado` sem chamar frente; o valor novo do enum e `avisoDaMigracao` como esboço que devolve `std::nullopt`; `migracao_banco.cpp` e `preservacao_do_temporario.*` sem mudança. Esperado: **19 linhas novas vermelhas pela primeira asserção** (3 + 2 + 2 + 1 + 1 + 1 + 1 + 3 do `erroNaTrocaReleOEstado` + 1 do `nome_trocado_depois_da_gravacao` + 1 do `marca_trocada_depois_da_gravacao` + 1 + 1 dos dois slots de adaptador + 1 do `esperaEsgotadaTemCodigoProprio`) **e as 11 trocadas vermelhas pela asserção trocada**; 16 funções `initTestCase`/`cleanupTestCase` novas verdes. E no R6c3 os esboços novos: `renomearConferido` devolve sucesso; `erroDaTroca` devolve o erro como veio; o resto verde. A `conferenciaDeAntesDoRename` nasce real no R (compõe átomos da 6c2 já verdes), e a `preTroca` já a chama no R, sem mudar o diário.
 - **Linhas que nascem verdes:** nenhuma prevista; a regra do 6c1 vale.
 - **G6c3:** 4.2 inteira; tudo verde; `nao_implementado` fora de `migracao_banco.cpp`; os 19 pares da cópia mortos (esta parte não toca arquivo mutado; confirmar pelo seletor).
 - **Para o 12b (só registro):** a linha única da comparação de texto em `ehDdlDoReal` (D15) e a da chamada de `conferenciaPosTroca` em `trocaEPosTroca`, e a linha única da comparação de texto em `renomearConferido`, com o `trocaSoComOLiteralDoPar`, com as linhas que as matam.
+
+### 4.6 Premissas da 6c3 (emenda E7b)
+
+A seção 12 trata do que fica fora do 6c; as premissas da 6c3 moram aqui. Não são medidas nesta ordem: o 8a confere cada uma no servidor. Se uma falhar, a 6c3 volta ao CTO antes do push (lição (a)).
+- **S2:** o RENAME roda no mesmo `CONNECTION_ID()` das travas, com reconnect desligado (`src/foundation/sql/opcoes_sessao.cpp:21`, `MYSQL_OPT_RECONNECT`). Trava de uma conexão que reconecta some sem aviso.
+- **S3:** os dados do temporário são conferidos em P2 e P3, e a conferência pós-troca (P7) os pega depois. Por isso a `conferenciaDeAntesDoRename` confere só a posse, a marca e o real, e não relê o temporário inteiro.
+- **S4:** `troca_em` nasce `NULL` e cada temporário é novo, então o `UPDATE` da marca (`consultaGravarDadosDaTroca`, 6c2) sempre afeta 1 linha, sem precisar de `CLIENT_FOUND_ROWS`.
 
 ---
 
@@ -374,9 +428,11 @@ Regra do cabeçalho de `tests/funcoes_esperadas_por_distro.txt`: entrada nova co
 | Parte | Conta | Nativo | Flatpak | `piso_suite` |
 |---|---|---|---|---|
 | 6c1 | `ehDdlDoRealAceitaSoOsLiterais` 3; `trocaSemLiteralDoParRecusaAntesDaCopia` 3; +3 linhas em `catalogoDoProdutoValidadoAntesDeTudo`; total +9 | 2659 | 2377 | 534 |
-| 6c2 | `copiaApagada` 3; `copiaTrocada` 3; `travaPerdida` 2 + 2 = 4; `marcaDiferente` 4; `bancoRealTrocado` 4; `dadosDaTrocaGravadosNaMarca` 3; `dadosDaTrocaComInstanteDoServidor` 3; +2 linhas; total +26 | 2685 | 2403 | 541 |
-| 6c3 | `trocaUsaOLiteralDoPar` 5; `trocaDivergenteNaoApaga` 4; `conferenciaPosTrocaDivergenteRetemOAnterior` 4; `conferenciaPosTrocaAprovadaGravaOResultado` 3; `leituraDoPosTrocaFalhaSemResultado` 3; `erroNaTrocaReleOEstado` 3 + 2 = 5; `trocaSoComOLiteralDoPar` 3; `esperaDoRenameViraTrocaOcupada` 3; `esperaEsgotadaTemCodigoProprio` 1 (classe `tst_sql_validacao` registrada inteira, sem `initTestCase` novo nem entrada de CTest nova); +3 linhas em entradas existentes (`troca`, `troca_lanca`, `nome_trocado_depois_da_gravacao`); total +34 | 2719 | 2437 | 549 |
-| 6c4 | `eventosSemCaminhoNomeOuValor` 3 + 2 = 5; `camposDoEventoSoDaAllowlist` 3; total +8 | 2727 | 2445 | 551 |
+| 6c1b | +5 linhas em `catalogoDoProdutoValidadoAntesDeTudo` (`anterior_com_registro_a_mais`, `anterior_com_registro_a_menos`, `anterior_com_nome_fora_da_uniao`, `anterior_com_registro_duplicado`, `anterior_com_tabela_de_mesmo_prefixo`); a fronteira em `paginaConfere` não cria entrada; total +5 | 2664 | 2382 | 534 |
+| 6c2 | `copiaApagada` 3; `copiaTrocada` 3; `travaPerdida` 2 + 2 = 4; `marcaDiferente` 4; `bancoRealTrocado` 4; `dadosDaTrocaGravadosNaMarca` 3; `dadosDaTrocaComInstanteDoServidor` 3; +2 linhas; total +26 | 2690 | 2408 | 541 |
+| 6c2b | +1 linha em `bancoRealTrocadoAntesDaTrocaNaoTroca` (`versao_maior`); total +1 | 2691 | 2409 | 541 |
+| 6c3 | `trocaUsaOLiteralDoPar` 5; `trocaDivergenteNaoApaga` 4; `conferenciaPosTrocaDivergenteRetemOAnterior` 4; `conferenciaPosTrocaAprovadaGravaOResultado` 3; `leituraDoPosTrocaFalhaSemResultado` 3; `erroNaTrocaReleOEstado` 3 + 2 = 5; `trocaSoComOLiteralDoPar` 3; `esperaDoRenameViraTrocaOcupada` 3; `esperaEsgotadaTemCodigoProprio` 1 (classe `tst_sql_validacao` registrada inteira, sem `initTestCase` novo nem entrada de CTest nova); +4 linhas em entradas existentes (`troca`, `troca_lanca`, `nome_trocado_depois_da_gravacao`, `marca_trocada_depois_da_gravacao`); total +35 | 2726 | 2444 | 549 |
+| 6c4 | `eventosSemCaminhoNomeOuValor` 3 + 2 = 5; `camposDoEventoSoDaAllowlist` 3; total +8 | 2734 | 2452 | 551 |
 
 Os pisos só mudam no G, no fim; o R não toca `funcoes_esperadas_por_distro.txt` nem `piso_suite.txt`. A linha nova do cabeçalho entra **depois** da do 6b2 (ordem cronológica; lição T-b do G6b1).
 
