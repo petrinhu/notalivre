@@ -91,8 +91,9 @@
 # NL-3.1d, passo 6a3 (G, ESTIMADO; o próximo run mede): +65 por distro (tst_migracao_banco, 10 entradas novas, cada uma com linhas + 2: 3+6+6+5+9+7+3+10+8+8). Conta por script, conta_pisos_6a3.py na pasta do G. Nativo 2510 -> 2575 (4 distros), Flatpak 2228 -> 2293. Os slots de integração (tst_travas_banco, tst_copia_banco) só somam no CI (slots: 78), não aqui.
 # NL-3.1d, passo 6a4 (G, ESTIMADO; o próximo run mede): +38 por distro (tst_migracao_banco, de 65 para 103 pelo script conta_pisos_6a4.py na pasta do G: 5 entradas novas com linhas + 2, mais linhas novas em entradas que já existiam, as da 5.6, 5.7 e 5.8). Nativo 2575 -> 2613 (4 distros), Flatpak 2293 -> 2331. Os slots de integração não entram aqui (6a4 não acrescenta slot).
 # NL-3.1d, passo 6b1 (G, ESTIMADO; o próximo run mede): +11 por distro (tst_prova_restauracao, entrada nova descarteLevaAsTabelasDeOutraVersao, 5 linhas + 2 = 7; tst_migracao_banco, entrada nova descarteDaVersaoLevaAUniao, 2 linhas + 2 = 4). Conta por script (conta_pisos.py, na pasta do G). Nativo 2613 -> 2624 (4 distros), Flatpak 2331 -> 2342.
-fedora45 2624
-ubuntu26.04 2624
-manjaro 2624
-mint22.3 2624
-flatpak 2342
+# NL-3.1d, passo 6b2 (G, ESTIMADO; o próximo run mede): +26 por distro (tst_migracao_banco, 4 entradas novas com linhas + 2: migracaoPreservaIdDeLinha 3+2, preservacaoDivergenteNaoTroca 7+2, preservacaoLeORealNumaTransacaoNova 1+2, estruturaDeNConferida 2+2; mais +2 em falhaEmCadaPassoDeixaOOriginal, +1 em travasNaOrdemESoltasNoInverso, +1 em descarteDaVersaoLevaAUniao (S2) e +1 em descarteLevaAsTabelasDeOutraVersao (S1), em entradas que já existiam). Conta por script (conta_pisos.py, na pasta do G, contra a base 0ac7aa9). Nativo 2624 -> 2650 (4 distros), Flatpak 2342 -> 2368.
+fedora45 2650
+ubuntu26.04 2650
+manjaro 2650
+mint22.3 2650
+flatpak 2368

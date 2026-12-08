@@ -99,21 +99,15 @@ Resultado<void> conferirEstruturaAoVivo(BancoDeTrabalho& banco, LeituraDaOrigem&
     return {};
 }
 
-// Átomo de sessão: abre a sessão de leitura presa ao reservado e confere o nome do banco; fora dele é divergência.
+// Átomo de sessão (decisão 7, 6b2): a leitura presa ao reservado sai de abrirLeituraDoReservado. Fora dele é divergência da C1
+// (5.5 item 2); os outros erros da abertura saem como vieram.
 Resultado<std::unique_ptr<SessaoDeLeitura>> abrirSessaoDoReservado(BancoDeTrabalho& banco, ConsultaDoTemporario& consulta)
 {
-    auto sessao = consulta.abrirSessaoDeLeitura(banco.reservado());
-    if (!sessao) {
-        return std::unexpected(sessao.error());
-    }
-    auto nome = (*sessao)->bancoDaSessao();
-    if (!nome) {
-        return std::unexpected(nome.error());
-    }
-    if (QByteArrayView(*nome) != nomeDoBanco(banco.reservado())) {
+    auto sessao = abrirLeituraDoReservado(banco, consulta);
+    if (!sessao && sessao.error().codigo() == "copia.sessao_fora_do_temporario") {
         return std::unexpected(conferenciaDivergente());
     }
-    return std::move(*sessao);
+    return sessao;
 }
 
 // Átomo D1: as tabelas do catálogo, uma a uma, sobre compararTabela (página a página, linha a linha).

@@ -5,9 +5,12 @@
 
 #include "banco_temporario.h"
 
+#include "restauracao.h"
+
 #include <algorithm>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace nl::mid::persistencia {
 namespace {
@@ -63,6 +66,28 @@ static_assert(kTamanhoDaMarca == 16, "a tabela-marca tem BINARY(16): o DDL e o v
 QByteArrayView nomeDoBanco(BancoReservado banco)
 {
     return banco == BancoReservado::Segundo ? kNomeDoTemporario2 : kNomeDoTemporario;
+}
+
+nl::base::Erro erroSessaoFora()
+{
+    return nl::base::Erro{"copia.sessao_fora_do_temporario", std::nullopt,
+                          "a conexão de restauração não está no banco reservado"};
+}
+
+Resultado<std::unique_ptr<SessaoDeLeitura>> abrirLeituraDoReservado(BancoDeTrabalho& banco, ConsultaDoTemporario& consulta)
+{
+    auto sessao = consulta.abrirSessaoDeLeitura(banco.reservado());
+    if (!sessao) {
+        return std::unexpected(sessao.error());
+    }
+    auto nome = (*sessao)->bancoDaSessao();
+    if (!nome) {
+        return std::unexpected(nome.error());
+    }
+    if (QByteArrayView(*nome) != nomeDoBanco(banco.reservado())) {
+        return std::unexpected(erroSessaoFora());
+    }
+    return std::move(*sessao);
 }
 
 bool ehNomeReservado(QByteArrayView nome)

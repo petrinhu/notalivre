@@ -75,6 +75,19 @@ std::expected<std::span<const EntradaDeCopia>, nl::base::Erro> tabelasParaDescar
     if (catalogo.tabelasDoDescarte.empty()) {
         return std::unexpected(nl::foundation::sql::detalhe::catalogoInvalido());
     }
+    // S1 (NL-3.1d, 6b2): cada tabela de `tabelas` tem na união uma entrada do mesmo nome, com os dois DROP literais iguais.
+    // Só nome e DROP entram: o INSERT não é do descarte. Faltar o nome ou divergir um literal recusa antes de qualquer trava.
+    const std::span<const EntradaDeCopia> uniao(catalogo.tabelasDoDescarte);
+    for (const EntradaDeCopia& tabela : catalogo.tabelas) {
+        const bool naUniao = std::any_of(uniao.begin(), uniao.end(), [&tabela](const EntradaDeCopia& entrada) {
+            return QByteArrayView(entrada.catalogo.tabela) == QByteArrayView(tabela.catalogo.tabela)
+                   && entrada.apagarNoPrimeiro.texto() == tabela.apagarNoPrimeiro.texto()
+                   && entrada.apagarNoSegundo.texto() == tabela.apagarNoSegundo.texto();
+        });
+        if (!naUniao) {
+            return std::unexpected(nl::foundation::sql::detalhe::catalogoInvalido());
+        }
+    }
     return std::span<const EntradaDeCopia>(catalogo.tabelasDoDescarte);
 }
 
@@ -94,6 +107,10 @@ std::expected<CatalogoDeCopia, nl::base::Erro> catalogoDeCopiaDaVersao(const Cat
     const auto escolhidas = nl::foundation::sql::catalogoDaVersao(entradas, versao);
     if (!escolhidas) {
         return std::unexpected(escolhidas.error());
+    }
+    // S2 (NL-3.1d, 6b2): os literais de descarte do produto inteiro, antes de montar a união; o erro dela sai como veio.
+    if (auto literais = conferirLiteraisDoDescarte(produto.tabelas); !literais) {
+        return std::unexpected(literais.error());
     }
     CatalogoDeCopia catalogo;
     for (const EntradaDeCopia& tabela : produto.tabelas) {

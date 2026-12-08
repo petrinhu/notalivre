@@ -13,6 +13,7 @@
 #include <QByteArrayView>
 
 #include <expected>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -104,6 +105,14 @@ struct TrabalhoPreparado {
 [[nodiscard]] Resultado<void> recolherOutroNome(ConsultaDoTemporario& consulta, DdlDoTemporario& ddl,
                                                 const std::vector<QByteArray>& tabelasDaCopia,
                                                 std::span<const EntradaDeCopia> tabelas);
+
+/// Erro da abertura do banco reservado fora dele: copia.sessao_fora_do_temporario (NL-3.1d, 6b2, movido de copia_seguranca.cpp).
+nl::base::Erro erroSessaoFora();
+
+/// Abre a sessão de leitura presa ao reservado e confere o nome dela; fora dele dá copia.sessao_fora_do_temporario. É a única
+/// abertura de leitura conferida da migração: preservação e C1 (NL-3.1d, 6b2, decisão 7).
+[[nodiscard]] Resultado<std::unique_ptr<SessaoDeLeitura>> abrirLeituraDoReservado(BancoDeTrabalho& banco,
+                                                                                  ConsultaDoTemporario& consulta);
 
 /// Código que a Foundation dará ao ER_SCHEMA_DIR_EXISTS (MySQL, erro 3678) a partir do passo 8c (decisão 6).
 inline constexpr std::string_view kCodigoDoDiretorioPreso = "sql.diretorio_do_banco_existe";

@@ -49,11 +49,6 @@ Erro erroNomeReservado()
     return erro("copia.nome_reservado", "o banco da conexão é o nome reservado da restauração");
 }
 
-Erro erroSessaoFora()
-{
-    return erro("copia.sessao_fora_do_temporario", "a conexão de restauração não está no banco reservado");
-}
-
 Erro erroArquivoTrocado()
 {
     return erro("copia.arquivo_trocado", "a cópia mudou desde a geração");

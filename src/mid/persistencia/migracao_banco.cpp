@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Orquestração da migração (NL-3.1d, passo 6a3, ordem seção 4.3): passos 0 a 5. Os passos 6 em diante são do 6a4 e
-// devolvem migracao.nao_implementado, com o banco real intacto e as travas soltas em todo caminho (T3).
+// Orquestração da migração (NL-3.1d, passos 0 a 10, ordens 6a3, 6a4 e 6b2). O fim devolve migracao.nao_implementado até o 6c,
+// com o banco real intacto e as travas soltas em todo caminho (T3).
 
 #include "nl/mid/persistencia/migracao_banco.h"
 
 #include "banco_temporario.h"
 #include "conferencia_ao_vivo.h"
 #include "entrada_do_estado.h"
+#include "preservacao_do_temporario.h"
 
 #include <QByteArray>
 
@@ -301,6 +302,24 @@ Passo<std::vector<QByteArray>> anteriorConhecidoDosOcupados(const CatalogoDeCopi
     return uniao;
 }
 
+// Passo 5c (NL-3.1d, 6b2, DA-3.1d.6): o plano de preservação do par (k, N), antes de qualquer P1, arquivo ou DDL. A Foundation
+// recusa a mudança que não se preserva (migracao.mudanca_nao_suportada) e o catálogo que não confere (copia.catalogo_invalido).
+Passo<PlanoDaMigracao> planoDaMigracao(const CatalogoDeCopia& produto, int versaoK, const CatalogoDeCopia& catalogoK)
+{
+    const int versaoN = static_cast<int>(produto.migracoes.size());
+    auto catalogoN = catalogoDeCopiaDaVersao(produto, versaoN);
+    if (!catalogoN) {
+        return std::unexpected(recusaDe(catalogoN.error()));
+    }
+    const nl::foundation::sql::ParVersoes par{versaoK, versaoN};
+    const std::vector<sql::EntradaCatalogo> entradas = entradasDoCatalogo(produto);
+    auto regras = sql::planoDePreservacao(entradas, par, produto.padroesDasColunasNovas);
+    if (!regras) {
+        return std::unexpected(recusaDe(regras.error()));
+    }
+    return PlanoDaMigracao{par, std::move(*regras), catalogoK, std::move(*catalogoN)};
+}
+
 // Átomo de P1 (6a4): a geração do catálogo de k, com o ponto P1 antes da chamada.
 Passo<CopiaGerada> gerarCopiaDeK(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK,
                                  ObservadorDaMigracao& observador)
@@ -326,16 +345,46 @@ Resultado<void> provaEConferenciaAoVivo(BancoDeTrabalho& banco, OperacoesDaConfe
     return conferirAoVivo(banco, operacoes.origem, operacoes.conexao, operacoes.consulta, catalogoK);
 }
 
-// Átomo de P2 (6a4): restaura, roda a prova e descarta o temporário em todo caminho (comBancoDeTrabalho).
-Passo<void> provarEConferirAoVivo(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK, const CopiaGerada& copia,
+// Átomo do passo 9 (6b2): o P4 e a migração do temporário para N (migrarAsPrimeiras(N)). Nada além disso.
+Resultado<void> migracaoDoTemporario(BancoDeTrabalho& banco, OperacoesDaMigracao& operacoes, const PlanoDaMigracao& plano,
+                                     ObservadorDaMigracao& observador)
+{
+    observador.chegou(PontoDaMigracao::P4);
+    return migrarTemporarioParaN(banco, operacoes.ddl, static_cast<std::size_t>(plano.par.versaoNova));
+}
+
+// Átomo do passo 10 (6b2): o P5 e a conferência da preservação, numa leitura consistente nova. Nada além disso.
+Resultado<void> preservacaoDoTemporario(BancoDeTrabalho& banco, OperacoesDaMigracao& operacoes, const PlanoDaMigracao& plano,
+                                        ObservadorDaMigracao& observador)
+{
+    observador.chegou(PontoDaMigracao::P5);
+    return conferirPreservacao(banco, operacoes.origem, operacoes.consulta, plano);
+}
+
+// Corpo de comBancoDeTrabalho (6b2): a prova e a C1 (P3), depois o passo 9 e o passo 10. O primeiro erro sai na hora.
+Resultado<void> corpoDoTemporario(BancoDeTrabalho& banco, OperacoesDaMigracao& operacoes, OperacoesDaConferencia& conferencia,
+                                  const CatalogoDeCopia& catalogoK, const CopiaGerada& copia, const PlanoDaMigracao& plano,
                                   ObservadorDaMigracao& observador)
+{
+    if (auto provada = provaEConferenciaAoVivo(banco, conferencia, operacoes, catalogoK, copia, observador); !provada) {
+        return std::unexpected(provada.error());
+    }
+    if (auto migrada = migracaoDoTemporario(banco, operacoes, plano, observador); !migrada) {
+        return std::unexpected(migrada.error());
+    }
+    return preservacaoDoTemporario(banco, operacoes, plano, observador);
+}
+
+// Passo 2 (6a4) com o corpo do temporário (6b2): restaura, roda o corpo e descarta o temporário em todo caminho.
+Passo<void> provarEConferirAoVivo(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK, const CopiaGerada& copia,
+                                  const PlanoDaMigracao& plano, ObservadorDaMigracao& observador)
 {
     observador.chegou(PontoDaMigracao::P2);
     OperacoesDaRestauracao restauracao{operacoes.tempo, operacoes.conexao, operacoes.consulta, operacoes.ddl,
                                        operacoes.arquivos};
     OperacoesDaConferencia conferencia{operacoes.origem, operacoes.consulta, operacoes.arquivos};
     const auto provada = comBancoDeTrabalho(restauracao, catalogoK, copia, [&](BancoDeTrabalho& banco) -> Resultado<void> {
-        return provaEConferenciaAoVivo(banco, conferencia, operacoes, catalogoK, copia, observador);
+        return corpoDoTemporario(banco, operacoes, conferencia, catalogoK, copia, plano, observador);
     });
     if (!provada) {
         return std::unexpected(recusaDe(provada.error()));
@@ -345,17 +394,18 @@ Passo<void> provarEConferirAoVivo(OperacoesDaMigracao& operacoes, const Catalogo
 
 // Passos 6 a 8 (NL-3.1d, 6a4): encadeia a geração (P1) e a prova com a conferência ao vivo (P2, P3 e passo 8). As travas
 // saem em migrarBanco; o temporário sai dentro de provarEConferirAoVivo.
-Passo<void> copiarERestaurar(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK, ObservadorDaMigracao& observador)
+Passo<void> copiarERestaurar(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK, const PlanoDaMigracao& plano,
+                             ObservadorDaMigracao& observador)
 {
     auto copia = gerarCopiaDeK(operacoes, catalogoK, observador);
     if (!copia) {
         return std::unexpected(copia.error());
     }
-    return provarEConferirAoVivo(operacoes, catalogoK, *copia, observador);
+    return provarEConferirAoVivo(operacoes, catalogoK, *copia, plano, observador);
 }
 
-// Passos 4 a 8 da ordem: decisão de nada a migrar, lugares, catálogo da versão k, anterior conhecido, e a cópia até a C1.
-// O passo 9 (6b) ainda não existe, e o fim devolve migracao.nao_implementado.
+// Passos 4 a 10 da ordem: decisão de nada a migrar, lugares, catálogo da versão k, anterior conhecido, plano (5c), a cópia
+// até a C1, a migração para N (9) e a preservação (10). O fim devolve migracao.nao_implementado até o 6c.
 Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto,
                                           const QByteArray& banco, ObservadorDaMigracao& observador)
 {
@@ -379,7 +429,11 @@ Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const 
         return std::unexpected(anterior.error());
     }
     catalogoK->anteriorConhecido = *anterior;
-    const auto copiado = copiarERestaurar(operacoes, *catalogoK, observador);
+    const auto plano = planoDaMigracao(produto, antes->versaoDoReal, *catalogoK);
+    if (!plano) {
+        return std::unexpected(plano.error());
+    }
+    const auto copiado = copiarERestaurar(operacoes, *catalogoK, *plano, observador);
     if (!copiado) {
         return std::unexpected(copiado.error());
     }
