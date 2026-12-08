@@ -375,3 +375,19 @@ Revisões: `security-engineer` e `tech-lead`, ambos REPROVA. Cada achado foi con
 - Flatpak: 2567, 2569 e 2573.
 - `piso_suite`: 572, 572 e 573.
 - `slots:`: 85 no 8a e 91 no 8b; no 8c, 94 (95 no ubuntu26.04).
+
+### 14.1 Decisão do Narciso (CISO) sobre a emenda de segurança, 08/12/2026
+
+**Segurança 1, guarda antes da remoção: ratificada, com a ressalva do alcance.** `conferirPosseEBanco` contra o banco lido em `:671` fecha o caso dentro de uma abertura (posse caída ou conexão trocada no meio). Ela não fecha o caso de dois bancos, e a regra 12 é comentário, não controle. Conferido que a cópia não tem dona (`retencao.h:58-61`, `copia_formato.h:58-64`): não há banco por cópia a comparar.
+
+**Risco de dois bancos do mesmo usuário (FATO lido, não executado).** A pasta é uma por usuário (`pasta_copias.h:17`); a retenção do banco A protege só as cópias citadas pelas marcas de A (`retencao_abertura.cpp:563-577`); a cópia que protege o anterior de B não é citada ali e sai em geração mais 48 h mais 30 dias (`retencao.cpp:47-59`), pela remoção de `:617-638`. Efeito em B: o original não é apagado (o pré-voo de B dá `copia.ausente` e o lugar para), mas B perde o arquivo de proteção, inclusive o do anterior retido sem prazo da NL-I.444. Isso quebra a invariante "cópia citada nunca sai por prazo". Vale para qualquer instalação que aponte para mais de um banco; não é corte por uso (L-21).
+
+**O que bloqueia o quê.**
+- Não bloqueia o 8b nem o fecho da fatia: nenhum binário chama a composição (grep em HEAD: `retencaoNaAbertura` só em `migracao_banco.h` e `retencao_abertura.cpp`; proibição da seção 8).
+- Bloqueia a ligação da composição na NL-3.8, que é a primeira vez que a retenção roda numa pasta real (uso do próprio líder e Produção Restrita incluídos). Portanto vem antes da publicação da NF-17, e não só antes dela: o slot "cópia de outro banco nunca sai" tem de estar verde antes de qualquer binário chamar `retencaoNaAbertura`.
+- Condição para despachar o R8b: a INBOX da seção 11 existe no `TODO.md`. Hoje não existe (grep na worktree em `0eb6b8a` e no checkout principal), nem a do log em 0600. O main as põe antes do R8b.
+- Acréscimos do CISO à INBOX: o portão é a ligação na NL-3.8, não a publicação; a opção (c) só vale se garantida por código (a identidade do banco gravada e conferida na abertura), nunca só por documentação ou pelo script da NL-3.6; o slot cobre também a cópia de um anterior retido sem prazo (NL-I.444).
+
+**Segurança 2, banco trocado só na unidade: ratificada.** `USE` fora da lista do MySQL 8.4 (seção 1, lido) e o executor só prepara; `banco_trocado_entre_drops` existe em `tst_retencao_abertura.cpp:150`, e a linha nova `banco_trocado_nao_remove` cobre a remoção. A fiação real fica provada pelo positivo, como diz a seção 14.
+
+**Segurança 3, teste que varre o código: rejeição ratificada.** A prova é de comportamento (os 6 slots só ficam verdes com as frentes reais); o `grep` vazio fica no relatório do G8b, e o revisor confere.
