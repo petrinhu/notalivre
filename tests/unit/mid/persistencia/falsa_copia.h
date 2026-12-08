@@ -544,6 +544,7 @@ public:
     bool posseDoRestauro = true;
     bool conexaoMudaDepoisDeP5 = false;
     bool migracoesMudamDepoisDeP5 = false;
+    bool migracoesGanhamDepoisDeP5 = false; // NL-3.1d, 6c2b: a versão 2 entra no real depois de ponto:P5.
     // Frentes do 6a3 (ordem 4.2 e 4.4): a marca de cada lugar (vazia = sem linha), o instante do servidor e o cofre.
     std::optional<nl::foundation::sql::Linhas> marcaPrimeiro;
     std::optional<nl::foundation::sql::Linhas> marcaSegundo;
@@ -717,6 +718,10 @@ public:
         // Gancho da pré-troca (6c2): o real perde uma migração depois de ponto:P5.
         if (migracoesMudamDepoisDeP5 && diario.contains(QStringLiteral("ponto:P5")) && !linhas.empty()) {
             linhas.pop_back();
+        }
+        // Gancho da pré-troca (6c2b): o real ganha a versão 2 do catálogo (checksum de dois) depois de ponto:P5.
+        if (migracoesGanhamDepoisDeP5 && diario.contains(QStringLiteral("ponto:P5"))) {
+            linhas.push_back(sql::LinhaMigracaoBanco{2, checksumDe('B'), 1});
         }
         return linhas;
     }

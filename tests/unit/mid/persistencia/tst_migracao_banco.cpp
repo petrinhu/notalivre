@@ -1446,6 +1446,7 @@ void TstMigracaoBanco::bancoRealTrocadoAntesDaTrocaNaoTroca_data()
     QTest::addColumn<QString>("esperado");
     QTest::newRow("nome_trocado") << QByteArray("nome_trocado") << QStringLiteral("migracao.banco_trocado");
     QTest::newRow("versao_mudou") << QByteArray("versao_mudou") << QStringLiteral("migracao.versao_mudou");
+    QTest::newRow("versao_maior") << QByteArray("versao_maior") << QStringLiteral("migracao.versao_mudou");
 }
 
 void TstMigracaoBanco::bancoRealTrocadoAntesDaTrocaNaoTroca()
@@ -1458,6 +1459,8 @@ void TstMigracaoBanco::bancoRealTrocadoAntesDaTrocaNaoTroca()
         mundo.ops.conexaoMudaDepoisDeP5 = true;
     } else if (caso == "versao_mudou") {
         mundo.ops.migracoesMudamDepoisDeP5 = true;
+    } else if (caso == "versao_maior") {
+        mundo.ops.migracoesGanhamDepoisDeP5 = true;
     }
     const std::vector<Tabela> antes = mundo.ops.origem;
     ObservadorFalso observador{mundo.ops};
