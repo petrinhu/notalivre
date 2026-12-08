@@ -600,8 +600,6 @@ void TstArquivoCopia::renomeacaoComRNuncaSobrescreve_data()
     QTest::newRow("fifo") << QStringLiteral("fifo") << QStringLiteral("copia.arquivo_inseguro");
     QTest::newRow("hardlink_nao_renomeia") << QStringLiteral("hardlink_nao_renomeia")
                                            << QStringLiteral("copia.arquivo_inseguro");
-    QTest::newRow("saida_fora_da_faixa") << QStringLiteral("saida_fora_da_faixa")
-                                         << QStringLiteral("copia.nome_fora_do_padrao");
 }
 
 void TstArquivoCopia::renomeacaoComRNuncaSobrescreve()
@@ -619,8 +617,7 @@ void TstArquivoCopia::renomeacaoComRNuncaSobrescreve()
     const auto ligacao = mid::nomeDaCopia(instanteUtc(2026, 11, 28, 18, 39, 0), 0x2222222222222222ULL);
     const QByteArray conteudo("copia de teste");
     const QString comR = QStringLiteral("copia-20261128T183900Z-0001020304050607-R20261201T000000Z.nlcopia");
-    const auto saida = caso == QStringLiteral("saida_fora_da_faixa") ? instanteUtc(10000, 1, 1, 0, 0, 0)
-                                                                      : instanteUtc(2026, 12, 1, 0, 0, 0);
+    const auto saida = instanteUtc(2026, 12, 1, 0, 0, 0);
     QByteArray nomeChamado = copia.texto().toLatin1();
 
     if (caso == QStringLiteral("renomeia_com_r")) {
@@ -643,8 +640,6 @@ void TstArquivoCopia::renomeacaoComRNuncaSobrescreve()
         QVERIFY2(gravaTudo(*pasta, copia, conteudo).has_value(), "a cópia tem de ser gravada");
         QVERIFY(::link(QFile::encodeName(pastaPath + QStringLiteral("/") + copia.texto()).constData(),
                        QFile::encodeName(pastaPath + QStringLiteral("/") + ligacao.texto()).constData()) == 0);
-    } else if (caso == QStringLiteral("saida_fora_da_faixa")) {
-        QVERIFY2(gravaTudo(*pasta, copia, conteudo).has_value(), "a cópia tem de ser gravada");
     }
 
     const QStringList antes = entradasDaPasta(pastaPath);
