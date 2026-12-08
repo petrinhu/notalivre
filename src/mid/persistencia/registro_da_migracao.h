@@ -12,24 +12,28 @@
 #include <nl/foundation/log/redacao.h>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace nl::mid::persistencia {
 
-/// Campos do evento, com o nome e o valor de cada um (esboço do R6c4: ainda não monta nada).
+/// Nome do evento no Log: catálogo fechado de dois nomes (`migracao.fim` e `migracao.recusa`).
+[[nodiscard]] std::string_view nomeDoEvento(TipoDoEvento tipo) noexcept;
+
+/// Campos do evento, com o nome e o valor de cada um: só os seis da allowlist, nenhum caminho, nome ou valor de dado.
 [[nodiscard]] std::vector<nl::foundation::log::Campo> camposDoEvento(const EventoDaMigracao& evento);
 
-/// Allowlist dos eventos da migração (esboço do R6c4).
+/// Allowlist dos eventos da migração: os seis campos, todos com a regra `Cru` (são código e número, sem texto livre).
 [[nodiscard]] std::vector<nl::foundation::log::DeclaracaoCampo> allowlistDaMigracao();
 
-/// Catálogo fechado dos nomes de evento da migração (esboço do R6c4).
+/// Catálogo fechado dos nomes de evento da migração.
 [[nodiscard]] std::vector<std::string> catalogoDeEventosDaMigracao();
 
 /// Adaptador do registro sobre o Log. A escrita que falha não derruba a migração: o erro do Log não sai daqui.
 class RegistroEmLog final : public RegistroDaMigracao {
 public:
     explicit RegistroEmLog(nl::foundation::log::Log& log) : log_{log} {}
-    void registrar(const EventoDaMigracao&) noexcept override {}  // esboço do R6c4: ainda não registra
+    void registrar(const EventoDaMigracao& evento) noexcept override;
 
 private:
     nl::foundation::log::Log& log_;

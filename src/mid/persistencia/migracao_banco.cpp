@@ -221,12 +221,14 @@ Passo<EstadoDeAntes> decidirEstadoDeAntes(const CatalogoDeCopia& produto, const 
 
 // Estado de antes, na ordem do plano: migrações e tabelas, marcas, resto do trabalho e, por último, a decisão do estado.
 Passo<EstadoDeAntes> lerEstadoDeAntes(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto,
-                                      const QByteArray& banco)
+                                      const QByteArray& banco, EventoDaMigracao& evento)
 {
     const auto leitura = lerVersaoETabelasDoReal(operacoes, produto);
     if (!leitura) {
         return std::unexpected(leitura.error());
     }
+    // k entra no evento logo depois da leitura, mesmo que as leituras seguintes recusem (6c4, "as lidas").
+    evento.versaoAnterior = leitura->versaoDoReal;
     const auto marcas = lerMarcasDosLugares(operacoes, leitura->tabelasDoReal);
     if (!marcas) {
         return std::unexpected(marcas.error());
@@ -438,23 +440,27 @@ Passo<ResultadoDaMigracao> provarEConferirAoVivo(OperacoesDaMigracao& operacoes,
 // Passos 6 a 8 (NL-3.1d, 6a4): encadeia a geração (P1) e a prova com a conferência ao vivo (P2, P3 e passo 8). As travas
 // saem em migrarBanco; o temporário sai dentro de provarEConferirAoVivo.
 Passo<ResultadoDaMigracao> copiarERestaurar(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& catalogoK,
-                                            const PlanoDaMigracao& plano, const DadosDoPasso2& passo2, ObservadorDaMigracao& observador)
+                                            const PlanoDaMigracao& plano, const DadosDoPasso2& passo2, ObservadorDaMigracao& observador,
+                                            EventoDaMigracao& evento)
 {
     auto copia = gerarCopiaDeK(operacoes, catalogoK, observador);
     if (!copia) {
         return std::unexpected(copia.error());
     }
+    // Tabelas do catálogo de k e tamanho da cópia entram no evento só depois da cópia (6c4, DA-3.1d.15).
+    evento.tabelas = static_cast<qint64>(catalogoK.tabelas.size());
+    evento.tamanhoBytes = copia->tamanho;
     return provarEConferirAoVivo(operacoes, catalogoK, *copia, plano, passo2, observador);
 }
 
 // Passos 4 a 14 da ordem: decisão de nada a migrar, lugares, catálogo da versão k, anterior conhecido, plano (5c), a cópia
 // até a C1, a migração para N (9), a preservação (10), a pré-troca (11), a troca (12) e a pós-troca (13 e 14).
 Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const DadosDoPasso2& passo2,
-                                          ObservadorDaMigracao& observador)
+                                          ObservadorDaMigracao& observador, EventoDaMigracao& evento)
 {
     const CatalogoDeCopia& produto = passo2.produto;
     const QByteArray& banco = passo2.banco;
-    const auto antes = lerEstadoDeAntes(operacoes, produto, banco);
+    const auto antes = lerEstadoDeAntes(operacoes, produto, banco, evento);
     if (!antes) {
         return std::unexpected(antes.error());
     }
@@ -478,11 +484,37 @@ Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const 
     if (!plano) {
         return std::unexpected(plano.error());
     }
-    const auto copiado = copiarERestaurar(operacoes, *catalogoK, *plano, passo2, observador);
+    evento.versaoNova = plano->par.versaoNova;
+    const auto copiado = copiarERestaurar(operacoes, *catalogoK, *plano, passo2, observador, evento);
     if (!copiado) {
         return std::unexpected(copiado.error());
     }
     return *copiado;
+}
+
+// Evento do desfecho (NL-3.1d, 6c4, DA-3.1d.15), pura. Sucesso `Migrado` vira `migracao.fim` sem código; o aviso
+// `MigradoComAnteriorRetido` vira `migracao.fim` com `migracao.anterior_divergente`; `NadaAMigrar` não registra; recusa vira
+// `migracao.recusa` com o código dela. Quem chama só registra o evento depois das travas.
+std::optional<EventoDaMigracao> eventoDoDesfecho(EventoDaMigracao evento,
+                                                 const std::expected<ResultadoDaMigracao, RecusaDaMigracao>& desfecho)
+{
+    if (!desfecho) {
+        evento.tipo = TipoDoEvento::Recusa;
+        evento.codigo = QByteArray::fromStdString(desfecho.error().erro.codigo());
+        return evento;
+    }
+    switch (*desfecho) {
+    case ResultadoDaMigracao::NadaAMigrar:
+        return std::nullopt;
+    case ResultadoDaMigracao::Migrado:
+        evento.tipo = TipoDoEvento::Fim;
+        return evento;
+    case ResultadoDaMigracao::MigradoComAnteriorRetido:
+        evento.tipo = TipoDoEvento::Fim;
+        evento.codigo = QByteArray("migracao.anterior_divergente");
+        return evento;
+    }
+    return std::nullopt;  // falha fechada: resultado desconhecido não registra evento
 }
 
 } // namespace
@@ -492,6 +524,8 @@ std::expected<ResultadoDaMigracao, RecusaDaMigracao> migrarBanco(OperacoesDaMigr
                                                                  std::optional<ConfirmacaoDaMigracao> confirmacao,
                                                                  ObservadorDaMigracao& observador)
 {
+    // Relógio do evento (6c4): a leitura inicial; a final sai depois da soltura, e a diferença é a duração.
+    const std::int64_t inicioMs = operacoes.relogio.agoraMs();
     // Passo 0: o catálogo do produto é validado antes de qualquer tomada (DA-3.1d.19).
     const auto validado = validarCatalogoDoProduto(produto);
     if (!validado) {
@@ -523,23 +557,27 @@ std::expected<ResultadoDaMigracao, RecusaDaMigracao> migrarBanco(OperacoesDaMigr
         static_cast<void>(operacoes.conexao.destravar(Trava::BaseDoMigrador));
         return std::unexpected(recusaDe(migrando.error()));
     }
+    // Depois das travas há evento (6c4): a recusa antes delas, acima, não registra nada. Exceção não registra.
+    EventoDaMigracao evento{TipoDoEvento::Recusa, QByteArray{}};
     // Só os passos ficam no try: a exceção deles solta as duas travas antes de sair (T3). A soltura normal vem depois.
     std::optional<Passo<ResultadoDaMigracao>> resultado;
     try {
-        resultado.emplace(passosDeEstado(operacoes, passo2, observador));
+        resultado.emplace(passosDeEstado(operacoes, passo2, observador, evento));
     } catch (...) {
         soltarTravasNaExcecao(operacoes);
         throw;
     }
     // As duas travas saem em todo caminho. Erro primário não se troca por erro de soltura (regra do 5b).
     const auto soltura = soltarTravas(operacoes);
-    if (!*resultado) {
-        return std::unexpected(resultado->error());
+    Passo<ResultadoDaMigracao> desfecho = *resultado;
+    if (desfecho && !soltura) {
+        desfecho = std::unexpected(recusaDe(soltura.error()));
     }
-    if (!soltura) {
-        return std::unexpected(recusaDe(soltura.error()));
+    evento.duracaoMs = operacoes.relogio.agoraMs() - inicioMs;
+    if (const std::optional<EventoDaMigracao> registrado = eventoDoDesfecho(evento, desfecho)) {
+        operacoes.registro.registrar(*registrado);
     }
-    return **resultado;
+    return desfecho;
 }
 
 } // namespace nl::mid::persistencia

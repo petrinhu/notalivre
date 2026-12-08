@@ -99,8 +99,9 @@
 # NL-3.1d, passo 6c3 (G, ESTIMADO; o próximo run mede): +35 por distro (tst_migracao_banco +28, tst_adaptadores_copia +6, tst_sql_validacao +1, contadas por script contra a base 3e5c831). Nativo 2691 -> 2726 (4 distros), Flatpak 2409 -> 2444.
 # NL-3.1d, passo 6c3c (G, ESTIMADO; o próximo run mede): +7 por distro (tst_adaptadores_copia, entrada nova resultadoRegravadoComOMesmoValorConfere, sem linhas: 3; tst_migracao_banco, entrada nova descarteFalhaDepoisDaTrocaMantemOResultado, 2 linhas + 2 = 4). Conta à mão pelas regras do cabeçalho (sem linhas: 3; com linhas: linhas + 2) contra a base f764193 (R6c3c regerado). Nativo 2726 -> 2733 (4 distros), Flatpak 2444 -> 2451.
 # NL-3.1d, passo 6c3d (G, ESTIMADO; o próximo run mede): +1 por distro (tst_migracao_banco, entrada que já existia, descarteFalhaDepoisDaTrocaMantemOResultado, linha nova descarte_e_soltura_falham: 2 para 3 linhas). Conta por script (conta.py contra a base d616f89 sem a linha do R, base_g: DELTA funcoes/linhas +1, piso_suite +0). Nativo 2733 -> 2734 (4 distros), Flatpak 2451 -> 2452. O piso_suite (flatpak/piso_suite.txt) fica 551: a linha entrou numa entrada que já existe.
-fedora45 2734
-ubuntu26.04 2734
-manjaro 2734
-mint22.3 2734
-flatpak 2452
+# NL-3.1d, passo 6c4 (G, ESTIMADO; o próximo run mede): +8 por distro (tst_migracao_banco, entrada nova eventosSemCaminhoNomeOuValor, 3 linhas + 2 = 5; tst_adaptadores_copia, entrada nova camposDoEventoSoDaAllowlist, sem linhas: 3). Conta por script (conta.py, base_g = cfd46b9 sem os dois slots do R, arquivo 879b1f3: DELTA funcoes/linhas +8, piso_suite +2). Nativo 2734 -> 2742 (4 distros), Flatpak 2452 -> 2460. O piso_suite (flatpak/piso_suite.txt) fica 553: as duas entradas rodam no Flatpak.
+fedora45 2742
+ubuntu26.04 2742
+manjaro 2742
+mint22.3 2742
+flatpak 2460

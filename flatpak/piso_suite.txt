@@ -1,4 +1,5 @@
-551
+553
+# NL-3.1d, passo 6c4 (G, ESTIMADO; o próximo run mede): +2 nomes novos nas listas de testes de tests/unit/mid/persistencia/CMakeLists.txt (eventosSemCaminhoNomeOuValor e camposDoEventoSoDaAllowlist, sem guarda NL_FLATPAK_BUILD; contados por conta.py contra a base cfd46b9 sem os dois slots do R (arquivo 879b1f3)): 551 -> 553.
 # NL-3.1d, passo 6c3c (G, ESTIMADO; o próximo run mede): +2 nomes novos nas listas de testes de tests/unit/mid/persistencia/CMakeLists.txt (resultadoRegravadoComOMesmoValorConfere e descarteFalhaDepoisDaTrocaMantemOResultado, contados contra a base f764193; sem guarda NL_FLATPAK_BUILD): 549 -> 551.
 # NL-3.1d, passo 6c3 (G, ESTIMADO; o próximo run mede): +8 nomes novos nas listas de testes de tests/unit/mid/persistencia/CMakeLists.txt (contados por script contra a base 3e5c831): 541 -> 549.
 # NL-3.1d, passo 6c2b (G, ESTIMADO; o próximo run mede): +0 entradas de CTest (a linha nova de versao_maior entra em tst_migracao_banco, entrada que já existia, sem guarda NL_FLATPAK_BUILD): 541 -> 541.
