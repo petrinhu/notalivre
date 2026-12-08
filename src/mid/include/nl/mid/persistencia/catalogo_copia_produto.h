@@ -94,7 +94,7 @@ std::expected<std::span<const EntradaDeCopia>, nl::base::Erro> tabelasParaDescar
 [[nodiscard]] std::expected<void, nl::base::Erro> validarCatalogoDoProduto(const CatalogoDeCopia& produto);
 
 /// Conferência por texto das páginas do anterior contra as da entrada, um registro por nome da união e lugar (NL-3.1d, 6c1).
-/// Esboço do R6c1: ainda não confere; o G6c1 põe a regra.
+/// Erro: "copia.catalogo_invalido" (registro a mais, a menos, de nome fora da união, ou com texto diferente do esperado).
 [[nodiscard]] std::expected<void, nl::base::Erro> conferirLiteraisDoAnterior(const CatalogoDeCopia& produto);
 
 /// Verdadeiro se a entrada existe na versão dada (faixa inclusiva nos dois lados, DA-3.1d.4).

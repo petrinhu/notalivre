@@ -1,4 +1,5 @@
-532
+534
+# NL-3.1d, passo 6c1 (G, ESTIMADO; o próximo run mede): +2 entradas de CTest que rodam no Flatpak (ehDdlDoRealAceitaSoOsLiterais e trocaSemLiteralDoParRecusaAntesDaCopia, sem guarda NL_FLATPAK_BUILD): 532 -> 534.
 # NL-3.1d, passo 6b2 (G, ESTIMADO; o próximo run mede): +4 entradas de CTest que rodam no Flatpak (as quatro novas de tst_migracao_banco, sem guarda NL_FLATPAK_BUILD): 528 -> 532.
 # NL-3.1d, passo 6b1 (G, ESTIMADO; o próximo run mede): +2 entradas de CTest que rodam no Flatpak (descarteLevaAsTabelasDeOutraVersao e descarteDaVersaoLevaAUniao, sem guarda NL_FLATPAK_BUILD): 526 -> 528. Conta por script (conta_pisos.py, na pasta do G).
 # NL-3.1d, passo 6a4 (G, ESTIMADO; o próximo run mede): +5 entradas de CTest que rodam no Flatpak (as cinco novas de tst_migracao_banco, sem guarda NL_FLATPAK_BUILD): 521 -> 526.

@@ -237,8 +237,8 @@ Passo<EstadoDeAntes> lerEstadoDeAntes(OperacoesDaMigracao& operacoes, const Cata
 }
 
 // Passo 4b: com os dois lugares ocupados, lê o agora do servidor e a decisão dos cofres; depois, o lugar da próxima
-// troca. Com um lugar livre, a troca cabe no outro e não há instante a ler.
-Passo<void> conferirLugares(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto, const EstadoDeAntes& antes)
+// troca. Com um lugar livre, a troca cabe no outro e não há instante a ler. O lugar sai para o plano (NL-3.1d, 6c1, C4).
+Passo<sql::LugarAnterior> conferirLugares(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto, const EstadoDeAntes& antes)
 {
     LugaresDoEstado lugares{LugarOcupado{.situacao = antes.estado.primeiro, .vencimento = std::nullopt},
                             LugarOcupado{.situacao = antes.estado.segundo, .vencimento = std::nullopt}};
@@ -264,7 +264,7 @@ Passo<void> conferirLugares(OperacoesDaMigracao& operacoes, const CatalogoDeCopi
                                                  : std::nullopt;
         return std::unexpected(RecusaDaMigracao{proxima.error().erro, espera});
     }
-    return {};
+    return *proxima;
 }
 
 // Passo 5b (DA-3.1d.16): o anterior conhecido de cada lugar ocupado, a união das duas listas. Cada conjunto é conferido
@@ -302,9 +302,12 @@ Passo<std::vector<QByteArray>> anteriorConhecidoDosOcupados(const CatalogoDeCopi
     return uniao;
 }
 
-// Passo 5c (NL-3.1d, 6b2, DA-3.1d.6): o plano de preservação do par (k, N), antes de qualquer P1, arquivo ou DDL. A Foundation
-// recusa a mudança que não se preserva (migracao.mudanca_nao_suportada) e o catálogo que não confere (copia.catalogo_invalido).
-Passo<PlanoDaMigracao> planoDaMigracao(const CatalogoDeCopia& produto, int versaoK, const CatalogoDeCopia& catalogoK)
+// Passo 5c (NL-3.1d, 6b2, DA-3.1d.6; 6c1, DA-3.1d.7): o plano de preservação do par (k, N) e o literal do RENAME do par nos
+// dois bancos de trabalho, antes de qualquer P1, arquivo ou DDL. A Foundation recusa a mudança que não se preserva
+// (migracao.mudanca_nao_suportada), o catálogo que não confere (copia.catalogo_invalido) e o par sem literal
+// (copia.par_fora_do_catalogo).
+Passo<PlanoDaMigracao> planoDaMigracao(const CatalogoDeCopia& produto, int versaoK, const CatalogoDeCopia& catalogoK,
+                                       sql::LugarAnterior lugar)
 {
     const int versaoN = static_cast<int>(produto.migracoes.size());
     auto catalogoN = catalogoDeCopiaDaVersao(produto, versaoN);
@@ -317,7 +320,21 @@ Passo<PlanoDaMigracao> planoDaMigracao(const CatalogoDeCopia& produto, int versa
     if (!regras) {
         return std::unexpected(recusaDe(regras.error()));
     }
-    return PlanoDaMigracao{par, std::move(*regras), catalogoK, std::move(*catalogoN)};
+    auto primeiro = sql::literalDaTroca(produto.trocas, par, lugar, sql::BancoDeTrabalho::Primeiro);
+    if (!primeiro) {
+        return std::unexpected(recusaDe(primeiro.error()));
+    }
+    auto segundo = sql::literalDaTroca(produto.trocas, par, lugar, sql::BancoDeTrabalho::Segundo);
+    if (!segundo) {
+        return std::unexpected(recusaDe(segundo.error()));
+    }
+    return PlanoDaMigracao{par,
+                           std::move(*regras),
+                           catalogoK,
+                           std::move(*catalogoN),
+                           lugar,
+                           std::move(*primeiro),
+                           std::move(*segundo)};
 }
 
 // Átomo de P1 (6a4): a geração do catálogo de k, com o ponto P1 antes da chamada.
@@ -416,9 +433,9 @@ Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const 
     if (!antes->estado.precisaMigrar) {
         return ResultadoDaMigracao::NadaAMigrar;
     }
-    const auto lugares = conferirLugares(operacoes, produto, *antes);
-    if (!lugares) {
-        return std::unexpected(lugares.error());
+    const auto lugar = conferirLugares(operacoes, produto, *antes);
+    if (!lugar) {
+        return std::unexpected(lugar.error());
     }
     auto catalogoK = catalogoDeCopiaDaVersao(produto, antes->versaoDoReal);
     if (!catalogoK) {
@@ -429,7 +446,7 @@ Passo<ResultadoDaMigracao> passosDeEstado(OperacoesDaMigracao& operacoes, const 
         return std::unexpected(anterior.error());
     }
     catalogoK->anteriorConhecido = *anterior;
-    const auto plano = planoDaMigracao(produto, antes->versaoDoReal, *catalogoK);
+    const auto plano = planoDaMigracao(produto, antes->versaoDoReal, *catalogoK, *lugar);
     if (!plano) {
         return std::unexpected(plano.error());
     }

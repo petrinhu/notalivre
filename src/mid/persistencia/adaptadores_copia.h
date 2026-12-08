@@ -31,7 +31,7 @@ namespace nl::mid::persistencia {
 [[nodiscard]] bool ehDdlDoTemporario(const nl::foundation::sql::Ddl& ddl);
 
 /// DDL do real aceito só se o texto for, por igualdade inteira, o RENAME de um par declarado ou um DROP TABLE do anterior
-/// declarado (NL-3.1d, 6c1, DA-3.1d.7). Esboço do R6c1: ainda recusa tudo.
+/// declarado (NL-3.1d, 6c1, DA-3.1d.7). Compara só o texto: prova do par e do lugar é a conferência da troca (6c3).
 [[nodiscard]] bool ehDdlDoReal(const nl::foundation::sql::Ddl& ddl, const CatalogoDeCopia& produto);
 
 /// As n primeiras migrações embutidas, para migrarAsPrimeiras. n além da lista recusa com copia.schema_mais_novo (um

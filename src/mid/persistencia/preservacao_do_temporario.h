@@ -11,6 +11,7 @@
 #include "restauracao.h"
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 namespace nl::mid::persistencia {
@@ -23,6 +24,12 @@ struct PlanoDaMigracao {
     std::vector<nl::foundation::sql::PreservacaoDaTabela> regras;
     CatalogoDeCopia catalogoK;
     CatalogoDeCopia catalogoN;
+    /// Lugar do anterior que a próxima troca ocupa (NL-3.1d, 6c1, C4): o primeiro quando o lugar está livre.
+    nl::foundation::sql::LugarAnterior lugar = nl::foundation::sql::LugarAnterior::Primeiro;
+    /// RENAME do par com o banco de trabalho do primeiro par de bancos e com o do segundo (NL-3.1d, 6c1, C5). Opcionais
+    /// porque Ddl não tem construtor padrão; o literal vem do catálogo, nunca de texto montado.
+    std::optional<nl::foundation::sql::Ddl> renomearNoPrimeiro;
+    std::optional<nl::foundation::sql::Ddl> renomearNoSegundo;
 };
 
 /// Passo 9: abre a sessão de escrita do reservado, confere o nome dela e migra o temporário para as n primeiras migrações.

@@ -106,9 +106,23 @@ bool ehDdlDoTemporario(const nl::foundation::sql::Ddl& ddl)
         || ehDropTableDoTrabalho(texto);
 }
 
-// Esboço do R6c1 (NL-3.1d): recusa todo DDL; o G6c1 põe a comparação com a lista de literais.
-bool ehDdlDoReal(const nl::foundation::sql::Ddl&, const CatalogoDeCopia&)
+// NL-3.1d, 6c1 (DA-3.1d.7): igualdade inteira do texto com um literal do catálogo, o RENAME da troca ou um DROP do anterior.
+// Sem prefixo, sem caixa diferente e sem espaço a mais: um texto que só começa igual não passa.
+bool ehDdlDoReal(const nl::foundation::sql::Ddl& ddl, const CatalogoDeCopia& produto)
 {
+    const std::string_view texto = nl::foundation::sql::detalhe::vista(ddl.texto());
+    for (const nl::foundation::sql::LiteralDaTroca& troca : produto.trocas) {
+        if (texto == nl::foundation::sql::detalhe::vista(troca.renomear.texto())) {
+            return true;
+        }
+    }
+    for (const nl::foundation::sql::LiteraisDoAnterior& registro : produto.dropsDoAnterior) {
+        for (const nl::foundation::sql::Ddl& apagar : registro.apagar) {
+            if (texto == nl::foundation::sql::detalhe::vista(apagar.texto())) {
+                return true;
+            }
+        }
+    }
     return false;
 }
 

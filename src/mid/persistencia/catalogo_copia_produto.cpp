@@ -8,7 +8,11 @@
 #include "banco_temporario.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <expected>
+#include <initializer_list>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace nl::mid::persistencia {
@@ -25,6 +29,20 @@ CatalogoDeCopia catalogoDoProduto(QByteArray versaoDoApp)
     });
     catalogo.versaoDoApp = std::move(versaoDoApp);
     catalogo.tabelasDoDescarte = uniaoDasTabelas(catalogo);
+    // NL-3.1d, 6c1 (DA-3.1d.7 e .18): as páginas do anterior da nl_migracao, um registro por lugar. Só a tabela muda em
+    // relação às consultas da entrada, e conferirLiteraisDoAnterior confere o texto.
+    catalogo.paginasDoAnterior = {
+        PaginasDoAnterior{"nl_migracao", nl::foundation::sql::LugarAnterior::Primeiro, "nl_ant_nl_migracao",
+                          nl::foundation::sql::Consulta::de("SELECT versao, descricao, checksum, CAST(aplicada_em AS CHAR(26)), sucesso "
+                                                            "FROM nl_ant_nl_migracao ORDER BY versao LIMIT 500"),
+                          nl::foundation::sql::Consulta::de("SELECT versao, descricao, checksum, CAST(aplicada_em AS CHAR(26)), sucesso "
+                                                            "FROM nl_ant_nl_migracao WHERE versao > ? ORDER BY versao LIMIT 500")},
+        PaginasDoAnterior{"nl_migracao", nl::foundation::sql::LugarAnterior::Segundo, "nl_ant2_nl_migracao",
+                          nl::foundation::sql::Consulta::de("SELECT versao, descricao, checksum, CAST(aplicada_em AS CHAR(26)), sucesso "
+                                                            "FROM nl_ant2_nl_migracao ORDER BY versao LIMIT 500"),
+                          nl::foundation::sql::Consulta::de("SELECT versao, descricao, checksum, CAST(aplicada_em AS CHAR(26)), sucesso "
+                                                            "FROM nl_ant2_nl_migracao WHERE versao > ? ORDER BY versao LIMIT 500")},
+    };
     return catalogo;
 }
 
@@ -121,6 +139,10 @@ std::expected<CatalogoDeCopia, nl::base::Erro> catalogoDeCopiaDaVersao(const Cat
     catalogo.migracoes.assign(produto.migracoes.begin(), produto.migracoes.begin() + versao);
     catalogo.versaoDoApp = produto.versaoDoApp;
     catalogo.tabelasDoDescarte = uniaoDasTabelas(produto);
+    // NL-3.1d, 6c1: os literais da troca e do anterior seguem inteiros, sem filtro por versão (a 6c3 os lê pelo produto).
+    catalogo.trocas = produto.trocas;
+    catalogo.dropsDoAnterior = produto.dropsDoAnterior;
+    catalogo.paginasDoAnterior = produto.paginasDoAnterior;
     return catalogo;
 }
 
@@ -132,12 +154,97 @@ std::expected<void, nl::base::Erro> validarCatalogoDoProduto(const CatalogoDeCop
     if (!validado) {
         return validado;
     }
-    return nl::foundation::sql::recusarChaveEstrangeiraNaMigracao(produto.migracoes);
+    const std::expected<void, nl::base::Erro> chave = nl::foundation::sql::recusarChaveEstrangeiraNaMigracao(produto.migracoes);
+    if (!chave) {
+        return chave;
+    }
+    // NL-3.1d, 6c1: os literais da troca e dos DROP do anterior, pela Foundation, e as páginas do anterior, por texto. Antes
+    // de qualquer tomada: um catálogo com literal errado recusa com copia.catalogo_invalido e nada toca o banco.
+    const nl::foundation::sql::NomesDoTrabalho nomes{NL_NOME_DO_TEMPORARIO, NL_NOME_DO_TEMPORARIO2, NL_TABELA_DA_MARCA};
+    const std::expected<void, nl::base::Erro> literais =
+        nl::foundation::sql::conferirLiteraisDaTroca(entradas, produto.trocas, produto.dropsDoAnterior, nomes);
+    if (!literais) {
+        return literais;
+    }
+    return conferirLiteraisDoAnterior(produto);
 }
 
-// Esboço do R6c1 (NL-3.1d): devolve sucesso sem conferir nada; o G6c1 põe a regra de texto.
-std::expected<void, nl::base::Erro> conferirLiteraisDoAnterior(const CatalogoDeCopia&)
+namespace {
+
+// Uma página do anterior confere com a da entrada: a única ocorrência de " FROM <tabela>" da entrada vira " FROM <no
+// anterior>", e o resto do texto é igual. Compara pedaços, sem montar o texto de uma consulta.
+bool paginaConfere(std::string_view daEntrada, std::string_view doRegistro, std::string_view tabela,
+                   std::string_view noAnterior)
 {
+    const std::string marcador = std::string(" FROM ") + std::string(tabela);
+    const std::size_t pos = daEntrada.find(marcador);
+    if (pos == std::string_view::npos || daEntrada.find(marcador, pos + 1) != std::string_view::npos) {
+        return false;
+    }
+    const std::string_view antes = daEntrada.substr(0, pos);
+    const std::string_view depois = daEntrada.substr(pos + marcador.size());
+    const std::string_view from = " FROM ";
+    if (doRegistro.size() != antes.size() + from.size() + noAnterior.size() + depois.size()) {
+        return false;
+    }
+    std::size_t cursor = 0;
+    for (const std::string_view pedaco : {antes, from, noAnterior, depois}) {
+        if (doRegistro.substr(cursor, pedaco.size()) != pedaco) {
+            return false;
+        }
+        cursor += pedaco.size();
+    }
+    return true;
+}
+
+// O nome no anterior é o prefixo do lugar seguido do nome da tabela, nada mais (DA-3.1d.7).
+bool nomeNoAnteriorConfere(std::string_view noAnterior, std::string_view tabela, nl::foundation::sql::LugarAnterior lugar)
+{
+    const std::string_view prefixo = lugar == nl::foundation::sql::LugarAnterior::Primeiro ? NL_PREFIXO_DO_ANTERIOR
+                                                                                           : NL_PREFIXO_DO_ANTERIOR2;
+    return noAnterior.size() == prefixo.size() + tabela.size() && noAnterior.starts_with(prefixo)
+           && noAnterior.substr(prefixo.size()) == tabela;
+}
+
+// Um registro de páginas confere com a entrada da tabela: o nome no anterior e as duas consultas.
+bool paginasConferem(const nl::foundation::sql::EntradaCatalogo& entrada, const PaginasDoAnterior& registro)
+{
+    const std::string_view tabela = nl::foundation::sql::detalhe::vista(entrada.tabela);
+    const std::string_view noAnterior = nl::foundation::sql::detalhe::vista(registro.tabelaNoAnterior);
+    if (!nomeNoAnteriorConfere(noAnterior, tabela, registro.lugar)) {
+        return false;
+    }
+    return paginaConfere(nl::foundation::sql::detalhe::vista(entrada.primeiraPagina.texto()),
+                         nl::foundation::sql::detalhe::vista(registro.primeiraPagina.texto()), tabela, noAnterior)
+           && paginaConfere(nl::foundation::sql::detalhe::vista(entrada.proximaPagina.texto()),
+                            nl::foundation::sql::detalhe::vista(registro.proximaPagina.texto()), tabela, noAnterior);
+}
+
+} // namespace
+
+std::expected<void, nl::base::Erro> conferirLiteraisDoAnterior(const CatalogoDeCopia& produto)
+{
+    // Um registro por nome da união e por lugar: nem a menos, nem a mais, nem de nome fora da união (NL-3.1d, 6c1).
+    const std::vector<EntradaDeCopia> uniao = uniaoDasTabelas(produto);
+    if (produto.paginasDoAnterior.size() != 2 * uniao.size()) {
+        return std::unexpected(nl::foundation::sql::detalhe::catalogoInvalido());
+    }
+    for (const EntradaDeCopia& tabela : uniao) {
+        for (const nl::foundation::sql::LugarAnterior lugar :
+             {nl::foundation::sql::LugarAnterior::Primeiro, nl::foundation::sql::LugarAnterior::Segundo}) {
+            const PaginasDoAnterior* achado = nullptr;
+            int quantos = 0;
+            for (const PaginasDoAnterior& registro : produto.paginasDoAnterior) {
+                if (registro.tabela == tabela.catalogo.tabela && registro.lugar == lugar) {
+                    achado = &registro;
+                    ++quantos;
+                }
+            }
+            if (quantos != 1 || !paginasConferem(tabela.catalogo, *achado)) {
+                return std::unexpected(nl::foundation::sql::detalhe::catalogoInvalido());
+            }
+        }
+    }
     return {};
 }
 
