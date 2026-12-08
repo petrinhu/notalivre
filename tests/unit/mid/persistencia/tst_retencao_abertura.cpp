@@ -466,6 +466,9 @@ void TstRetencaoAbertura::prazoDaCopiaNaAbertura_data()
     QTest::newRow("salto_local_adiante_nao_remove") << QByteArray("salto_local_adiante_nao_remove")
                                                     << QStringLiteral("removidas=0 guardadas=1 ignoradas=0");
     QTest::newRow("sem_servidor_nao_remove") << QByteArray("sem_servidor_nao_remove") << QStringLiteral("teste.falha.estado:agora");
+    // 8b (ordem 3.3, emenda 14): a guarda da remoção confere posse e banco antes de cada removerCopia.
+    QTest::newRow("posse_caida_nao_remove") << QByteArray("posse_caida_nao_remove") << QStringLiteral("migracao.trava_perdida");
+    QTest::newRow("banco_trocado_nao_remove") << QByteArray("banco_trocado_nao_remove") << QStringLiteral("migracao.banco_trocado");
 }
 
 void TstRetencaoAbertura::prazoDaCopiaNaAbertura()
@@ -520,6 +523,12 @@ void TstRetencaoAbertura::prazoDaCopiaNaAbertura()
     } else if (caso == "sem_servidor_nao_remove") {
         plantaCopia(m, nomeDeCopiaEm(localEm(68 * kDia), 0x1111111111111111ULL));
         m.ops.falhas.append(QStringLiteral("estado:agora"));
+    } else if (caso == "posse_caida_nao_remove") {
+        plantaCopia(m, nomeDeCopiaEm(localEm(68 * kDia), 0x1111111111111111ULL));
+        m.ops.posseDaBase = false;
+    } else if (caso == "banco_trocado_nao_remove") {
+        plantaCopia(m, nomeDeCopiaEm(localEm(68 * kDia), 0x1111111111111111ULL));
+        m.ops.conexaoMudaDepoisDaListagem = true;
     }
     m.ops.agoraSegundosUtc = servidor;
     m.ops.agoraLocal = local;
@@ -539,6 +548,11 @@ void TstRetencaoAbertura::prazoDaCopiaNaAbertura()
     }
     if (esperado.startsWith(QStringLiteral("removidas=0")) || esperado.startsWith(QStringLiteral("teste."))) {
         QCOMPARE(contagemDe(m.ops.diario, QStringLiteral("arquivo:remover:")), 0);
+    }
+    if (caso == "posse_caida_nao_remove" || caso == "banco_trocado_nao_remove") {
+        QCOMPARE(contagemDe(m.ops.diario, QStringLiteral("arquivo:remover:")), 0);
+        QVERIFY2(m.ops.arquivos.contains(QString::fromLatin1(nomeDeCopiaEm(localEm(68 * kDia), 0x1111111111111111ULL))),
+                 "a cópia vencida tem de continuar na pasta quando a guarda recusa");
     }
 }
 

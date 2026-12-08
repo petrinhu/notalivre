@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Testes de integração da migração pela composição real contra o servidor do par (NL-3.1d, passo 8a, ordem seção 2.4): sete
-// slots, um por comportamento, com o rótulo banco. Cada slot é um processo, com uma linha NL-CONECTOR e uma NL-TLS.
+// Testes de integração da migração pela composição real contra o servidor do par (NL-3.1d, passos 8a e 8b, ordem seções 2.4 e
+// 3.3): treze slots, sete do 8a e seis do 8b (o anterior no servidor e a limpeza), um por comportamento, com o rótulo banco. Cada
+// slot é um processo, com uma linha NL-CONECTOR e uma NL-TLS.
 // Conexão do app pela conta do produto (8 privilégios); criação e apagamento dos bancos de teste pela conta de administração.
 // Os bancos são só os notalivre_teste_migracao e os dois reservados notalivre_restauro e notalivre_restauro2.
-// No R8a a fábrica da composição devolve migracao.nao_implementado; cada slot falha na primeira asserção de comportamento.
+// No R8b a retenção da composição devolve migracao.nao_implementado (a limpeza ainda não está ligada); cada slot falha na primeira
+// asserção de comportamento. Os slots de montagem (migrarV2 e a migração 2 para 3) passam, porque a migração já é real.
 
 #include "arranjo_do_produto.h"
 #include "catalogo_migracao_banco.h"
@@ -23,8 +25,12 @@
 #include <nl/mid/persistencia/pasta_copias.h>
 
 #include <QByteArray>
+#include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QString>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -171,6 +177,11 @@ QByteArray conteudo(sql::Executor& conexao, QByteArrayView tabela)
         return linhasEmTexto(conexao.consultar(
             sql::Consulta::de("SELECT id, valor_centavos, texto, HEX(bytes) FROM nl_teste_mig_notas ORDER BY id"), semParametros));
     }
+    if (tabela == "nl_ant_nl_teste_mig_notas") {
+        // As linhas do anterior guardado, no mesmo formato das linhas do real (8b: a prova de que o original sobrevive à troca).
+        return linhasEmTexto(conexao.consultar(
+            sql::Consulta::de("SELECT id, valor_centavos, texto, HEX(bytes) FROM nl_ant_nl_teste_mig_notas ORDER BY id"), semParametros));
+    }
     if (tabela == "nl_teste_mig_novos") {
         return linhasEmTexto(conexao.consultar(sql::Consulta::de("SELECT id FROM nl_teste_mig_novos ORDER BY id"), semParametros));
     }
@@ -189,17 +200,23 @@ QByteArray conteudo(sql::Executor& conexao, QByteArrayView tabela)
 
 // Instantâneo do banco de teste: a lista de tabelas (information_schema) e todas as linhas de cada tabela do catálogo, em
 // ordem de chave. Comparar antes e depois é a prova de que nada mudou; erro de leitura entra como código, também comparado.
+QByteArray dadosDoReal(sql::Executor& conexao)
+{
+    QByteArray saida;
+    for (const char* tabela : {"nl_migracao", "nl_teste_mig_notas", "nl_teste_mig_novos", "nl_teste_mig_terceira",
+                               "nl_teste_mig_filha"}) {
+        saida += QByteArrayLiteral("[") + QByteArray(tabela) + QByteArrayLiteral("]\n") + conteudo(conexao, tabela);
+    }
+    return saida;
+}
+
 QByteArray instantaneo(sql::Executor& conexao)
 {
     const std::span<const sql::Parametro> semParametros;
     QByteArray saida = linhasEmTexto(conexao.consultar(
         sql::Consulta::de("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME"),
         semParametros));
-    for (const char* tabela : {"nl_migracao", "nl_teste_mig_notas", "nl_teste_mig_novos", "nl_teste_mig_terceira",
-                               "nl_teste_mig_filha"}) {
-        saida += QByteArrayLiteral("[") + QByteArray(tabela) + QByteArrayLiteral("]\n") + conteudo(conexao, tabela);
-    }
-    return saida;
+    return saida + dadosDoReal(conexao);
 }
 
 // Quantas tabelas o banco dado tem agora (0 se o banco não existe ou está vazio).
@@ -370,6 +387,64 @@ qint64 arquivosDeCopia(const Mundo& m)
     return QDir(m.copias).entryList(QDir::Files | QDir::NoDotAndDotDot).size();
 }
 
+// Nomes dos arquivos de cópia da pasta do slot, em ordem: a comparação diz se a cópia ficou, saiu ou ganhou o R.
+QStringList nomesDeCopia(const Mundo& m)
+{
+    return QDir(m.copias).entryList(QDir::Files | QDir::NoDotAndDotDot, QDir::Name);
+}
+
+// Texto do resumo da retenção, na ordem do cabeçalho de ResumoDaRetencao (sem as guardadas e as ignoradas); erro vira o código.
+QByteArray resumoEmTexto(const std::expected<mid::ResumoDaRetencao, nl::base::Erro>& resultado)
+{
+    if (!resultado) {
+        return QByteArray::fromStdString(resultado.error().codigo());
+    }
+    const mid::ResumoDaRetencao& r = *resultado;
+    return QByteArray("apagados=") + QByteArray::number(r.anterioresApagados) + QByteArray(" gravados=") +
+           QByteArray::number(r.resultadosGravados) + QByteArray(" retidos=") + QByteArray::number(r.retidos) +
+           QByteArray(" semcopia=") + QByteArray::number(r.anterioresSemCopia) + QByteArray(" renomeadas=") +
+           QByteArray::number(r.copiasRenomeadas) + QByteArray(" removidas=") + QByteArray::number(r.copiasRemovidas);
+}
+
+// Retenção na abertura pela composição que a migração montou: o texto do resultado, sem QVERIFY (o slot compara).
+QByteArray retencaoPelaComposicao(Mundo& m, mid::ObservadorDaMigracao& observador)
+{
+    if (!m.composicao) {
+        return QByteArrayLiteral("sem_composicao");
+    }
+    return resumoEmTexto(mid::retencaoNaAbertura(m.composicao->operacoes(), m.composicao->produto(), observador));
+}
+
+// Montagem dos slots de retenção: migra V1 para V2 pela composição. Passa no R, porque a migração já é real.
+void migrarV2(Mundo& m, mid::ObservadorDaMigracao& observador)
+{
+    QCOMPARE(migrarPelaComposicao(m, migracoesDaVersao(2), catalogoDaVersao(2, migracoesDaVersao(2)), observador),
+             QByteArrayLiteral("migrado"));
+}
+
+// Envelhece a marca do anterior em 49 h pela conta de administração (o prazo é de 48 h, pelo relógio do servidor). Uma linha.
+void envelhecerMarca(Mundo& m, const sql::Consulta& consulta)
+{
+    const auto afetadas = m.admin->executar(consulta, std::span<const sql::Parametro>());
+    QVERIFY2(afetadas.has_value() && *afetadas == 1, situacao(afetadas).constData());
+}
+
+// SHA-256 do arquivo, para provar que o guardado não mudou; arquivo que não abre dá um texto fixo, que também é comparado.
+QByteArray shaDoArquivo(const QString& caminho)
+{
+    QFile arquivo(caminho);
+    if (!arquivo.open(QIODevice::ReadOnly)) {
+        return QByteArrayLiteral("nao_abriu");
+    }
+    return QCryptographicHash::hash(arquivo.readAll(), QCryptographicHash::Sha256).toHex();
+}
+
+// Prefixo do nome da cópia sem a extensão .nlcopia: a cópia renomeada com R mantém esse prefixo.
+QString prefixoDaCopia(const QString& nome)
+{
+    return nome.chopped(QStringLiteral(".nlcopia").size());
+}
+
 } // namespace
 
 class TesteMigracaoSqlBanco : public QObject
@@ -386,6 +461,12 @@ private slots:
     void chaveEstrangeiraRecusadaSemDdl();
     void trocaOcupadaNaoDeixaEfeito();
     void marcaApagadaAntesDaTrocaNaoTroca();
+    void anteriorNoBancoRealDepoisDaTroca();
+    void limpezaDoAnteriorNaAberturaComRelogioInjetado();
+    void segundaMigracaoComAnteriorGuardado();
+    void posseCaiNaLimpezaNaoApagaMais();
+    void copiaAusenteParaOLugarSemApagar();
+    void copiaInseguraParaOLugarSemApagar();
 };
 
 // Registro do Connector/C deste processo (G-R do CISO): uma linha NL-CONECTOR por processo, antes das asserções.
@@ -584,6 +665,187 @@ void TesteMigracaoSqlBanco::marcaApagadaAntesDaTrocaNaoTroca()
              QByteArrayLiteral("migracao.marca_divergente"));
     QCOMPARE(instantaneo(*m.real), notasAntes);
     QCOMPARE(contaAnteriores(*m.real), qint64{0});
+}
+
+// Anterior no banco real depois da troca: a retenção logo depois (0 h) não mexe em nada, e o anterior guardado tem as 3 linhas
+// de antes e a marca. A cópia fica com o nome de antes, sem R.
+void TesteMigracaoSqlBanco::anteriorNoBancoRealDepoisDaTroca()
+{
+    Mundo m;
+    montar(m, "anteriorNoBancoRealDepoisDaTroca");
+    QVERIFY(m.montado);
+    const QByteArray notasAntes = conteudo(*m.real, "nl_teste_mig_notas");
+    ObservadorDeTeste observador;
+    migrarV2(m, observador);
+    const QStringList copiaAntes = nomesDeCopia(m);
+
+    QCOMPARE(retencaoPelaComposicao(m, observador),
+             QByteArrayLiteral("apagados=0 gravados=0 retidos=0 semcopia=0 renomeadas=0 removidas=0"));
+    QCOMPARE(conteudo(*m.real, "nl_ant_nl_teste_mig_notas"), notasAntes);
+    QCOMPARE(existeTabela(*m.real, "nl_ant_marca"), qint64{1});
+    QCOMPARE(nomesDeCopia(m).join(QStringLiteral(",")), copiaAntes.join(QStringLiteral(",")));
+}
+
+// Limpeza do anterior na abertura, com o relógio injetado por dado (49 h): o anterior sai, a cópia ganha o R, e as tabelas do
+// real ficam iguais às de depois da troca. A trilha sai no log como migracao.limpeza, sem nome, caminho nem cópia.
+void TesteMigracaoSqlBanco::limpezaDoAnteriorNaAberturaComRelogioInjetado()
+{
+    Mundo m;
+    montar(m, "limpezaDoAnteriorNaAberturaComRelogioInjetado");
+    QVERIFY(m.montado);
+    ObservadorDeTeste observador;
+    migrarV2(m, observador);
+    const QByteArray dadosDaTroca = dadosDoReal(*m.real);
+    const QStringList copiaAntes = nomesDeCopia(m);
+    QVERIFY2(copiaAntes.size() == 1, "a cópia do anterior devia estar na pasta antes da limpeza");
+    envelhecerMarca(m, sql::Consulta::de("UPDATE notalivre_teste_migracao.nl_ant_marca SET troca_em = UTC_TIMESTAMP() - INTERVAL 49 HOUR"));
+    ObservadorDeTeste limpeza;
+
+    QCOMPARE(retencaoPelaComposicao(m, limpeza),
+             QByteArrayLiteral("apagados=1 gravados=0 retidos=0 semcopia=0 renomeadas=1 removidas=0"));
+    QCOMPARE(contaAnteriores(*m.real), qint64{0});
+    QCOMPARE(dadosDoReal(*m.real), dadosDaTroca);
+    const QStringList copiaDepois = nomesDeCopia(m);
+    QVERIFY2(copiaDepois.size() == 1, "a cópia renomeada tem de continuar na pasta");
+    QVERIFY(copiaDepois.first() != copiaAntes.first());
+    QVERIFY(copiaDepois.first().contains(QStringLiteral("-R")));
+    QVERIFY(copiaDepois.first().startsWith(prefixoDaCopia(copiaAntes.first())));
+
+    const std::string texto = m.log.str();
+    QVERIFY(texto.find("\"evento\":\"migracao.limpeza\"") != std::string::npos);
+    for (const char* proibido : {"notalivre_", "nl_ant", "copia-", "/"}) {
+        QVERIFY(texto.find(proibido) == std::string::npos);
+    }
+
+    ObservadorDeTeste segunda;
+    QCOMPARE(retencaoPelaComposicao(m, segunda),
+             QByteArrayLiteral("apagados=0 gravados=0 retidos=0 semcopia=0 renomeadas=0 removidas=0"));
+}
+
+// Segunda migração com o anterior guardado: a 2 para 3 põe o anterior dela em nl_ant2_, e cada lugar sai pelo próprio prazo.
+void TesteMigracaoSqlBanco::segundaMigracaoComAnteriorGuardado()
+{
+    Mundo m;
+    montar(m, "segundaMigracaoComAnteriorGuardado");
+    QVERIFY(m.montado);
+    ObservadorDeTeste observador;
+    migrarV2(m, observador);
+    // Retenção imediata (0 h): o texto só é comparado no fim do slot, porque a montagem não pode ficar vermelha no R.
+    const QByteArray imediata = retencaoPelaComposicao(m, observador);
+    QCOMPARE(migrarPelaComposicao(m, migracoesDaVersao(3), catalogoDaVersao(3, migracoesDaVersao(3)), observador),
+             QByteArrayLiteral("migrado"));
+
+    QCOMPARE(retencaoPelaComposicao(m, observador),
+             QByteArrayLiteral("apagados=0 gravados=0 retidos=0 semcopia=0 renomeadas=0 removidas=0"));
+    QCOMPARE(existeTabela(*m.real, "nl_ant_marca"), qint64{1});
+    QCOMPARE(existeTabela(*m.real, "nl_ant2_marca"), qint64{1});
+
+    envelhecerMarca(m, sql::Consulta::de("UPDATE notalivre_teste_migracao.nl_ant_marca SET troca_em = UTC_TIMESTAMP() - INTERVAL 49 HOUR"));
+    ObservadorDeTeste primeira;
+    QCOMPARE(retencaoPelaComposicao(m, primeira),
+             QByteArrayLiteral("apagados=1 gravados=0 retidos=0 semcopia=0 renomeadas=1 removidas=0"));
+    QCOMPARE(existeTabela(*m.real, "nl_ant_marca"), qint64{0});
+    QCOMPARE(existeTabela(*m.real, "nl_ant2_marca"), qint64{1});
+
+    envelhecerMarca(m, sql::Consulta::de("UPDATE notalivre_teste_migracao.nl_ant2_marca SET troca_em = UTC_TIMESTAMP() - INTERVAL 49 HOUR"));
+    ObservadorDeTeste segunda;
+    QCOMPARE(retencaoPelaComposicao(m, segunda),
+             QByteArrayLiteral("apagados=1 gravados=0 retidos=0 semcopia=0 renomeadas=1 removidas=0"));
+    QCOMPARE(contaAnteriores(*m.real), qint64{0});
+    QCOMPARE(imediata, QByteArrayLiteral("apagados=0 gravados=0 retidos=0 semcopia=0 renomeadas=0 removidas=0"));
+}
+
+// Posse perdida no meio da limpeza: o observador solta as travas em P8 (depois do primeiro DROP) e a guarda antes do R recusa.
+// Nada mais é apagado depois da perda (a marca fica, a cópia fica com o nome de antes). Uma nova retenção, com a trava tomada de
+// novo, termina a limpeza. Prova também que a posse lida é a da sessão do app.
+void TesteMigracaoSqlBanco::posseCaiNaLimpezaNaoApagaMais()
+{
+    Mundo m;
+    montar(m, "posseCaiNaLimpezaNaoApagaMais");
+    QVERIFY(m.montado);
+    ObservadorDeTeste migracao;
+    migrarV2(m, migracao);
+    const QStringList copiaAntes = nomesDeCopia(m);
+    envelhecerMarca(m, sql::Consulta::de("UPDATE notalivre_teste_migracao.nl_ant_marca SET troca_em = UTC_TIMESTAMP() - INTERVAL 49 HOUR"));
+    qint64 soltas = -1;
+    ObservadorDeTeste observador;
+    observador.aoChegar = [&m, &soltas](mid::PontoDaMigracao ponto) {
+        if (ponto != mid::PontoDaMigracao::P8) {
+            return;
+        }
+        const auto linhas = m.real->consultar(sql::Consulta::de("SELECT RELEASE_ALL_LOCKS()"), std::span<const sql::Parametro>());
+        if (linhas && linhas->size() == 1) {
+            if (const auto* valor = std::get_if<qint64>(&linhas->first().first())) {
+                soltas = *valor;
+            }
+        }
+    };
+
+    QCOMPARE(retencaoPelaComposicao(m, observador), QByteArrayLiteral("migracao.trava_perdida"));
+    QVERIFY2(soltas >= 1, "o observador devia soltar a trava da sessão do app em P8");
+    QCOMPARE(existeTabela(*m.real, "nl_ant_nl_teste_mig_notas"), qint64{0});
+    QCOMPARE(existeTabela(*m.real, "nl_ant_marca"), qint64{1});
+    QCOMPARE(nomesDeCopia(m).join(QStringLiteral(",")), copiaAntes.join(QStringLiteral(",")));
+
+    ObservadorDeTeste nova;
+    QCOMPARE(retencaoPelaComposicao(m, nova),
+             QByteArrayLiteral("apagados=1 gravados=0 retidos=0 semcopia=0 renomeadas=1 removidas=0"));
+}
+
+// Cópia ausente: a cópia saiu da pasta depois da troca. O lugar para (lugar_parado com copia.ausente), nada muda no banco e a
+// pasta continua vazia.
+void TesteMigracaoSqlBanco::copiaAusenteParaOLugarSemApagar()
+{
+    Mundo m;
+    montar(m, "copiaAusenteParaOLugarSemApagar");
+    QVERIFY(m.montado);
+    ObservadorDeTeste observador;
+    migrarV2(m, observador);
+    envelhecerMarca(m, sql::Consulta::de("UPDATE notalivre_teste_migracao.nl_ant_marca SET troca_em = UTC_TIMESTAMP() - INTERVAL 49 HOUR"));
+    const QStringList copias = nomesDeCopia(m);
+    QVERIFY2(copias.size() == 1, "a cópia do anterior devia estar na pasta antes de sair");
+    QVERIFY2(QFile::remove(m.copias + QStringLiteral("/") + copias.first()), "o arnês devia tirar a cópia que ele mesmo gerou");
+    const QByteArray antes = instantaneo(*m.real);
+
+    ObservadorDeTeste limpeza;
+    QCOMPARE(retencaoPelaComposicao(m, limpeza),
+             QByteArrayLiteral("apagados=0 gravados=0 retidos=0 semcopia=1 renomeadas=0 removidas=0"));
+    QCOMPARE(instantaneo(*m.real), antes);
+    QCOMPARE(arquivosDeCopia(m), qint64{0});
+    const std::string texto = m.log.str();
+    QVERIFY(texto.find("\"acao\":\"lugar_parado\"") != std::string::npos);
+    QVERIFY(texto.find("\"codigo\":\"copia.ausente\"") != std::string::npos);
+}
+
+// Cópia insegura: o arnês renomeia a cópia para fora do padrão e põe, no nome dela, um link simbólico para ela. O lugar para
+// (copia.arquivo_inseguro), o banco não muda, e o link e o arquivo guardado ficam como estavam (mesmo alvo e mesmo SHA-256).
+void TesteMigracaoSqlBanco::copiaInseguraParaOLugarSemApagar()
+{
+    Mundo m;
+    montar(m, "copiaInseguraParaOLugarSemApagar");
+    QVERIFY(m.montado);
+    ObservadorDeTeste observador;
+    migrarV2(m, observador);
+    envelhecerMarca(m, sql::Consulta::de("UPDATE notalivre_teste_migracao.nl_ant_marca SET troca_em = UTC_TIMESTAMP() - INTERVAL 49 HOUR"));
+    const QStringList copias = nomesDeCopia(m);
+    QVERIFY2(copias.size() == 1, "a cópia do anterior devia estar na pasta antes do desvio");
+    const QString caminho = m.copias + QStringLiteral("/") + copias.first();
+    const QString guardada = m.copias + QStringLiteral("/guardada.bin");
+    QVERIFY2(QFile::rename(caminho, guardada), "o arnês devia tirar a cópia do padrão de nome");
+    QVERIFY2(QFile::link(guardada, caminho), "o arnês devia pôr o link simbólico com o nome da cópia");
+    const QString alvoAntes = QFileInfo(caminho).symLinkTarget();
+    const QByteArray shaAntes = shaDoArquivo(guardada);
+    const QByteArray antes = instantaneo(*m.real);
+
+    ObservadorDeTeste limpeza;
+    QCOMPARE(retencaoPelaComposicao(m, limpeza),
+             QByteArrayLiteral("apagados=0 gravados=0 retidos=0 semcopia=1 renomeadas=0 removidas=0"));
+    QCOMPARE(instantaneo(*m.real), antes);
+    QCOMPARE(QFileInfo(caminho).symLinkTarget(), alvoAntes);
+    QCOMPARE(shaDoArquivo(guardada), shaAntes);
+    const std::string texto = m.log.str();
+    QVERIFY(texto.find("\"acao\":\"lugar_parado\"") != std::string::npos);
+    QVERIFY(texto.find("\"codigo\":\"copia.arquivo_inseguro\"") != std::string::npos);
 }
 
 QTEST_GUILESS_MAIN(TesteMigracaoSqlBanco)

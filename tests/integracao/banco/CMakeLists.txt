@@ -114,9 +114,10 @@ foreach(slot IN ITEMS
                        RESOURCE_LOCK notalivre_restauro)
 endforeach()
 
-# Migração pela composição real contra o servidor (NL-3.1d, passo 8a, ordem seção 2.4): 7 slots, um por comportamento, no label
-# banco. Cada slot é um processo, com uma linha NL-CONECTOR e uma NL-TLS. Os slots dividem os bancos de teste e a trava
-# notalivre_restauro (RESOURCE_LOCK). A troca ocupada espera 30 s no RENAME, por isso TIMEOUT 180 nesse slot.
+# Migração pela composição real contra o servidor (NL-3.1d, passos 8a e 8b, ordem seções 2.4 e 3.3): 13 slots, sete do 8a e seis
+# do 8b (o anterior no servidor e a limpeza), um por comportamento, no label banco. Cada slot é um processo, com uma linha
+# NL-CONECTOR e uma NL-TLS. Os slots dividem os bancos de teste e a trava notalivre_restauro (RESOURCE_LOCK). A troca ocupada
+# espera 30 s no RENAME, por isso TIMEOUT 180 nesse slot.
 add_executable(tst_migracao_sql_banco tst_migracao_sql_banco.cpp)
 target_include_directories(tst_migracao_sql_banco PRIVATE ${NL_MARIADB_INCLUDE_DIR})
 target_compile_definitions(tst_migracao_sql_banco PRIVATE "NL_MARIADB_PREFIXO_DO_BUILD=\"${NL_MARIADB_PREFIX}\"")
@@ -124,7 +125,9 @@ target_link_libraries(tst_migracao_sql_banco PRIVATE Qt6::Core Qt6::Test nl_mid_
 foreach(slot IN ITEMS
         migracaoTrocaEConfere trocaComAContaDe8Privilegios falhaAntesDaTrocaDeixaOOriginal
         conferenciaAoVivoPegaEscritaAlheia chaveEstrangeiraRecusadaSemDdl trocaOcupadaNaoDeixaEfeito
-        marcaApagadaAntesDaTrocaNaoTroca)
+        marcaApagadaAntesDaTrocaNaoTroca
+        anteriorNoBancoRealDepoisDaTroca limpezaDoAnteriorNaAberturaComRelogioInjetado segundaMigracaoComAnteriorGuardado
+        posseCaiNaLimpezaNaoApagaMais copiaAusenteParaOLugarSemApagar copiaInseguraParaOLugarSemApagar)
   nl_registra_teste_qt(NAME integracao.banco.migracao_sql.${slot} COMMAND tst_migracao_sql_banco ${slot})
   set_tests_properties(integracao.banco.migracao_sql.${slot} PROPERTIES
                        LABELS banco
