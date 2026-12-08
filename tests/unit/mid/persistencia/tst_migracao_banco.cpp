@@ -1059,8 +1059,13 @@ void TstMigracaoBanco::anteriorConhecidoForaDaCopia()
     const qsizetype p2 = mundo.ops.diario.indexOf(QStringLiteral("ponto:P2"));
     const qsizetype p3 = mundo.ops.diario.indexOf(QStringLiteral("ponto:P3"));
     QVERIFY2(p1 >= 0 && p1 < p2 && p2 < p3, "os pontos P1, P2 e P3 devem chegar em ordem");
-    QVERIFY2(!textoDoDiario(mundo.ops.diario).contains(QStringLiteral("origem:pagina:nl_ant")),
-             "a cópia não leva a seção do anterior");
+    const QStringList& diario = mundo.ops.diario;   // desvio declarado: referência local, o bloco do CTO usa o nome diario
+    const qsizetype p6 = diario.indexOf(QStringLiteral("ponto:P6"));
+    const QStringList antes = diario.mid(0, p6 < 0 ? diario.size() : p6);
+    const QStringList depois = p6 < 0 ? QStringList{} : diario.mid(p6);
+    QVERIFY2(!textoDoDiario(antes).contains(QStringLiteral("origem:pagina:nl_ant")), "a cópia e o fluxo antes da troca não leem nenhum anterior");
+    const QString conhecido = QString::fromLatin1(QTest::currentDataTag()) == QLatin1String("primeiro_lugar") ? QStringLiteral("origem:pagina:nl_ant_") : QStringLiteral("origem:pagina:nl_ant2_");
+    QVERIFY2(!textoDoDiario(depois).contains(conhecido), "a pós-troca lê só o anterior desta troca, nunca o que já estava guardado");
     QCOMPARE(textoDaMigracao(resultado), QStringLiteral("migrado"));
 }
 
@@ -1593,6 +1598,7 @@ void TstMigracaoBanco::trocaUsaOLiteralDoPar()
         realEmK1(mundo);
         if (caso == "segundo_banco") {
             mundo.ops.falhas << QStringLiteral("temp:criar_preso");   // o primeiro banco de trabalho está preso: vai o segundo
+            mundo.ops.sessaoLeituraBanco = QByteArray("notalivre_restauro2");   // a leitura do segundo banco diz o nome dele (como tst_prova_restauracao)
         }
     }
     ObservadorFalso observador{mundo.ops};
