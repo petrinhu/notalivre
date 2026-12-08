@@ -121,6 +121,15 @@ sql::Linhas linhasDaMarca(const QByteArray& forma)
     if (forma == "troca_fora_da_faixa") {
         return sql::Linhas{marcaLinha(dona, 1, 2, 253402300800, "copia_x", 1)};
     }
+    if (forma == "troca_negativa") {
+        return sql::Linhas{marcaLinha(dona, 1, 2, -1, "copia_x", 1)};
+    }
+    if (forma == "troca_no_teto") {
+        return sql::Linhas{marcaLinha(dona, 1, 2, 253402300799, "copia_x", 1)};
+    }
+    if (forma == "troca_zero") {
+        return sql::Linhas{marcaLinha(dona, 1, 2, 0, "copia_x", 1)};
+    }
     if (forma == "duas_linhas") {
         return sql::Linhas{marcaLinha(dona, 1, 2, 86400, "copia_x", 1), marcaLinha(dona, 1, 2, 86400, "copia_x", 1)};
     }
@@ -145,6 +154,15 @@ sql::Linhas linhasDoInstante(const QByteArray& forma)
     }
     if (forma == "duas_colunas") {
         return sql::Linhas{sql::Linha{sql::Valor(qint64{1}), sql::Valor(qint64{2})}};
+    }
+    if (forma == "acima_do_teto") {
+        return sql::Linhas{sql::Linha{sql::Valor(qint64{253402300800})}};
+    }
+    if (forma == "no_teto") {
+        return sql::Linhas{sql::Linha{sql::Valor(qint64{253402300799})}};
+    }
+    if (forma == "zero") {
+        return sql::Linhas{sql::Linha{sql::Valor(qint64{0})}};
     }
     if (forma == "fora_da_faixa") {
         return sql::Linhas{sql::Linha{sql::Valor(qint64{-1})}};
@@ -377,6 +395,11 @@ void TstMigracaoBanco::marcaLidaPorForma_data()
     QTest::newRow("duas_linhas") << QByteArray("duas_linhas") << QStringLiteral("migracao.estado_inconsistente");
     QTest::newRow("tipo_trocado") << QByteArray("tipo_trocado") << QStringLiteral("migracao.estado_inconsistente");
     QTest::newRow("troca_fora_da_faixa") << QByteArray("troca_fora_da_faixa") << QStringLiteral("migracao.estado_inconsistente");
+    QTest::newRow("troca_negativa") << QByteArray("troca_negativa") << QStringLiteral("migracao.estado_inconsistente");
+    QTest::newRow("troca_no_teto") << QByteArray("troca_no_teto")
+                                   << QStringLiteral("dona=notalivre_produto k=1 n=2 troca=253402300799 nome=copia_x resultado=aprovada");
+    QTest::newRow("troca_zero") << QByteArray("troca_zero")
+                                << QStringLiteral("dona=notalivre_produto k=1 n=2 troca=0 nome=copia_x resultado=aprovada");
 }
 
 void TstMigracaoBanco::marcaLidaPorForma()
@@ -397,6 +420,9 @@ void TstMigracaoBanco::instanteDoServidorPorForma_data()
     QTest::newRow("sem_linha") << QByteArray("sem_linha") << estranho;
     QTest::newRow("duas_colunas") << QByteArray("duas_colunas") << estranho;
     QTest::newRow("fora_da_faixa") << QByteArray("fora_da_faixa") << estranho;
+    QTest::newRow("acima_do_teto") << QByteArray("acima_do_teto") << estranho;
+    QTest::newRow("no_teto") << QByteArray("no_teto") << QStringLiteral("253402300799");
+    QTest::newRow("zero") << QByteArray("zero") << QStringLiteral("0");
 }
 
 void TstMigracaoBanco::instanteDoServidorPorForma()
@@ -438,6 +464,8 @@ void TstMigracaoBanco::estadoDeAntesDecideAntesDaCopia_data()
                                                    << QStringLiteral("migracao.lugares_ocupados@1172800");
     QTest::newRow("lugares_ocupados_cofre_atrasado_sem_instante")
         << QByteArray("lugares_ocupados_cofre_atrasado_sem_instante") << QStringLiteral("migracao.lugares_ocupados@sem");
+    QTest::newRow("lugar_ocupado_sem_versao_anterior") << QByteArray("lugar_ocupado_sem_versao_anterior")
+                                                       << QStringLiteral("migracao.estado_inconsistente");
     QTest::newRow("cofre_indisponivel_segura") << QByteArray("cofre_indisponivel_segura")
                                                << QStringLiteral("migracao.lugares_ocupados@sem");
     QTest::newRow("um_lugar_ocupado_nao_le_o_agora") << QByteArray("um_lugar_ocupado_nao_le_o_agora")
@@ -473,13 +501,18 @@ void TstMigracaoBanco::estadoDeAntesDecideAntesDaCopia()
         mundo.ops.marcaPrimeiro = sql::Linhas{marcaLinha("notalivre_produto", 1, 2, 1000000, "copia_x", 1)};
     }
     if (caso == "lugares_ocupados_com_instante" || caso == "lugares_ocupados_cofre_atrasado_sem_instante"
-        || caso == "cofre_indisponivel_segura") {
-        const sql::Linhas marcaDoPrimeiro{marcaLinha("notalivre_produto", 1, 2, 1000000, "copia_x", 1)};
+        || caso == "cofre_indisponivel_segura" || caso == "lugar_ocupado_sem_versao_anterior") {
+        // Primeiro lugar sem versão anterior (k nulo): o átomo deve recusar, não usar o instante.
+        const sql::Linhas marcaDoPrimeiro = caso == "lugar_ocupado_sem_versao_anterior"
+            ? sql::Linhas{sql::Linha{sql::Valor(QByteArray("notalivre_produto")), nulo(), sql::Valor(qint64{2}),
+                                     sql::Valor(qint64{1000000}), sql::Valor(QByteArray("copia_x")), sql::Valor(qint64{1})}}
+            : sql::Linhas{marcaLinha("notalivre_produto", 1, 2, 1000000, "copia_x", 1)};
         const sql::Linhas marcaDoSegundo{marcaLinha("notalivre_produto", 1, 2, 1000050, "copia_x", 1)};
         mundo.ops.marcaPrimeiro = marcaDoPrimeiro;
         mundo.ops.marcaSegundo = marcaDoSegundo;
         mundo.ops.agoraSegundosUtc = 1000100;
-        mundo.ops.cofreAtrasadoResposta = caso == "lugares_ocupados_cofre_atrasado_sem_instante";
+        mundo.ops.cofreAtrasadoResposta = caso == "lugares_ocupados_cofre_atrasado_sem_instante"
+            || caso == "lugar_ocupado_sem_versao_anterior";
         mundo.ops.cofreIndisponivel = caso == "cofre_indisponivel_segura";
         if (caso != "lugares_ocupados_com_instante") {
             // Coluna cifrada que sai entre k e k+1: com o gancho de hoje, o cofre é lido e a vida do anterior sai sem instante.
@@ -689,13 +722,21 @@ void TstMigracaoBanco::geracaoUsaOCatalogoDoNDoBanco()
         produto.migracoes.push_back(tres);
         mundo.ops.migracoesDoBinario = produto.migracoes;
     }
+    // Tabela que só nasce em k+1: não pode entrar na cópia de k.
+    mid::EntradaDeCopia novos = entradaItens();
+    novos.catalogo.tabela = "t_novos";
+    novos.catalogo.versaoInicial = k + 1;
+    produto.tabelas.push_back(novos);
     ObservadorFalso observador{mundo.ops};
     auto operacoes = mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
                                               mundo.ops, mundo.ops, mundo.ops};
     const auto resultado = mid::migrarBanco(operacoes, produto, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
     // As seções da geração são as tabelas de cat(k), na ordem: as páginas lidas, sem repetir a tabela seguida.
+    // Só a geração: as páginas lidas antes de P2 (a restauração não entra aqui).
+    const qsizetype fimDaGeracao = mundo.ops.diario.indexOf(QStringLiteral("ponto:P2"));
+    const QStringList daGeracao = fimDaGeracao < 0 ? mundo.ops.diario : mundo.ops.diario.mid(0, fimDaGeracao);
     QStringList secoes;
-    for (const QString& evento : mundo.ops.diario) {
+    for (const QString& evento : daGeracao) {
         if (evento.startsWith(QStringLiteral("origem:pagina:"))) {
             const QString tabela = evento.mid(14).section(QLatin1Char('@'), 0, 0);
             if (secoes.isEmpty() || secoes.last() != tabela) {
@@ -720,7 +761,13 @@ void TstMigracaoBanco::anteriorConhecidoForaDaCopia()
 {
     QFETCH(QByteArray, caso);
     Mundo mundo;
-    realEmK1(mundo);
+    mid::CatalogoDeCopia produto = mundo.catalogo;
+    sql::Migracao tres;
+    tres.versao = 3;
+    tres.descricao = QStringLiteral("tres");
+    tres.checksum = checksumDe('C');
+    produto.migracoes.push_back(tres);
+    mundo.ops.migracoesDoBinario = produto.migracoes;
     const bool primeiro = caso == "primeiro_lugar";
     const char* itens = primeiro ? "nl_ant_t_itens" : "nl_ant2_t_itens";
     const char* migracoes = primeiro ? "nl_ant_nl_migracao" : "nl_ant2_nl_migracao";
@@ -739,10 +786,12 @@ void TstMigracaoBanco::anteriorConhecidoForaDaCopia()
     ObservadorFalso observador{mundo.ops};
     auto operacoes = mid::OperacoesDaMigracao{mundo.ops, mundo.ops, mundo.ops, mundo.ops, mundo.ops,
                                               mundo.ops, mundo.ops, mundo.ops};
-    const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
+    const auto resultado = mid::migrarBanco(operacoes, produto, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
     // A geração passa e a C1 passa: P1, P2 e P3 em ordem, e a cópia não leva a seção do anterior.
-    QVERIFY2(textoDoDiario(mundo.ops.diario).contains(QStringLiteral("ponto:P1 ponto:P2 ponto:P3")),
-             "os pontos P1, P2 e P3 devem chegar em ordem");
+    const qsizetype p1 = mundo.ops.diario.indexOf(QStringLiteral("ponto:P1"));
+    const qsizetype p2 = mundo.ops.diario.indexOf(QStringLiteral("ponto:P2"));
+    const qsizetype p3 = mundo.ops.diario.indexOf(QStringLiteral("ponto:P3"));
+    QVERIFY2(p1 >= 0 && p1 < p2 && p2 < p3, "os pontos P1, P2 e P3 devem chegar em ordem");
     QVERIFY2(!textoDoDiario(mundo.ops.diario).contains(QStringLiteral("origem:pagina:nl_ant")),
              "a cópia não leva a seção do anterior");
     QCOMPARE(textoDaMigracao(resultado), QStringLiteral("migracao.nao_implementado"));
@@ -834,8 +883,10 @@ void TstMigracaoBanco::conferenciaAoVivoIgualSegueAoPasso9()
                                               mundo.ops, mundo.ops, mundo.ops};
     const auto resultado = mid::migrarBanco(operacoes, mundo.catalogo, mid::ConfirmacaoDaMigracao::doUsuario(), observador);
     // A C1 passa com o real igual à cópia: P1, P2 e P3 em ordem; o fluxo para em nao_implementado (o 6b ainda não existe).
-    QVERIFY2(textoDoDiario(mundo.ops.diario).contains(QStringLiteral("ponto:P1 ponto:P2 ponto:P3")),
-             "os pontos P1, P2 e P3 devem chegar em ordem");
+    const qsizetype p1 = mundo.ops.diario.indexOf(QStringLiteral("ponto:P1"));
+    const qsizetype p2 = mundo.ops.diario.indexOf(QStringLiteral("ponto:P2"));
+    const qsizetype p3 = mundo.ops.diario.indexOf(QStringLiteral("ponto:P3"));
+    QVERIFY2(p1 >= 0 && p1 < p2 && p2 < p3, "os pontos P1, P2 e P3 devem chegar em ordem");
     QCOMPARE(textoDaMigracao(resultado), QStringLiteral("migracao.nao_implementado"));
     QVERIFY(mundo.ops.travas.empty());
     QVERIFY(mundo.ops.nomesTemp().isEmpty());
