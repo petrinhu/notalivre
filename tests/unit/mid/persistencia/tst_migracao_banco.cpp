@@ -398,6 +398,11 @@ void TstMigracaoBanco::catalogoDoProdutoValidadoAntesDeTudo_data()
                                                 << QStringLiteral("copia.catalogo_invalido");
     QTest::newRow("drop_do_anterior_sem_prefixo") << QByteArray("drop_do_anterior_sem_prefixo")
                                                   << QStringLiteral("copia.catalogo_invalido");
+    QTest::newRow("anterior_com_registro_a_mais") << QByteArray("anterior_com_registro_a_mais") << QStringLiteral("copia.catalogo_invalido");
+    QTest::newRow("anterior_com_registro_a_menos") << QByteArray("anterior_com_registro_a_menos") << QStringLiteral("copia.catalogo_invalido");
+    QTest::newRow("anterior_com_nome_fora_da_uniao") << QByteArray("anterior_com_nome_fora_da_uniao") << QStringLiteral("copia.catalogo_invalido");
+    QTest::newRow("anterior_com_registro_duplicado") << QByteArray("anterior_com_registro_duplicado") << QStringLiteral("copia.catalogo_invalido");
+    QTest::newRow("anterior_com_tabela_de_mesmo_prefixo") << QByteArray("anterior_com_tabela_de_mesmo_prefixo") << QStringLiteral("copia.catalogo_invalido");
 }
 
 void TstMigracaoBanco::catalogoDoProdutoValidadoAntesDeTudo()
@@ -427,6 +432,37 @@ void TstMigracaoBanco::catalogoDoProdutoValidadoAntesDeTudo()
     } else if (caso == "drop_do_anterior_sem_prefixo") {
         // O primeiro DROP do anterior da versão k sem o prefixo do lugar.
         produto.dropsDoAnterior[0].apagar = std::span<const sql::Ddl>(kApagarSemPrefixo);
+    } else if (caso == "anterior_com_registro_a_mais") {
+        // Cinco registros no lugar de quatro: o da t_itens no primeiro lugar, repetido no fim.
+        produto.paginasDoAnterior.push_back(kPaginasDoAnterior[0]);
+    } else if (caso == "anterior_com_registro_a_menos") {
+        // Três registros no lugar de quatro: sai o da nl_migracao no segundo lugar.
+        produto.paginasDoAnterior.pop_back();
+    } else if (caso == "anterior_com_nome_fora_da_uniao") {
+        // Quatro registros, mas o da t_itens no segundo lugar some e entra um de t_novos, que não está na união.
+        produto.paginasDoAnterior[1] = kPaginasDasNovas[1];
+    } else if (caso == "anterior_com_registro_duplicado") {
+        // Quatro registros, e o da t_itens no primeiro lugar ocupa o lugar do que falta (o da t_itens no segundo).
+        produto.paginasDoAnterior[1] = produto.paginasDoAnterior[0];
+    } else if (caso == "anterior_com_tabela_de_mesmo_prefixo") {
+        // As páginas da t_itens leem t_itens_extra, na entrada, e nl_ant_t_itens_extra ou nl_ant2_t_itens_extra, nos registros.
+        // O nome da tabela e o do anterior continuam os da união: só o FROM casa por prefixo, e a conferência tem de recusar.
+        sql::EntradaCatalogo& itens = produto.tabelas[0].catalogo;
+        itens.primeiraPagina = sql::Consulta::de("SELECT id, nome FROM t_itens_extra ORDER BY id LIMIT 500");
+        itens.proximaPagina = sql::Consulta::de("SELECT id, nome FROM t_itens_extra WHERE id > ? ORDER BY id LIMIT 500");
+        produto.tabelasDoDescarte = produto.tabelas;
+        for (mid::PaginasDoAnterior& pagina : produto.paginasDoAnterior) {
+            if (pagina.tabela != QByteArrayView("t_itens")) {
+                continue;
+            }
+            if (pagina.lugar == sql::LugarAnterior::Primeiro) {
+                pagina.primeiraPagina = sql::Consulta::de("SELECT id, nome FROM nl_ant_t_itens_extra ORDER BY id LIMIT 500");
+                pagina.proximaPagina = sql::Consulta::de("SELECT id, nome FROM nl_ant_t_itens_extra WHERE id > ? ORDER BY id LIMIT 500");
+            } else {
+                pagina.primeiraPagina = sql::Consulta::de("SELECT id, nome FROM nl_ant2_t_itens_extra ORDER BY id LIMIT 500");
+                pagina.proximaPagina = sql::Consulta::de("SELECT id, nome FROM nl_ant2_t_itens_extra WHERE id > ? ORDER BY id LIMIT 500");
+            }
+        }
     } else if (caso == "produto_passa") {
         produto = mid::catalogoDoProduto(QByteArray("1.0.0"));
         mundo.ops.tabelaOrigem("nl_migracao")->linhas.clear();
