@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
 // Composição real da migração (NL-3.1d, passo 8a, ordem seção 2.2). Fiação só: cada átomo faz uma coisa, e a fábrica os encadeia.
-// A limpeza e a retenção ficam no adaptador provisório até o G8b, que o apaga ao ligar as frentes reais.
+// A limpeza e a retenção são as frentes reais (LimpezaSqlNoReal sobre o catálogo guardado, ArquivosDaRetencaoEmDisco sobre a segunda posse).
 
 #include "nl/mid/persistencia/operacoes_migracao_banco.h"
 
@@ -10,42 +10,18 @@
 
 #include <fcntl.h>
 
-#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <ostream>
 #include <span>
 #include <utility>
-#include <vector>
 
 namespace nl::mid::persistencia {
 
 namespace {
 
-using nl::foundation::sql::Ddl;
-using nl::foundation::sql::LugarAnterior;
 using nl::foundation::sql::MigracaoEmbutida;
-
-/// Erro das frentes da limpeza e da retenção enquanto não estão ligadas (até o G8b).
-nl::base::Erro erroDaFrenteNaoLigada()
-{
-    return nl::base::Erro{"migracao.nao_implementado", std::nullopt, "a limpeza ainda não está ligada nesta versão"};
-}
-
-/// Adaptador provisório da limpeza e da retenção (ordem 2.2, regra 7). Todo método devolve erroDaFrenteNaoLigada, e o G8b o apaga.
-class LimpezaERetencaoAindaNaoLigadas final : public LimpezaNoReal, public ArquivosDaRetencao {
-public:
-    Resultado<void> apagarDoAnterior(const Ddl&, LugarAnterior, int) override { return std::unexpected(erroDaFrenteNaoLigada()); }
-    Resultado<std::vector<QByteArray>> listarCopias() override { return std::unexpected(erroDaFrenteNaoLigada()); }
-    Resultado<void> conferirCopia(const QByteArray&) override { return std::unexpected(erroDaFrenteNaoLigada()); }
-    Resultado<QByteArray> renomearComR(const QByteArray&, std::chrono::system_clock::time_point) override
-    {
-        return std::unexpected(erroDaFrenteNaoLigada());
-    }
-    Resultado<void> removerCopia(const QByteArray&) override { return std::unexpected(erroDaFrenteNaoLigada()); }
-    Resultado<void> conferirIntegridade(const QByteArray&) override { return std::unexpected(erroDaFrenteNaoLigada()); }
-};
 
 /// Segunda posse da pasta de cópias (ordem 2.2, regra 10): F_DUPFD_CLOEXEC aponta para a mesma descrição aberta, sem reabrir
 /// pelo caminho. Com -1, a pasta não pode ser duplicada e a fábrica recusa sem abrir nada.
@@ -88,15 +64,15 @@ struct OperacoesReaisDaMigracao::Interno {
     CatalogoDeCopia produto_;
     nl::foundation::log::Log log_;
     RegistroEmLog registro_;
-    PastaCopias segunda_;
+    ArquivosDaRetencaoEmDisco retencao_;
     OperacoesReaisDaCopia copia_;
     TrocaSqlNoTemporario troca_;
     PosseSqlDasTravas posse_;
     TrocaSqlNoReal trocaReal_;
+    LimpezaSqlNoReal limpeza_;
     std::unique_ptr<EstadoDoReal> estado_;
     std::unique_ptr<VersoesDosCofres> cofres_;
     RelogioDaMigracaoDoSistema relogio_;
-    LimpezaERetencaoAindaNaoLigadas naoLigadas_;
     OperacoesDaMigracao ops_;
 };
 
@@ -107,17 +83,17 @@ OperacoesReaisDaMigracao::Interno::Interno(nl::foundation::sql::Executor& execut
     : produto_{std::move(catalogo)},
       log_{logDaMigracao(destinoDoLog)},
       registro_{log_},
-      segunda_{std::move(segunda)},
+      retencao_{std::move(segunda)},
       copia_{executorDoApp, std::move(pasta), abrirPeloNome, migracoes},
       troca_{abrirPeloNome},
       posse_{executorDoApp},
       trocaReal_{executorDoApp, produto_},
+      limpeza_{executorDoApp, produto_},
       estado_{estadoDoRealSobre(executorDoApp)},
       cofres_{std::move(cofresRecebidos)},
       relogio_{},
-      naoLigadas_{},
       ops_(frentesDaMigracao(copia_.geracao(), copia_.restauracao(), *estado_, *cofres_, posse_, troca_, trocaReal_, registro_,
-                             relogio_, naoLigadas_, naoLigadas_))
+                             relogio_, limpeza_, retencao_))
 {
 }
 

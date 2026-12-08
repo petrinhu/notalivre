@@ -108,8 +108,11 @@
 # NL-3.1d, passo 7c (G, medido por conta.py contra 19f712f): +22 por distro, 21 do G7c mais 1 do R7c2 (tst_retencao_abertura, limpezaSoNaAbertura 3, prazoDaCopiaNaAbertura 9 + 2 = 11, linha nova citada_com_r_fica_outra_sai em prazoDaCopiaNaAbertura, e duas linhas novas em limpezaNaOrdemDadosArquivoMarca, copia_corrompida_fica e integridade_com_falha_fica, de 6 para 8; tst_arquivo_copia, integridadeDaCopiaListadaPeloRodape 3 + 2 = 5). Nativo 2813 -> 2835, Flatpak 2531 -> 2553; piso_suite 566 -> 569 (ordem 3.11, seção 8).
 # NL-3.1d, passo 7d (G, medido por conta.py contra 7dbecf3, o run mede): +11 por distro (tst_retencao_abertura, limpezaDeixaTrilhaNoLog, seis linhas + 2 = 8; tst_adaptadores_copia, camposDaLimpezaSoDaAllowlist, sem linhas: 3). Nativo 2835 -> 2846 (4 distros), Flatpak 2553 -> 2564; piso_suite 569 -> 571 (ordem 3.12 e 3.11, seção 8).
 # NL-3.1d, passo 8a (G, ESTIMADO pela regra do cabeçalho, o run mede): +3 por distro (tst_adaptadores_copia, relogioDaMigracaoDoSistemaAnda, entrada nova sem linhas: 3). Nativo 2846 -> 2849 (4 distros), Flatpak 2564 -> 2567; piso_suite 571 -> 572. O conta.py contra 0eb6b8a soma +6 e +2 porque expande o foreach(slot) de integração como uma entrada só; a integração fica fora do piso (ordem 8a, seção 6), e esse +3 e esse +1 são descontados.
-fedora45 2849
-ubuntu26.04 2849
-manjaro 2849
-mint22.3 2849
-flatpak 2567
+# NL-3.1d, passo 8b (G, contado por conta.py com os testes de a83d403 e 36e589f; o run mede): +3 por distro (tst_retencao_abertura, prazoDaCopiaNaAbertura,
+#   tres linhas novas, posse_caida_nao_remove, banco_trocado_nao_remove e banco_trocado_entre_remocoes: entrada que já existia, 10 -> 13). Nativo 2849 -> 2852 (4 distros),
+#   Flatpak 2567 -> 2570; piso_suite 572 sem mudança (linhas novas não são entradas de CTest).
+fedora45 2852
+ubuntu26.04 2852
+manjaro 2852
+mint22.3 2852
+flatpak 2570

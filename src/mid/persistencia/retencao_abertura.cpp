@@ -100,13 +100,13 @@ void pararLugar(OperacoesDaMigracao& operacoes, sql::LugarAnterior lugar, Instan
 Erro erroTravaPerdidaNaLimpeza()
 {
     return Erro{"migracao.trava_perdida", std::nullopt,
-                "a abertura perdeu a trava do banco durante a limpeza do original guardado; nada mais foi apagado"};
+                "a abertura perdeu a trava do banco durante a limpeza; nada mais foi apagado nesta abertura"};
 }
 
 Erro erroBancoTrocadoNaLimpeza()
 {
     return Erro{"migracao.banco_trocado", std::nullopt,
-                "a conexão mudou de banco durante a limpeza do original guardado; nada mais foi apagado"};
+                "a conexão mudou de banco durante a limpeza; nada mais foi apagado nesta abertura"};
 }
 
 // Quinta cópia do erro migracao.estado_inconsistente (L-17; ordem 3.7, item 8): as gêmeas são as de entrada_do_estado.cpp, estado_do_real_sql.cpp,
@@ -132,10 +132,9 @@ Resultado<void> bancoDaConexaoIgualADona(OperacoesDaMigracao& operacoes, const Q
     return {};
 }
 
-// Guarda antes de cada DROP e do R (ordem 3.7, itens 2 e 3; seção 15, S1, S2 e E2): posse da base, banco da conexão igual ao da dona e,
-// por último, a cópia citada (nome sem R antes do R, com R depois). Cópia ausente ou insegura: o lugar para, com o código do Erro
-// (ordem 3.8, S-2). Outro erro sai como veio.
-Resultado<Guarda> conferirAntesDoDrop(OperacoesDaMigracao& operacoes, const QByteArray& dona, const QByteArray& nomeAtual)
+// Posse da base e banco da conexão igual ao da dona (ordem 8b, seção 3.2, átomo conferirPosseEBanco). Usado antes de cada DROP e
+// antes de cada remoção de cópia: com a posse caída ou a conexão trocada de banco, a lista de protegidas pode ser de outro banco.
+Resultado<void> conferirPosseEBanco(OperacoesDaMigracao& operacoes, const QByteArray& dona)
 {
     const auto possui = operacoes.posse.possuiABase();
     if (!possui) {
@@ -144,8 +143,16 @@ Resultado<Guarda> conferirAntesDoDrop(OperacoesDaMigracao& operacoes, const QByt
     if (!*possui) {
         return std::unexpected(erroTravaPerdidaNaLimpeza());
     }
-    if (auto igual = bancoDaConexaoIgualADona(operacoes, dona); !igual) {
-        return std::unexpected(igual.error());
+    return bancoDaConexaoIgualADona(operacoes, dona);
+}
+
+// Guarda antes de cada DROP e do R (ordem 3.7, itens 2 e 3; seção 15, S1, S2 e E2): posse da base, banco da conexão igual ao da dona e,
+// por último, a cópia citada (nome sem R antes do R, com R depois). Cópia ausente ou insegura: o lugar para, com o código do Erro
+// (ordem 3.8, S-2). Outro erro sai como veio.
+Resultado<Guarda> conferirAntesDoDrop(OperacoesDaMigracao& operacoes, const QByteArray& dona, const QByteArray& nomeAtual)
+{
+    if (auto segura = conferirPosseEBanco(operacoes, dona); !segura) {
+        return std::unexpected(segura.error());
     }
     auto conferida = operacoes.retencao.conferirCopia(nomeAtual);
     if (!conferida) {
@@ -613,8 +620,9 @@ Resultado<InstanteDoServidor> agoraDoServidorSePreciso(OperacoesDaMigracao& oper
 }
 
 // Remoção das cópias do padrão que venceram (ordem 3.11, T1 e T3). Ausente ou insegura: contada e pulada. Outro erro de removerCopia
-// sai na hora (seção 11, decisão 9). Protegidas e prazo ficam em copiaVencida. Cada remoção sai na trilha, com o resultado (lugar 0).
-Resultado<void> removerAsVencidas(OperacoesDaMigracao& operacoes, const std::vector<QByteArray>& doPadrao,
+// sai na hora (seção 11, decisão 9). Protegidas e prazo ficam em copiaVencida. Antes de cada remoção, conferirPosseEBanco (ordem 8b,
+// seção 3.2): erro sai na hora, sem trilha e sem remover mais nada. Cada remoção sai na trilha, com o resultado (lugar 0).
+Resultado<void> removerAsVencidas(OperacoesDaMigracao& operacoes, const QByteArray& dona, const std::vector<QByteArray>& doPadrao,
                                   std::span<const QByteArray> protegidas, InstanteLocal local, InstanteDoServidor servidor,
                                   ResumoDaRetencao& resumo)
 {
@@ -622,6 +630,9 @@ Resultado<void> removerAsVencidas(OperacoesDaMigracao& operacoes, const std::vec
         if (!copiaVencida(nome, protegidas, local, servidor)) {
             resumo.copiasGuardadas += 1;
             continue;
+        }
+        if (auto segura = conferirPosseEBanco(operacoes, dona); !segura) {
+            return std::unexpected(segura.error());
         }
         auto removida = operacoes.retencao.removerCopia(nome);
         trilhaDaLimpeza(operacoes, AcaoDaLimpeza::RemoverCopia, 0, servidor, codigoDoResultado(removida));
@@ -639,7 +650,7 @@ Resultado<void> removerAsVencidas(OperacoesDaMigracao& operacoes, const std::vec
 
 // Remoção das cópias vencidas, só na abertura (NL-3.1d, 7c; ordem 4.2, 3.9 e 3.11). Só encadeia os átomos. Lista vazia do padrão sai
 // com sucesso, sem ler o servidor.
-Resultado<void> removerCopiasVencidas(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto,
+Resultado<void> removerCopiasVencidas(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto, const QByteArray& dona,
                                       std::optional<InstanteDoServidor>& lidoNaAbertura, ResumoDaRetencao& resumo)
 {
     auto citados = nomesCitadosAgora(operacoes, produto);
@@ -659,7 +670,7 @@ Resultado<void> removerCopiasVencidas(OperacoesDaMigracao& operacoes, const Cata
     if (!servidor) {
         return std::unexpected(servidor.error());
     }
-    return removerAsVencidas(operacoes, doPadrao, protegidas, agoraLocal(operacoes), *servidor, resumo);
+    return removerAsVencidas(operacoes, dona, doPadrao, protegidas, agoraLocal(operacoes), *servidor, resumo);
 }
 
 // Corpo da retenção, sem a base (ordem 3.7, item 6): só encadeia os átomos. A leitura do banco e do estado (lerEstadoDeAntes) são os
@@ -692,7 +703,7 @@ Resultado<ResumoDaRetencao> corpoDaRetencao(OperacoesDaMigracao& operacoes, cons
     if (auto decididos = decidirLugares(operacoes, produto, estado, *fase2, *agora, observador, resumo); !decididos) {
         return std::unexpected(decididos.error());
     }
-    if (auto removidas = removerCopiasVencidas(operacoes, produto, *agora, resumo); !removidas) {
+    if (auto removidas = removerCopiasVencidas(operacoes, produto, *banco, *agora, resumo); !removidas) {
         return std::unexpected(removidas.error());
     }
     return resumo;

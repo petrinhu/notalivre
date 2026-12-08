@@ -1,6 +1,7 @@
 572
 # NL-3.1d, passo 7c (G, medido por conta.py contra 19f712f): +3 no piso_suite (limpezaSoNaAbertura, prazoDaCopiaNaAbertura e integridadeDaCopiaListadaPeloRodape, entradas novas de CTest sem guarda NL_FLATPAK_BUILD). O piso_suite sobe 566 -> 569.
 # NL-3.1d, passo 7d (G, medido por conta.py contra 7dbecf3, o run mede): +2 no piso_suite (limpezaDeixaTrilhaNoLog e camposDaLimpezaSoDaAllowlist, entradas novas de CTest sem guarda NL_FLATPAK_BUILD). O piso_suite sobe 569 -> 571.
+# NL-3.1d, passo 8b (G, contado por conta.py com os testes de a83d403 e 36e589f): piso_suite 572 sem mudança (as duas linhas novas são de entrada que já existia).
 # NL-3.1d, passo 8a (G, ESTIMADO pela regra do cabeçalho de funcoes_esperadas_por_distro.txt, o run mede): +1 no piso_suite (relogioDaMigracaoDoSistemaAnda, entrada de CTest nova sem guarda NL_FLATPAK_BUILD). A integração de tst_migracao_sql_banco fica fora do piso (ordem 8a, seção 6).
 # NL-3.1d, passo 7a2 (G, medido por conta.py contra a base 7accd78 com só o tst_arquivo_copia de ce856fe; o run mede): +0 no piso_suite (linhas novas em entradas que já existiam, sem entrada nova de CTest). O piso_suite fica em 560.
 # NL-3.1d, passo 7b (G, medido por conta.py contra fcc0ade, o run mede): +6 entradas de CTest que rodam no Flatpak (as seis entradas novas de tst_retencao_abertura e tst_adaptadores_copia, sem guarda NL_FLATPAK_BUILD). O piso_suite sobe 560 -> 566.
