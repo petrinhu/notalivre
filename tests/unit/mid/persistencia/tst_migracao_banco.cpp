@@ -1761,6 +1761,8 @@ void TstMigracaoBanco::descarteFalhaDepoisDaTrocaMantemOResultado_data()
     QTest::addColumn<QString>("gravado");
     QTest::newRow("migrado") << QByteArray("migrado") << QStringLiteral("migrado") << QStringLiteral("real:resultado:primeiro:aprovada");
     QTest::newRow("retido") << QByteArray("retido") << QStringLiteral("migrado_retido") << QStringLiteral("real:resultado:primeiro:retido");
+    QTest::newRow("descarte_e_soltura_falham") << QByteArray("descarte_e_soltura_falham") << QStringLiteral("teste.falha.destravar:restauro")
+                                               << QStringLiteral("real:resultado:primeiro:aprovada");
 }
 
 void TstMigracaoBanco::descarteFalhaDepoisDaTrocaMantemOResultado()
@@ -1777,6 +1779,12 @@ void TstMigracaoBanco::descarteFalhaDepoisDaTrocaMantemOResultado()
         observador.mudanca = [](FalsaOperacoes& ops) {
             ops.tabelaOrigem("t_itens")->linhas[0][1] = sql::Valor(QByteArray("trocada"));
             ops.falhas << QStringLiteral("temp:ler");
+        };
+    } else if (caso == "descarte_e_soltura_falham") {
+        // Descarte e soltura do restauro falham juntos: a soltura devolve o seu erro como desfecho (decisão do CTO, 6c3d).
+        observador.mudanca = [](FalsaOperacoes& ops) {
+            ops.falhas << QStringLiteral("temp:ler");
+            ops.falhas << QStringLiteral("destravar:restauro");
         };
     } else {
         observador.mudanca = [](FalsaOperacoes& ops) { ops.falhas << QStringLiteral("temp:ler"); };
