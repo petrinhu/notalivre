@@ -3,83 +3,92 @@
 
 # Ordem de serviço do CTO (L-18): passo 7 da NL-3.1d, retenção na abertura
 
-Caetano (CTO), 08/12/2026, em modo autônomo do líder. Worktree `worktrees/NL-3.1d`, branch `fatia/NL-3.1d`, topo `374d0f9` (G6c4b commitado; os pares do 6c vão ao CI um a um). Plano: `docs/pesquisa/onda3_NL-3.1d_plano.md` (seção 1, passos 13 e 14; seção 2, P7 e P8; DA-3.1d.7, .9, .10, .11, .16 e .18; 4.3, D10 a D13 e D19; linha 7 da tabela da seção 6; 5.2, linhas de `tst_arquivo_copia` e `tst_retencao_abertura`). Modelo de forma: `docs/pesquisa/onda3_NL-3.1d_ordem_passo6c.md`.
+Caetano (CTO), 08/12/2026, em modo autônomo do líder. Worktree `worktrees/NL-3.1d`, branch `fatia/NL-3.1d`. Versão 2 desta ordem: a versão 1 (commit `5eb0095`) recebeu as revisões da segurança (S1 a S10) e do tech-lead (E1 a E16); a seção 15 diz o que foi aceito e recusado, e a seção 16 separa o que é decisão só do líder. Plano: `docs/pesquisa/onda3_NL-3.1d_plano.md` (seção 1, passos 13 e 14; seção 2, P7 e P8; DA-3.1d.7, .9, .10, .11, .15, .16 e .18; 4.3, D10 a D13 e D19; linha 7 da tabela da seção 6; 5.2, linhas de `tst_arquivo_copia` e `tst_retencao_abertura`), com a emenda da seção 17 aplicada antes do R7a. Modelo de forma: `docs/pesquisa/onda3_NL-3.1d_ordem_passo6c.md`.
 
 > Uso ou contagem de uso no repositório de um consumidor identificado nunca corta escopo, desenho ou qualidade de um produto feito para distribuição.
 
-**Executor:** um `bigtech:backend-engineer` por parte, instância nova a cada parte. **Revisores**, distintos do executor (L-12): `security-engineer` (Narciso) nas três partes (é a remoção de dado do usuário, no banco e no disco: L-53 dentro do produto, NF-17 "apagar dado"); `tech-lead` na 7b (frentes novas, extração da leitura do estado, orquestração da abertura).
+**Executor:** um `bigtech:backend-engineer` por parte, instância nova a cada parte. **Revisores**, distintos do executor (L-12): `security-engineer` (Narciso) nas quatro partes (é a remoção de dado do usuário, no banco e no disco: L-53 dentro do produto, NF-17 "apagar dado"); `tech-lead` na 7b e na 7d (frentes novas, extrações, orquestração da abertura, evento novo).
 
-**O passo sai em três partes, em série, cada uma com R e G próprios** (decisão 1 da seção 11):
+**O passo sai em quatro partes, em série, cada uma com R e G próprios** (decisão 1 da seção 11):
 
 | Parte | Camada | Assunto |
 |---|---|---|
-| 7a | Mid (arquivo) | a listagem da pasta de cópias, a renomeação com R por `renameat2` com `RENAME_NOREPLACE` e a remoção por `unlinkat`, só de nome do padrão e só de arquivo regular do dono; um único sítio de `renameat2` para a publicação e para o R |
-| 7b | Mid (orquestração) | `retencaoNaAbertura`: trava da base, leitura do estado (extraída do `migrarBanco`, L-17), conferência pós-troca refeita para o lugar sem resultado (P7), limpeza do anterior vencido na ordem dados, R, marca, e a refeitura conservadora depois de morte (P8); as frentes `LimpezaNoReal` e `ArquivosDaRetencao` e o adaptador real do DROP do anterior |
-| 7c | Mid (orquestração) | a remoção das cópias vencidas na abertura, pelo `prazoDaCopia` do passo 3, e a prova de que só a abertura limpa |
+| 7a | Mid (arquivo) | a listagem da pasta de cópias, a renomeação com R por `renameat2` com `RENAME_NOREPLACE` e a remoção por `unlinkat`, só de nome do padrão e só de arquivo regular do dono, com um só vínculo, conferido de novo logo antes; um único sítio de `renameat2` para a publicação e para o R |
+| 7b | Mid (orquestração) | `retencaoNaAbertura`: trava da base, leitura do estado e travas extraídas do `migrarBanco` (L-17), pós-troca refeita antes de tudo (P7), limpeza do anterior vencido na ordem dados, R, marca, com posse e banco conferidos antes de cada DROP e do R, e só com a cópia citada presente; a refeitura conservadora depois de morte (P8); as frentes `LimpezaNoReal` e `ArquivosDaRetencao` e o adaptador real do DROP do anterior |
+| 7c | Mid (orquestração) | a remoção das cópias vencidas na abertura, pelo relógio local e pelo do servidor juntos (seção 16, ponto L2), e a prova de que só a abertura limpa |
+| 7d | Mid (log) | a trilha de cada remoção no log (evento `migracao.limpeza`, seção 16, ponto L3) |
 
-O executor faz **só a parte que o main mandar** e para. Cada parte começa depois do G da anterior commitado e verde no host; a 7a espera o CI verde do G6c4b.
+O executor faz **só a parte que o main mandar** e para. Cada parte começa depois do G da anterior commitado e verde no host; a 7a espera o CI verde do G6c4b e a emenda do plano (seção 17) commitada.
 
 **Sozinho na worktree:** nenhum outro passo corre junto. Sem `git stash`, `checkout`, `restore`, `clean`, `reset`, `add` nem `commit`: o main commita.
 
+**Nada do passo 7 é ligado ao app nesta fatia:** a chamada de `retencaoNaAbertura` na abertura é da composição do 8a. Nenhuma linha deste passo apaga dado de usuário antes disso, e nada vai a terceiros sem o rito da L-70 (NF-17).
+
 ## 0. Leia antes, e pare se a ordem divergir do código
 
-- 7a: `src/mid/include/nl/mid/persistencia/arquivo_copia.h` e `pasta_copias.h` inteiros; `src/mid/persistencia/arquivo_copia.cpp` inteiro (em especial `nomeDaCopia`, `publicar` e o `renameat2` de `:285-287`, `conferirRegularDoDono` de `:158-166`); `src/mid/persistencia/retencao.h` e `retencao_nome.cpp` (`lerNomeDaCopia`, o formato do nome com e sem R); `tests/unit/mid/persistencia/tst_arquivo_copia.cpp` inteiro (`UmaskZero` em `:41-48`, `arquivoNasceSoDoDono` em `:162-180`, `fallbackNuncaSobrescreve`, os ajudantes `gravaTudo`, `caminhoDaPasta`, `modoDe`, `instanteUtc`); `tests/unit/mid/persistencia/CMakeLists.txt:24-46`; `tools/mutacao/mutante_copia.sh:75-150` (as âncoras M3 e M4 em `arquivo_copia.cpp`).
-- 7b: `src/mid/include/nl/mid/persistencia/migracao_banco.h` inteiro; `src/mid/persistencia/migracao_banco.cpp:32-341` (estado de antes, lugares, plano); `estado_migracao.h` e `.cpp:90-125` (`SituacaoDoLugar`, a `LimpezaInterrompida` só com aprovação); `entrada_do_estado.h` e `.cpp` (`marcaDaLinha`, `cifradaSaiDoAnterior`, `estadoDosCofres`, `lugaresOcupados`); `retencao.h` e `retencao.cpp` (`prazoDoAnterior`); `troca_do_banco.h` e `.cpp:139-200` (`conferenciaPosTroca`, `registrarResultadoPosTroca`); `adaptadores_copia.h` e `operacoes_copia_banco.cpp:319-430` (`renomearConferido`, `erroDaTroca`, `TrocaSqlNoReal` com a espera limitada); `src/foundation/sql/include/nl/foundation/sql/copia_catalogo.h:130-160` (`LiteraisDoAnterior`, `literaisDoDropDoAnterior`: tabelas primeiro, marca por último); `tests/unit/mid/persistencia/falsa_copia.h` (`FalsaOperacoes`, `marcaPrimeiro`, `agoraSegundosUtc`, `arquivos`, `instanteFixo`, `kApagarPrimeiro`, `conjuntoDoPar`, `Mundo`, `ObservadorFalso`); `tst_migracao_banco.cpp:85-100` (`operacoesDe`) e `:240` (`realEmK1`), e o `segundo_lugar` de `trocaUsaOLiteralDoPar` (modelo do anterior no segundo lugar).
+- 7a: `src/mid/include/nl/mid/persistencia/arquivo_copia.h` e `pasta_copias.h` inteiros; `src/mid/persistencia/arquivo_copia.cpp` inteiro (`nomeDaCopia` em `:170-178`, `publicar` e o `renameat2` de `:285-287`, `conferirRegularDoDono` em `:158-166`, `erroDeGravacao` em `:42`); `src/mid/persistencia/retencao.h` e `retencao_nome.cpp` (`lerNomeDaCopia(QByteArrayView)`); `tests/unit/mid/persistencia/tst_arquivo_copia.cpp` inteiro (`UmaskZero` em `:41-48`, `arquivoNasceSoDoDono` em `:162-180`, `fallbackNuncaSobrescreve`, os ajudantes `gravaTudo`, `caminhoDaPasta`, `modoDe`, `instanteUtc`); `tests/unit/mid/persistencia/CMakeLists.txt:24-46`; `tools/mutacao/mutante_copia.sh:75-150` (as âncoras M3 e M4).
+- 7b: `src/mid/include/nl/mid/persistencia/migracao_banco.h` inteiro; `src/mid/persistencia/migracao_banco.cpp:23-342` (o namespace anônimo começa em `:27`; travas em `:59-105`; estado de antes em `:29-241`; `conferirLugares` em `:245`; `planoDaMigracao` em `:309-342`); `estado_migracao.h` e `.cpp` inteiros (`marcaCompleta` em `:39-42`, a dona em `:75-78`, a `LimpezaInterrompida` só com aprovação em `:116-120`, a regra 3 em `:142-147`); `entrada_do_estado.h` e `.cpp` (`marcaDaLinha`, `instanteDaLinha`, `cifradaSaiDoAnterior`, `cifradaSaiDaMarca` e `estadoDosCofres` em `:123-145`, no namespace anônimo); `retencao.h` e `retencao.cpp` (`prazoDoAnterior`); `pre_troca.h` e `.cpp:79-86` (`conferirBancoDoReal`); `troca_do_banco.h` e `.cpp:21-184` (`conferenciaPosTroca` e `registrarResultadoPosTroca`, no namespace anônimo); `adaptadores_copia.h` e `operacoes_copia_banco.cpp:319-430` (`renomearConferido`, `erroDaTroca`, `TrocaSqlNoReal`, `semTextoDoServidor`, `restaurarEsperaNaExcecao`); `src/foundation/sql/include/nl/foundation/sql/copia_catalogo.h:60-160` (`ColunaCatalogo::cifrada`, `LiteraisDoAnterior`, `literaisDoDropDoAnterior`: tabelas primeiro, marca por último); `tests/unit/mid/persistencia/falsa_copia.h` (`FalsaOperacoes`, `marcaPrimeiro`, `agoraSegundosUtc`, `cofreAtrasadoResposta`, `posseDaBase`, `arquivos`, `eventos`, `instanteFixo`, `kApagarPrimeiro`, `kApagarSegundo`, `conjuntoDoPar`, `Mundo`, `ObservadorFalso`); `tst_migracao_banco.cpp:85-100` (`operacoesDe`), `:240` (`realEmK1`), `:975-1000` (`geracaoUsaOCatalogoDoNDoBanco`, o produto de três versões do `k2_de_n3`) e `:1605` (`segundo_lugar` de `trocaUsaOLiteralDoPar`).
 - 7c: o mesmo da 7b, mais `retencao.cpp:41-62` (`prazoDaCopia`).
+- 7d: `src/mid/persistencia/registro_da_migracao.h` e `.cpp` inteiros (`nomeDoEvento`, `camposDoEvento`, `allowlistDaMigracao`, `catalogoDeEventosDaMigracao`, `codigoParaOLog`, `RegistroEmLog`); `falsa_copia.h:1028-1040` (o `registrar` da falsa); `tst_adaptadores_copia.cpp` (`camposDoEventoSoDaAllowlist`); `docs/adr/0005-*.md` (a lista de campos do log).
 
-Pare e devolva ao CTO se: `literaisDoDropDoAnterior` não devolver a marca como último literal; `conferenciaPosTroca` precisar de algo além do plano, da origem e do produto; `OperacoesDaMigracao{` for montado em outro lugar além de `operacoesDe` e da composição; ou uma âncora do `mutante_copia.sh` mudar de contagem.
+Pare e devolva ao CTO se: `literaisDoDropDoAnterior` não devolver a marca como último literal; `conferenciaPosTroca` precisar de algo além da origem, do plano e do produto; `OperacoesDaMigracao{` for montado em outro lugar além de `operacoesDe` e da composição; uma âncora do `mutante_copia.sh` mudar de contagem; um bloco movido arrastar função que esta ordem não nomeia; ou uma fixture desta ordem não puder ser montada como descrita.
 
 ## 1. Pesquisa e leituras que sustentam as decisões (NF-25)
 
-- `renameat2(2)`, man7.org (lido em 08/12/2026, https://man7.org/linux/man-pages/man2/rename.2.html): "RENAME_NOREPLACE: Don't overwrite newpath of the rename. Return an error if newpath already exists."; EEXIST: "flags contains RENAME_NOREPLACE and newpath already exists."; EINVAL: "The filesystem does not support one of the flags in flags."; "If oldpath refers to a symbolic link, the link is renamed."; wrapper desde o glibc 2.28. Consequência: a renomeação confere antes, por `fstatat` sem seguir link, que o nome é arquivo regular do dono; EINVAL nunca cai num `rename` sem a flag (que sobrescreveria), vira `copia.gravacao`.
-- `unlink(2)` e `unlinkat(2)`, man7.org (https://man7.org/linux/man-pages/man2/unlink.2.html): "If the name referred to a symbolic link, the link is removed."; sem `AT_REMOVEDIR`, diretório dá EISDIR. Consequência: o `unlinkat` não segue link, mas a regra do produto é mais estreita: link, diretório, FIFO ou arquivo de outro dono não são removidos (recusa antes, por `fstatat`).
-- `fdopendir(3p)`, man7.org (https://man7.org/linux/man-pages/man3/fdopendir.3p.html): depois do `fdopendir`, "the file descriptor is under the control of the system", e o `closedir` o fecha; o deslocamento do descritor no momento da chamada decide as entradas lidas. Consequência: a listagem usa uma cópia do descritor da pasta por `fcntl(F_DUPFD_CLOEXEC)` (o `fdopendir` não garante o `FD_CLOEXEC`), volta o deslocamento ao início (`lseek` a 0) antes do `fdopendir`, e fecha com `closedir`; o `PastaCopias` continua dono do descritor original.
-- Corrida entre o `fstatat` e o `unlinkat`: a pasta é 0700 e do dono (`pasta_copias.h`); só um processo do próprio usuário troca o nome entre as duas chamadas. Residual BAIXO, declarado (decisão 12), para a ADR-0010 do passo 13.
-- MySQL e MariaDB: o DROP TABLE espera o metadata lock como o RENAME (mesmas fontes da ordem do 6c, seção 1); por isso o DROP do anterior usa a mesma espera limitada do `TrocaSqlNoReal` (decisão 8).
-- NL-I.434, M3: FATO, `tst_arquivo_copia.cpp:166` fixa o umask em 0 (`UmaskZero`) desde `5200561` (NL-3.1c, passo 3), antes do parecer do CISO de 29/11/2026; com umask 0, o mutante `0644` cria o arquivo com 0644 e o `QCOMPARE(modoDe(arquivo), 0600)` o mata, qualquer que seja o umask do runner. INFERÊNCIA: a observação do plano da NL-3.1c (`:821`) foi escrita sem ver o `UmaskZero`. A 7a não muda o slot. A prova é a leitura do código (o run do CI roda com o umask do runner, 022, e não exercita o caso 077); o Narciso confirma essa leitura na revisão da 7a (decisão 11).
+- `renameat2(2)`, man7.org (lido em 08/12/2026, https://man7.org/linux/man-pages/man2/rename.2.html): "RENAME_NOREPLACE: Don't overwrite newpath of the rename. Return an error if newpath already exists."; EEXIST: "flags contains RENAME_NOREPLACE and newpath already exists."; EINVAL: "The filesystem does not support one of the flags in flags."; "If oldpath refers to a symbolic link, the link is renamed."; wrapper desde o glibc 2.28. Consequência: a renomeação confere antes que o nome é arquivo regular do dono com um vínculo só; EINVAL nunca cai num `rename` sem a flag (que sobrescreveria).
+- `unlink(2)` e `unlinkat(2)`, man7.org (https://man7.org/linux/man-pages/man2/unlink.2.html): "If the name referred to a symbolic link, the link is removed."; sem `AT_REMOVEDIR`, diretório dá EISDIR. Consequência: o `unlinkat` não segue link, mas a regra do produto é mais estreita: link, diretório, FIFO, arquivo de outro dono ou com mais de um vínculo não são removidos.
+- `fdopendir(3p)`, man7.org (https://man7.org/linux/man-pages/man3/fdopendir.3p.html): depois do `fdopendir`, "the file descriptor is under the control of the system", e o `closedir` o fecha; o deslocamento do descritor no momento da chamada decide as entradas lidas. Consequência (ressalva S7): a listagem abre um descritor próprio da pasta, `openat(pasta, ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)`, que nasce no início e não divide deslocamento com o `PastaCopias`; sem `dup`, sem `lseek`.
+- Corrida entre a conferência e o `unlinkat` ou o `renameat2` (ressalva S6): a pasta é 0700 e do dono (`pasta_copias.h`). A conferência abre o nome com `O_NOFOLLOW`, confere o descritor por `fstat` e, logo antes do `unlinkat` ou do `renameat2`, repete `fstatat` sem seguir link e compara `st_dev` e `st_ino`. A janela que sobra, entre o último `fstatat` e a chamada, só um processo do próprio usuário usa. Residual BAIXO, declarado (decisão 12), para a ADR-0010 do passo 13.
+- MySQL e MariaDB: o DROP TABLE espera o metadata lock como o RENAME (mesmas fontes da ordem do 6c, seção 1); por isso o DROP do anterior usa a mesma espera limitada do `TrocaSqlNoReal` (decisão 8). Os literais `DROP TABLE nl_ant_<tabela>` não levam nome de banco (`copia_catalogo.h:130-160`): valem para o banco da conexão, que por isso é conferido antes de cada DROP (ressalvas S2 e E2; DA-3.1d.7, "o banco da conexão, conferido logo antes").
+- NL-I.434, M3: FATO, `tst_arquivo_copia.cpp:166` fixa o umask em 0 (`UmaskZero`) desde `5200561` (NL-3.1c, passo 3), antes do parecer do CISO de 29/11/2026; com umask 0, o mutante `0644` cria o arquivo com 0644 e o `QCOMPARE(modoDe(arquivo), 0600)` o mata, qualquer que seja o umask do runner. A 7a não muda o slot; o Narciso confirma essa leitura na revisão da 7a (decisão 11).
 
 ## 2. Parte 7a (Mid): listagem, renomeação com R e remoção
 
 ### 2.1 Arquivos
 
 **Pode tocar (e só estes):**
-- `src/mid/include/nl/mid/persistencia/arquivo_copia.h` (as três funções novas e o comentário do topo, que hoje diz "Esta fatia não apaga nem sobrescreve cópia").
+- `src/mid/include/nl/mid/persistencia/arquivo_copia.h` (as quatro funções novas e o comentário do topo, que hoje diz "Esta fatia não apaga nem sobrescreve cópia").
 - `src/mid/persistencia/arquivo_copia.cpp`.
-- Testes: `tests/unit/mid/persistencia/tst_arquivo_copia.cpp` e `tests/unit/mid/persistencia/CMakeLists.txt` (os quatro nomes no `foreach` de `:27-41`).
-- `tools/mutacao/mutante_copia.sh`, só se uma âncora de `arquivo_copia.cpp` mudar de contagem (não deve: seção 2.2).
+- Testes: `tests/unit/mid/persistencia/tst_arquivo_copia.cpp` e `tests/unit/mid/persistencia/CMakeLists.txt` (os cinco nomes no `foreach` de `:27-41`).
+- `tools/mutacao/mutante_copia.sh`, só se uma âncora de `arquivo_copia.cpp` mudar de contagem (não deve: seção 7).
 - No G, e só no G: os dois arquivos de piso.
 
 **Não pode tocar:** `pasta_copias.*`, `retencao*.{h,cpp}`, `copia_seguranca.*`, `migracao_banco.*`, `src/foundation/**`, `.github/**`.
 
 ### 2.2 Contrato
 
-Três funções públicas novas em `arquivo_copia.h`, implementadas em `arquivo_copia.cpp` (que pode incluir o cabeçalho privado `retencao.h`, como `.cpp` do mesmo alvo; o cabeçalho público não o inclui, NF-02):
+Nomes são `QByteArray` em toda a camada nova (E6): `lerNomeDaCopia` recebe `QByteArrayView`, a marca guarda `std::optional<QByteArray>` e `prazoDaCopia` recebe `std::span<const QByteArray>`. A fronteira com `NomeDaCopia` (que guarda `QString`) é uma conversão só, `nome.texto().toLatin1()`, onde o adaptador precisar (o nome do padrão é ASCII por construção).
 
-- `[[nodiscard]] std::expected<std::vector<QString>, nl::base::Erro> listarCopias(const PastaCopias& pasta);` Todos os nomes da pasta, menos `.` e `..`, em ordem crescente de bytes, sem `stat` e sem filtro (o filtro é da retenção). `fcntl(descritor, F_DUPFD_CLOEXEC, 0)`, `lseek` a 0, `fdopendir`, `readdir`, `closedir`. Falha: `copia.leitura` ("não foi possível ler a pasta das cópias"), sem caminho.
-- `[[nodiscard]] std::expected<QString, nl::base::Erro> renomearCopiaComR(const PastaCopias& pasta, const QString& nome, std::chrono::system_clock::time_point saida);` Na ordem: (1) `lerNomeDaCopia(nome)` válido e sem R; senão `copia.nome_fora_do_padrao` ("o nome não é de uma cópia do app; nada foi mudado"). (2) `fstatat(pasta, nome, AT_SYMLINK_NOFOLLOW)`: ENOENT é `copia.ausente`; não regular ou de outro dono é `copia.arquivo_inseguro`. (3) Nome novo: o nome sem `.nlcopia`, mais `-R`, mais o instante `AAAAMMDDTHHMMSSZ` de `saida`, mais `.nlcopia`. (4) `renameat2(..., RENAME_NOREPLACE)` pelo átomo único da decisão 3: EEXIST é `copia.destino_existe` ("já existe uma cópia com esse nome; nada foi mudado"); EINVAL e qualquer outro errno são `copia.gravacao`. (5) `fsync` da pasta; falha depois do nome trocado é `copia.gravacao` e o nome novo fica. Devolve o nome novo.
-- `[[nodiscard]] std::expected<void, nl::base::Erro> removerCopia(const PastaCopias& pasta, const QString& nome);` Na ordem: (1) `lerNomeDaCopia(nome)` válido, com ou sem R; senão `copia.nome_fora_do_padrao`. (2) `fstatat` sem seguir link: ENOENT é `copia.ausente`; não regular (link, diretório, FIFO) ou de outro dono é `copia.arquivo_inseguro`, e nada é removido. (3) `unlinkat(pasta, nome, 0)`; falha é `copia.gravacao`. (4) `fsync` da pasta; falha é `copia.gravacao` (o nome já saiu).
+Quatro funções públicas novas em `arquivo_copia.h`, implementadas em `arquivo_copia.cpp` (que inclui o cabeçalho privado `retencao.h`, como `.cpp` do mesmo alvo; o cabeçalho público não o inclui, NF-02):
+
+- `[[nodiscard]] std::expected<std::vector<QByteArray>, nl::base::Erro> listarCopias(const PastaCopias& pasta);` Todos os nomes da pasta, menos `.` e `..`, em ordem crescente de bytes, sem filtro (o filtro é da retenção). Descritor próprio por `openat(pasta.descritor(), ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)`, `fdopendir`, `readdir`, `closedir` (S7). Falha: `copia.leitura` ("não foi possível ler a pasta das cópias"), sem caminho.
+- `[[nodiscard]] std::expected<QByteArray, nl::base::Erro> renomearCopiaComR(const PastaCopias& pasta, const QByteArray& nome, std::chrono::system_clock::time_point saida);` Na ordem: (1) `lerNomeDaCopia(nome)` válido e sem R; senão `copia.nome_fora_do_padrao` ("o nome não é de uma cópia do app; nada foi mudado"). (2) `conferirEntradaRegularDoDono` (abaixo). (3) Nome novo: o nome sem `.nlcopia`, mais `-R`, mais `textoDoInstanteUtc(saida)`, mais `.nlcopia`. (4) `mesmaEntrada` (abaixo), e então `renomearSemSobrescrever`: EEXIST é `copia.destino_existe` ("já existe uma cópia com esse nome; nada foi mudado"); qualquer outro errno, EINVAL inclusive, passa por `erroDeGravacao(errno)` de hoje (ENOSPC e EDQUOT viram `copia.sem_espaco`; o resto, `copia.gravacao`) (E10). (5) `fsync` da pasta; falha depois do nome trocado passa por `erroDeGravacao` e o nome novo fica. Devolve o nome novo.
+- `[[nodiscard]] std::expected<void, nl::base::Erro> conferirCopia(const PastaCopias& pasta, const QByteArray& nome);` Só leitura (S5, usada pelo pré-voo da 7b): `lerNomeDaCopia(nome)` válido, com ou sem R, senão `copia.nome_fora_do_padrao`; e `conferirEntradaRegularDoDono`.
+- `[[nodiscard]] std::expected<void, nl::base::Erro> removerCopia(const PastaCopias& pasta, const QByteArray& nome);` Na ordem: (1) `lerNomeDaCopia(nome)` válido, com ou sem R; senão `copia.nome_fora_do_padrao`. (2) `conferirEntradaRegularDoDono`. (3) `mesmaEntrada`, e então `unlinkat(pasta, nome, 0)`; falha passa por `erroDeGravacao`. (4) `fsync` da pasta; falha passa por `erroDeGravacao` (o nome já saiu).
 
 **Átomos (NF-32, L-17), em `arquivo_copia.cpp`:**
-- `renomearSemSobrescrever(int descritorDaPasta, const std::string& de, const std::string& para) -> int` (0 ou o errno): o **único** `renameat2` do arquivo, usado pelo caminho alternativo de `publicar` (`:285-287` hoje) e por `renomearCopiaComR`. Assim o D19 do 12b muta um sítio só e morre por `fallbackNuncaSobrescreve` e por `renomeacaoComRNuncaSobrescreve`.
-- `textoDoInstanteUtc(std::chrono::system_clock::time_point) -> QString` (`AAAAMMDDTHHMMSSZ`): usado por `nomeDaCopia` e pelo nome com R.
-- `conferirEntradaRegularDoDono(int descritorDaPasta, const std::string& nome) -> std::expected<void, Erro>` (`fstatat` sem seguir link; os códigos do passo (2) acima): usado pelas duas funções novas.
+- `renomearSemSobrescrever(int descritorDaPasta, const std::string& de, const std::string& para) -> int` (0 ou o errno): o **único** `renameat2` do arquivo, usado pelo caminho alternativo de `publicar` (`:285-287` hoje) e por `renomearCopiaComR`. O D19 do 12b muta este sítio e morre por `fallbackNuncaSobrescreve` e por `renomeacaoComRNuncaSobrescreve`.
+- `textoDoInstanteUtc(std::chrono::system_clock::time_point) -> QByteArray` (`AAAAMMDDTHHMMSSZ`): usado por `nomeDaCopia` e pelo nome com R.
+- `conferirEntradaRegularDoDono(int descritorDaPasta, const std::string& nome) -> std::expected<IdentidadeDaEntrada, Erro>` (S6, S8): `openat(pasta, nome, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)`; ENOENT é `copia.ausente`; ELOOP é `copia.arquivo_inseguro`; `fstat` no descritor: não regular, outro dono ou `st_nlink` diferente de 1 é `copia.arquivo_inseguro`; fecha o descritor; devolve `IdentidadeDaEntrada{st_dev, st_ino}`. Abrir diretório com `O_RDONLY` é permitido e cai no "não regular".
+- `mesmaEntrada(int descritorDaPasta, const std::string& nome, IdentidadeDaEntrada) -> std::expected<void, Erro>`: `fstatat(..., AT_SYMLINK_NOFOLLOW)` logo antes da chamada; `st_dev` ou `st_ino` diferente, ou erro, é `copia.arquivo_inseguro`.
 
-As linhas âncora do `mutante_copia.sh` em `arquivo_copia.cpp` (M3, `constexpr mode_t modoArquivoPrivado = 0600;`, e M4, a linha do `linkat`) não mudam de texto nem aparecem de novo: o executor confere com `grep -c -F` que cada uma dá 1, antes e depois.
+As âncoras do `mutante_copia.sh` em `arquivo_copia.cpp` não mudam de texto nem aparecem de novo (E12). M3: `'constexpr mode_t modoArquivoPrivado = 0600;'`. M4: `'if (::linkat(AT_FDCWD, origem.c_str(), e.descritorDaPasta_, destino.c_str(), AT_SYMLINK_FOLLOW) != 0) {'`. O executor confere com `grep -c -F` que cada uma dá 1, antes e depois.
 
-### 2.3 Testes (`tst_arquivo_copia`, quatro slots novos, cada um entrada nova de CTest)
+### 2.3 Testes (`tst_arquivo_copia`, cinco slots novos, cada um entrada nova de CTest)
 
 | Slot | Linhas | Montagem | Primeira asserção | Depois |
 |---|---|---|---|---|
 | `listagemTrazOsNomesDaPasta` | sem linhas | pasta com duas cópias gravadas (`gravaTudo`), uma subpasta `sub` e um link `lnk` para uma delas | `QCOMPARE` da lista juntada por `|` com os quatro nomes em ordem de bytes | nenhum `.` nem `..` |
 | `renomeacaoComRNuncaSobrescreve` (nome do plano) | `renomeia_com_r`; `destino_existe` (arquivo regular com o nome de destino e conteúdo `outro`); `ja_tem_r` (o nome já tem R); `link_simbolico` (link com nome do padrão para uma cópia) | cópia `nomeDaCopia(instanteUtc(2026, 11, 28, 18, 39, 0), 0x0001020304050607ULL)`; `saida` = 2026-12-01 00:00:00 UTC | `QCOMPARE` do nome devolvido ou do código: `copia-20261128T183900Z-0001020304050607-R20261201T000000Z.nlcopia`, `copia.destino_existe`, `copia.nome_fora_do_padrao`, `copia.arquivo_inseguro` | `renomeia_com_r`: o nome antigo não existe, o novo tem o conteúdo e o modo 0600; `destino_existe`: os dois arquivos com o conteúdo de antes; `link_simbolico`: o link e o alvo intactos |
+| `conferenciaDaCopiaNaoMudaNada` | `regular_do_dono`, `link_simbolico` (link com nome do padrão para uma cópia), `ausente` | pasta das cópias | `QCOMPARE` de `<ok>` ou do código: `<ok>`, `copia.arquivo_inseguro`, `copia.ausente` | a pasta lista os mesmos nomes de antes, e o arquivo tem o conteúdo de antes |
 | `remocaoNaoSegueLinkSimbolico` (nome do plano) | sem linhas | arquivo regular `alvo.txt` fora da pasta; na pasta, um link com nome do padrão para ele | `QCOMPARE` do código: `copia.arquivo_inseguro` | o link e o alvo existem, o alvo com o conteúdo de antes |
-| `remocaoSoDeArquivoRegularDoDono` (nome do plano) | `regular_do_dono`; `diretorio` (subpasta com nome do padrão); `fifo` (`mkfifo` com nome do padrão); `fora_do_padrao` (arquivo regular `notas.txt`); `ausente` | pasta das cópias | `QCOMPARE` de `<ok>` ou do código: `<ok>`, `copia.arquivo_inseguro`, `copia.arquivo_inseguro`, `copia.nome_fora_do_padrao`, `copia.ausente` | `regular_do_dono`: o arquivo sumiu; as outras: a entrada existe como antes |
+| `remocaoSoDeArquivoRegularDoDono` (nome do plano) | `regular_do_dono`; `diretorio` (subpasta com nome do padrão); `fifo` (`mkfifo` com nome do padrão); `fora_do_padrao` (arquivo regular `notas.txt`); `ausente`; `hardlink_nao_remove` (cópia gravada e um segundo vínculo dela, por `link`, com outro nome do padrão) | pasta das cópias | `QCOMPARE` de `<ok>` ou do código: `<ok>`, `copia.arquivo_inseguro`, `copia.arquivo_inseguro`, `copia.nome_fora_do_padrao`, `copia.ausente`, `copia.arquivo_inseguro` | `regular_do_dono`: o arquivo sumiu; as outras: as entradas existem como antes |
 
-Arquivo de outro dono não se monta sem root: fica pela leitura do diff, e o `conferirRegularDoDono` de hoje já tem o mesmo teste de dono (declarado, seção 12).
+Arquivo de outro dono não se monta sem root: fica pela leitura do diff, com a mesma regra de `conferirRegularDoDono` (seção 12).
 
 ### 2.4 R7a e G7a
 
-- **R7a:** os quatro slots e as quatro entradas de CMake; as três funções declaradas, com esboço que devolve `copia.nao_implementado` (a listagem, vetor vazio). Esperado: **11 linhas vermelhas pela primeira asserção** (1 + 4 + 1 + 5), o resto verde, nenhuma nascida verde.
+- **R7a:** os cinco slots e as cinco entradas de CMake; as quatro funções declaradas, com esboço: a listagem devolve vetor vazio, as outras três devolvem `copia.nao_implementado` (E11). Esperado: **15 linhas vermelhas pela primeira asserção** (1 + 4 + 3 + 1 + 6), o resto verde, nenhuma nascida verde.
 - **G7a:** o código e os átomos da 2.2, sem mudar teste; o CI do G mostra os 17 mutantes da cópia mortos (M3 e M4 inclusive). Pisos na seção 8.
 
 ## 3. Parte 7b (Mid): a abertura, o anterior e a pós-troca refeita
@@ -88,63 +97,69 @@ Arquivo de outro dono não se monta sem root: fica pela leitura do diff, e o `co
 
 **Pode tocar (e só estes):**
 - `src/mid/include/nl/mid/persistencia/migracao_banco.h` (as duas frentes, os dois membros de `OperacoesDaMigracao`, `ResumoDaRetencao` e `retencaoNaAbertura`).
-- `src/mid/persistencia/leitura_do_estado.h` e `.cpp` (novos, privados): o estado de antes e o plano, movidos de `migracao_banco.cpp` sem mudar comportamento (decisão 6).
-- `src/mid/persistencia/entrada_do_estado.h` e `.cpp` (só tirar `estadoDosCofres` do namespace anônimo e declará-lo no cabeçalho, sem mudar o corpo).
+- `src/mid/persistencia/leitura_do_estado.h` e `.cpp` (novos, privados): o estado de antes e o plano, movidos de `migracao_banco.cpp` (decisão 6).
+- `src/mid/persistencia/trava_da_migracao.h` e `.cpp` (novos, privados): as quatro funções de trava, movidas de `migracao_banco.cpp` (E1).
 - `src/mid/persistencia/retencao_abertura.h` e `.cpp` (novos, privados).
-- `src/mid/persistencia/migracao_banco.cpp` (só a remoção do que foi movido e o `#include`).
-- `src/mid/persistencia/troca_do_banco.h` e `.cpp` (só expor `conferenciaPosTroca` e `registrarResultadoPosTroca` no cabeçalho privado, sem mudar o corpo).
-- `src/mid/persistencia/adaptadores_copia.h`, `operacoes_copia_banco.cpp` (o adaptador `LimpezaSqlNoReal`, o átomo `dropConferido`, a espera limitada extraída) e `arquivos_da_copia.cpp` (o adaptador `ArquivosDaRetencaoEmDisco`).
-- `src/mid/persistencia/CMakeLists.txt` (os dois `.cpp` novos).
+- `src/mid/persistencia/migracao_banco.cpp` (só a remoção do que foi movido e os `#include`).
+- `src/mid/persistencia/entrada_do_estado.h` e `.cpp` (só tirar `estadoDosCofres` e `cifradaSaiDaMarca` do namespace anônimo e declará-los no cabeçalho, sem mudar o corpo).
+- `src/mid/persistencia/troca_do_banco.h` e `.cpp` (só tirar `conferenciaPosTroca` e `registrarResultadoPosTroca` do namespace anônimo e declará-los no cabeçalho, sem mudar o corpo).
+- `src/mid/persistencia/adaptadores_copia.h`, `operacoes_copia_banco.cpp` (o adaptador `LimpezaSqlNoReal`, os átomos `dropConferido` e `erroDaLimpeza`, a espera limitada extraída) e `arquivos_da_copia.cpp` (o adaptador `ArquivosDaRetencaoEmDisco`).
+- `src/mid/persistencia/CMakeLists.txt` (os `.cpp` novos).
 - Testes: `falsa_copia.h`, `tst_retencao_abertura.cpp` (novo), `tst_migracao_banco.cpp` (só a mudança de `operacoesDe` e de `realEmK1` para a `falsa_copia.h`), `tst_adaptadores_copia.cpp`, `tests/unit/mid/persistencia/CMakeLists.txt`.
 - No G, e só no G: os dois arquivos de piso.
 
-**Não pode tocar:** `arquivo_copia.*` (fechado na 7a), `retencao.{h,cpp}`, `retencao_nome.cpp`, `estado_migracao.*`, `copia_seguranca.*`, `banco_temporario.*`, `src/foundation/**`, `tools/**`, `.github/**`.
+**Não pode tocar:** `arquivo_copia.*` (fechado na 7a), `retencao.{h,cpp}`, `retencao_nome.cpp`, `estado_migracao.*`, `pre_troca.*`, `copia_seguranca.*`, `banco_temporario.*`, `registro_da_migracao.*`, `src/foundation/**`, `tools/**`, `.github/**`.
 
 ### 3.2 Contrato
 
-**Frentes novas, em `migracao_banco.h`:**
+**Frentes novas, em `migracao_banco.h`** (E15 a): métodos que devolvem `Resultado<...>`, sem `noexcept`; a falsa implementa com a mesma assinatura.
 - `class LimpezaNoReal { virtual Resultado<void> apagarDoAnterior(const nl::foundation::sql::Ddl& apagar, nl::foundation::sql::LugarAnterior lugar, int versaoAnterior) = 0; };`
-- `class ArquivosDaRetencao { virtual Resultado<std::vector<QString>> listarCopias() = 0; virtual Resultado<QString> renomearComR(const QString& nome, std::chrono::system_clock::time_point saida) = 0; virtual Resultado<void> removerCopia(const QString& nome) = 0; };`
+- `class ArquivosDaRetencao { virtual Resultado<std::vector<QByteArray>> listarCopias() = 0; virtual Resultado<void> conferirCopia(const QByteArray& nome) = 0; virtual Resultado<QByteArray> renomearComR(const QByteArray& nome, std::chrono::system_clock::time_point saida) = 0; virtual Resultado<void> removerCopia(const QByteArray& nome) = 0; };` (`conferirCopia`: S5; o adaptador real chama a função `conferirCopia` da 7a.)
 - `OperacoesDaMigracao` ganha, por último, `LimpezaNoReal& limpeza;` e `ArquivosDaRetencao& retencao;`. O `operacoesDe` muda junto.
-- `struct ResumoDaRetencao { int anterioresApagados = 0; int resultadosGravados = 0; int retidos = 0; int copiasRenomeadas = 0; int copiasRemovidas = 0; int copiasGuardadas = 0; int copiasIgnoradas = 0; };` (os três últimos ficam 0 até a 7c).
+- `struct ResumoDaRetencao { int anterioresApagados = 0; int resultadosGravados = 0; int retidos = 0; int anterioresSemCopia = 0; int copiasRenomeadas = 0; int copiasRemovidas = 0; int copiasGuardadas = 0; int copiasIgnoradas = 0; };` (os três últimos ficam 0 até a 7c).
 - `[[nodiscard]] std::expected<ResumoDaRetencao, nl::base::Erro> retencaoNaAbertura(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto, ObservadorDaMigracao& observador);` Quem a chama na abertura, antes de `migrarBanco`, é a composição do 8a.
 
-**Leitura do estado e plano (decisão 6):** o alias `Passo`, `recusaDe`, `EstadoDeAntes`, `LeituraDoReal`, `MarcasDosLugares`, `restoNoTrabalho`, `lerMarcaDoLugar`, `lerVersaoETabelasDoReal`, `lerMarcasDosLugares`, `decidirEstadoDeAntes`, `lerEstadoDeAntes` (`migracao_banco.cpp:29-241`) e `planoDaMigracao` (`:309-342`) saem do namespace anônimo de `migracao_banco.cpp` para `leitura_do_estado.{h,cpp}`, com o mesmo texto, no namespace `nl::mid::persistencia`; `migracao_banco.cpp` passa a incluí-los. O que eles usam e ainda está no namespace anônimo (o executor confere por compilação) vai junto; os auxiliares públicos (`entradasDoCatalogo`, `nomesDasTabelas`) já vêm de `catalogo_copia_produto.h`. Os testes do 6a ao 6c provam que nada mudou. Se o bloco arrastar mais que isso, o executor para e devolve ao CTO.
+**Extrações, sem mudar texto (decisão 6 e E1):**
+- Para `leitura_do_estado.{h,cpp}`, no namespace `nl::mid::persistencia`: o alias `Passo`, `recusaDe`, `EstadoDeAntes`, `LeituraDoReal`, `MarcasDosLugares`, `restoNoTrabalho`, `lerMarcaDoLugar`, `lerVersaoETabelasDoReal`, `lerMarcasDosLugares`, `decidirEstadoDeAntes`, `lerEstadoDeAntes` (`migracao_banco.cpp:29-241`) e `planoDaMigracao` (`:309-342`).
+- Para `trava_da_migracao.{h,cpp}`: `soltarTravaNaExcecao` (`:61`), `travarMigracao` (`:71`), `soltarTravas` (`:84`) e `soltarTravasNaExcecao` (`:101`).
+- Os auxiliares públicos (`entradasDoCatalogo`, `nomesDasTabelas`) já vêm de `catalogo_copia_produto.h`. Os testes do 6a ao 6c provam que nada mudou.
 
-**Átomos (NF-32), em `retencao_abertura.cpp`, na ordem do fluxo:**
-1. `retencaoNaAbertura`: `travar(BaseDoMigrador)` (só a base; decisão 5); o corpo; soltura da base em todo caminho, inclusive com exceção (T3, molde de `soltarTravaNaExcecao`). O primeiro erro sai na hora.
-2. Corpo: `bancoDaConexaoReal()` (o nome que `lerEstadoDeAntes` recebe; sem a recusa de nome do passo 2 da migração, que é dela); `lerEstadoDeAntes(operacoes, produto, banco, eventoLocal)`, com um `EventoDaMigracao` local que não vai a lugar nenhum; a recusa (`RecusaDaMigracao`) sai como o `Erro` dela (`.erro`). Com algum lugar ocupado, `agoraDoServidor` uma vez (por `instanteDaLinha`, como em `conferirLugares`) e `estadoDosCofres(operacoes.cofres, cifrada)` uma vez, com `cifrada` = `cifradaSaiDoAnterior(produto, k, versaoDoReal)` de algum lugar ocupado; nunca `EmDia` fixo (o revisor confere pela leitura, seção 12). Depois, `decidirLugar` para o primeiro lugar e, em seguida, para o segundo.
-3. `decidirLugar(...)`, por `switch` sem `default` sobre `SituacaoDoLugar`: `Livre`, nada; `AConferir`, `refazerPosTroca`; `Guardado`, `prazoDoAnterior(*marca.troca, marca.resultado, cifradaDoLugar, cofres, agora do servidor)` e, se `sai`, `limparAnterior` (a marca de um lugar `Guardado` sempre tem `troca`: `marcaCompleta`, `estado_migracao.cpp:39-42`, recusa antes a marca sem ela); `Retido`, soma em `retidos` e nada mais; `LimpezaInterrompida`, `limparAnterior` sem prazo (ele já venceu antes da morte, P8).
-4. `refazerPosTroca(...)` (P7, decisão 7): só se a versão do real é igual à `versaoNova` da marca e ao N do binário (a regra 3 de `estadoDoBanco` já garante a `versaoNova` menor ou igual à do real); senão, nada (o lugar segue `AConferir`). Monta o plano por `planoDaMigracao(produto, k, catalogoDeCopiaDaVersao(produto, k), lugar)`, chama `conferenciaPosTroca(operacoes.origem, plano, produto)` e `registrarResultadoPosTroca(operacoes.trocaNoReal, lugar, resultado)`; soma em `resultadosGravados` e, se `Retido`, em `retidos`. Nada é apagado nesta abertura para esse lugar.
-5. `limparAnterior(...)` (DA-3.1d.9, ordem dados, R, marca):
-   - `possuiABase()` verdadeiro, senão `migracao.trava_perdida`;
-   - `literaisDoDropDoAnterior(produto.dropsDoAnterior, k, lugar)`: todos menos o último são de dados, o último é o da marca;
-   - para cada literal de dados cuja tabela (`tabelaDoLiteral`, abaixo) está entre as tabelas do real lidas no passo 2, `apagarDoAnterior(literal, lugar, k)`; depois do primeiro DROP de dados, o observador recebe `P8` (o passo 9 mata ali);
-   - `renomearCopiaDoAnterior(...)`: `listarCopias()`; se um nome é igual, byte a byte, ao `nomeDaCopia` da marca, `renomearComR(nome, operacoes.tempo.agora())` (relógio **local**, só para o arquivo; ressalva d do Narciso) e soma em `copiasRenomeadas`; se só existe o mesmo nome com R (morte depois do R), nada; se não existe, nada;
-   - `possuiABase()` de novo, e `apagarDoAnterior(literalDaMarca, lugar, k)`; soma em `anterioresApagados`.
-6. `tabelaDoLiteral(const sql::Ddl&) -> QByteArrayView`: o texto depois de `DROP TABLE `. Vale pelo formato que `conferirLiteraisDoAnterior` já garante no passo 0 (6c1); texto fora dele é `copia.catalogo_invalido`.
+**Átomos (NF-32, E5), em `retencao_abertura.cpp`, na ordem do fluxo:**
+1. `retencaoNaAbertura`: `operacoes.conexao.travar(Trava::BaseDoMigrador)` (só a base; decisão 5); o corpo; a base sai em todo caminho, inclusive com exceção, **por** `soltarTravaNaExcecao` de `trava_da_migracao.h` (T3). O primeiro erro sai na hora.
+2. Corpo, leitura: `bancoDaConexaoReal()` (o nome que `lerEstadoDeAntes` recebe); `lerEstadoDeAntes(operacoes, produto, banco, eventoLocal)`, com um `EventoDaMigracao` local que não vai a lugar nenhum; a recusa (`RecusaDaMigracao`) sai como o `Erro` dela (`.erro`). Com algum lugar ocupado, ou com alguma cópia a decidir (7c), `agoraDoServidor` uma vez, por `instanteDaLinha`.
+3. Corpo, **fase 1, pós-troca antes de tudo** (E4; plano, seção 2, P7): `refazerPosTroca` para cada lugar `AConferir`, primeiro e depois segundo.
+4. Corpo, **fase 2, os lugares**: `cifradaDoLugar` = `cifradaSaiDaMarca(produto, marca do lugar, versaoDoReal)` para cada lugar (E14); `estadoDosCofres(operacoes.cofres, cifradaPrimeiro || cifradaSegundo)` uma vez, como em `conferirLugares`; nunca `EmDia` fixo. Depois, `decidirLugar` para o primeiro lugar e para o segundo, com a situação lida no passo 2.
+5. `decidirLugar(...)`, por `switch` sem `default` sobre `SituacaoDoLugar`: `Livre` e `AConferir`, nada (a fase 1 já tratou); `Guardado`, `prazoDoAnterior(*marca.troca, marca.resultado, cifradaDoLugar, cofres, agora do servidor)` e, se `sai`, `limparAnterior` (a marca de um lugar `Guardado` sempre tem `troca`: `marcaCompleta`, `estado_migracao.cpp:39-42`); `Retido`, soma em `retidos`; `LimpezaInterrompida`, `limparAnterior` sem prazo (ele já venceu antes da morte, P8).
+6. `refazerPosTroca(...)` (decisão 7): só se a versão do real é igual à `versaoNova` da marca e ao N do binário (a regra 3 de `estadoDoBanco` já garante a `versaoNova` menor ou igual à do real); senão, nada. Plano por `planoDaMigracao(produto, k, catalogoDeCopiaDaVersao(produto, k), lugar)`, `conferenciaPosTroca(operacoes.origem, plano, produto)` e `registrarResultadoPosTroca(operacoes.trocaNoReal, lugar, resultado)`; soma em `resultadosGravados` e, se `Retido`, em `retidos`.
+7. `conferirAntesDoDrop(operacoes, dona) -> Resultado<void>` (S1, S2, E2): `possuiABase()` verdadeiro, senão `migracao.trava_perdida`; e `conferirBancoDoReal(operacoes, dona)` de `pre_troca.h` (o banco da conexão igual à dona da marca), senão `migracao.banco_trocado`. Chamado **antes de cada DROP**, de dados e da marca, e **antes do R**.
+8. `limparAnterior(...)`: só a sequência `preVooDaCopia`, `apagarDadosDoAnterior`, `renomearCopiaDoAnterior`, `apagarMarcaDoAnterior`; soma em `anterioresApagados` no fim.
+9. `preVooDaCopia(...)` (S5, decisão 13): `listarCopias()`; acha o nome da marca, ou o mesmo nome com R (morte depois do R); `conferirCopia` nele. Sem nenhum dos dois, ou com `copia.arquivo_inseguro`: o lugar fica como está, sem DROP nem R, soma em `anterioresSemCopia`, e a abertura segue para o outro lugar (a retenção não para por um lugar). Outro erro sai na hora.
+10. `apagarDadosDoAnterior(...)`: `literaisDoDropDoAnterior(produto.dropsDoAnterior, k, lugar)`, todos menos o último; para cada um cuja tabela (`tabelaDoLiteral`) está entre as tabelas do real lidas no passo 2, `conferirAntesDoDrop` e `apagarDoAnterior(literal, lugar, k)`; depois do primeiro DROP, o observador recebe `P8` (o passo 9 mata ali).
+11. `renomearCopiaDoAnterior(...)`: se o pré-voo achou o nome sem R, `conferirAntesDoDrop` e `renomearComR(nome, operacoes.tempo.agora())` (relógio **local**, só para o arquivo; ressalva d do Narciso), soma em `copiasRenomeadas`; se achou com R, nada.
+12. `apagarMarcaDoAnterior(...)`: o último literal; `conferirAntesDoDrop` e `apagarDoAnterior`.
+13. `tabelaDoLiteral(const sql::Ddl&) -> QByteArrayView`: o texto depois de `DROP TABLE `. Vale pelo formato que `conferirLiteraisDoAnterior` já garante no passo 0 (6c1); texto fora dele é `copia.catalogo_invalido`.
 
 **Adaptadores reais:**
-- `LimpezaSqlNoReal final : public LimpezaNoReal`, em `operacoes_copia_banco.cpp`, sobre o executor da conexão do app e com o catálogo do produto: antes de qualquer ida ao servidor, o átomo puro `dropConferido(apagar, k, lugar, produto)` exige que o texto seja exatamente um dos literais de `literaisDoDropDoAnterior(produto.dropsDoAnterior, k, lugar)`; senão `migracao.ddl_fora_da_lista`. Depois, o DROP pela mesma espera limitada do RENAME: a sequência `SET SESSION lock_wait_timeout = 30`, DDL, `SET SESSION lock_wait_timeout = DEFAULT` (T3) sai de `TrocaSqlNoReal` para o átomo `executarComEsperaLimitada(Executor&, const Ddl&)`, usado pelos dois (L-17). A expiração (`sql.espera_esgotada`) vira `migracao.limpeza_ocupada` ("outra conexão está usando o banco; a limpeza do original guardado fica para a próxima abertura") pelo átomo `erroDaLimpeza`, gêmeo de `erroDaTroca`. A composição real é do 8a.
-- `ArquivosDaRetencaoEmDisco final : public ArquivosDaRetencao`, em `arquivos_da_copia.cpp`, sobre a `PastaCopias`: chama as três funções da 7a, sem lógica própria.
+- `LimpezaSqlNoReal final : public LimpezaNoReal`, em `operacoes_copia_banco.cpp`, sobre o executor da conexão do app e com o catálogo do produto: antes de qualquer ida ao servidor, o átomo puro `dropConferido(apagar, k, lugar, produto)` exige que o texto seja exatamente um dos literais de `literaisDoDropDoAnterior(produto.dropsDoAnterior, k, lugar)`; senão `migracao.ddl_fora_da_lista`. Depois, o DROP pela espera limitada: o átomo `executarComEsperaLimitada(Executor&, const Ddl&) -> Resultado<void>` sai de `TrocaSqlNoReal` (`:406-425`) levando junto, sem mudar, o `SET SESSION lock_wait_timeout = 30`, o `semTextoDoServidor`, o `restaurarEsperaNaExcecao`, o `try/catch` T3 e o `SET SESSION lock_wait_timeout = DEFAULT` (E15 b); `TrocaSqlNoReal` e `LimpezaSqlNoReal` o usam (L-17). A expiração (`sql.espera_esgotada`) vira `migracao.limpeza_ocupada` ("outra conexão está usando o banco; a limpeza do original guardado fica para a próxima abertura") pelo átomo `erroDaLimpeza`, gêmeo de `erroDaTroca`. A composição real é do 8a.
+- `ArquivosDaRetencaoEmDisco final : public ArquivosDaRetencao`, em `arquivos_da_copia.cpp`, sobre a `PastaCopias`: chama as funções da 7a, e `conferirCopia` pela abertura de leitura de hoje (acima), sem lógica própria.
 
 ### 3.3 Testes
 
 **A falsa, só opt-in ou sem efeito nos testes de hoje:**
 - `FalsaOperacoes` implementa `LimpezaNoReal`: grava `real:drop:<texto>`; falha `real:drop` para literal de dados e `real:drop_marca` para o da marca; sem falha, tira do real a tabela do texto e, se é a marca, zera `marcaPrimeiro` ou `marcaSegundo`.
-- `FalsaOperacoes` implementa `ArquivosDaRetencao` sobre o mapa `arquivos`: `arquivo:listar` (os nomes do mapa, em ordem); `arquivo:renomear:<de>:<para>` (o nome novo pela mesma regra da 7a); `arquivo:remover:<nome>`; chaves de falha iguais aos prefixos; `std::set<QString> removerInseguro` (devolve `copia.arquivo_inseguro` e não remove).
-- Ganchos novos: `bool trocaGravaInstante` (a gravação dos dados da troca põe `agoraSegundosUtc` em `troca_em`, como o `UTC_TIMESTAMP()` do servidor; desligado, fica o nulo de hoje, e a marca sem `troca` é `migracao.estado_inconsistente` na leitura seguinte, por `marcaCompleta`; por isso o `anteriorGuardado` o liga) e `std::optional<std::chrono::system_clock::time_point> agoraLocal` (quando presente, `agora()` o devolve no lugar de `instanteFixo()`).
+- `FalsaOperacoes` implementa `ArquivosDaRetencao` sobre o mapa `arquivos`: `arquivo:listar` (os nomes do mapa, em ordem); `arquivo:conferir:<nome>` (ausente no mapa é `copia.ausente`); `arquivo:renomear:<de>:<para>` (o nome novo pela regra da 7a); `arquivo:remover:<nome>`; chaves de falha iguais aos prefixos; `std::set<QByteArray> removerInseguro` (devolve `copia.arquivo_inseguro` e não remove).
+- Ganchos novos: `bool trocaGravaInstante` (a gravação dos dados da troca põe `agoraSegundosUtc` em `troca_em`, como o `UTC_TIMESTAMP()` do servidor; desligado, fica o nulo de hoje, e a marca sem `troca` é `migracao.estado_inconsistente` na leitura seguinte, por `marcaCompleta`; por isso o `anteriorGuardado` o liga); `std::optional<std::chrono::system_clock::time_point> agoraLocal` (quando presente, `agora()` o devolve no lugar de `instanteFixo()`); `bool posseCaiDepoisDoPrimeiroDrop` e `bool conexaoMudaDepoisDoPrimeiroDrop` (depois do primeiro `real:drop:` no diário, `possuiABase` devolve falso, ou `bancoDaConexaoReal` devolve `outro_banco`).
 - `operacoesDe` e `realEmK1` mudam de `tst_migracao_banco.cpp` para `falsa_copia.h`, com o que eles usam, sem mudar texto.
-- Ajudantes de teste em `falsa_copia.h`: `textoDoAnterior(const std::expected<ResumoDaRetencao, Erro>&)` dá `apagados=%1 gravados=%2 retidos=%3 renomeadas=%4` ou o código do erro; `anteriorGuardado(Mundo&, LugarAnterior)`: `realEmK1`, `trocaGravaInstante`, `agoraSegundosUtc` = T0 (os segundos de `instanteFixo()`), `migrarBanco` até `migrado` (o segundo lugar como no `segundo_lugar` de `trocaUsaOLiteralDoPar`), e o diário limpo.
+- Ajudantes de teste em `falsa_copia.h`: `textoDoAnterior(const std::expected<ResumoDaRetencao, Erro>&)` dá `apagados=%1 gravados=%2 retidos=%3 semcopia=%4 renomeadas=%5` ou o código do erro; `anteriorGuardado(Mundo&)`: `realEmK1`, `trocaGravaInstante`, `agoraSegundosUtc` = T0 (os segundos de `instanteFixo()`), `migrarBanco` até `migrado` (anterior no lugar 1), e o diário limpo; `doisAnterioresGuardados(Mundo&)`: a montagem do `segundo_lugar` de `trocaUsaOLiteralDoPar` (`tst_migracao_banco.cpp:1605`), com `trocaGravaInstante`, o lugar 1 com troca em T0 e o lugar 2 com troca em T0 + 1 h (E7); `cifradaQueSai(produto)`: o mesmo produto com a coluna `nome` de `t_itens` marcada `cifrada` na versão 1 e ausente na versão 2 (se o catálogo de teste não permitir isso sem mudar o `catalogoDaVersao(1)` que o estado lê, a linha que o usa volta ao CTO).
 
-**`tst_retencao_abertura` (novo, cada slot entrada nova de CTest). Em todas as linhas, a primeira asserção é o `QCOMPARE` de `textoDoAnterior(resultado)`:**
+**`tst_retencao_abertura` (novo, cada slot entrada nova de CTest). Em todas as linhas, a primeira asserção é o `QCOMPARE` de `textoDoAnterior(resultado)`. L1 = `instanteFixo()` + 48 h (E14).**
 
 | Slot | Linhas | Montagem | Primeira asserção | Depois |
 |---|---|---|---|---|
-| `limpezaNaOrdemDadosArquivoMarca` (nome do plano) | `primeiro_lugar`, `segundo_lugar`, `trava_perdida_nao_apaga` (`posseDaBase` falso) | `anteriorGuardado`; servidor em T0 + 48 h; local em `instanteFixo()` + 48 h | `apagados=1 gravados=0 retidos=0 renomeadas=1` nas duas primeiras; `migracao.trava_perdida` na terceira | todo `real:drop:` de dados < `arquivo:renomear:` < `real:drop:DROP TABLE nl_ant_marca` (ou `nl_ant2_marca`); o nome novo é o da marca com `-R` e o instante local; nenhuma tabela do lugar no real; `travas` vazio. Na terceira: nenhum `real:drop:` e nenhum `arquivo:renomear:` |
-| `morteNaLimpezaRefazComRConservador` (nome do plano) | `morte_antes_do_r` (falha `arquivo:renomear` na primeira abertura), `morte_depois_do_r` (falha `real:drop_marca` na primeira) | `anteriorGuardado`; servidor em T0 + 48 h; primeira abertura com local L1; segunda, sem falhas, com local L1 + 1 h | o resumo da **segunda** abertura: `apagados=1 gravados=0 retidos=0 renomeadas=1` e `apagados=1 gravados=0 retidos=0 renomeadas=0` | na segunda: nenhum `real:drop:` de dados, só o da marca; `morte_antes_do_r`: o R do nome é L1 + 1 h (mais tarde que o real, conservador); `morte_depois_do_r`: nenhum `arquivo:renomear:` |
-| `posTrocaSemResultadoRefeitaNaAbertura` | `aprovada`, `divergente` (o teste muda o valor de uma linha de `nl_ant_t_itens` na falsa, direto, depois do `anteriorGuardado`; não pelo mecanismo da 6c3, que faria a própria migração sair `migrado_retido`), `binario_mais_novo_nao_confere` (a abertura recebe o produto de três versões do `k2_de_n3` de `geracaoUsaOCatalogoDoNDoBanco`: o real fica em 2, abaixo do N 3 do binário; se esse catálogo não cobrir k = 1, a linha volta ao CTO) | `anteriorGuardado`; a coluna do resultado da marca volta a nulo; servidor em T0 + 1 h | `apagados=0 gravados=1 retidos=0 renomeadas=0`; `apagados=0 gravados=1 retidos=1 renomeadas=0`; `apagados=0 gravados=0 retidos=0 renomeadas=0` | `real:resultado:primeiro:aprovada`, `real:resultado:primeiro:retido`; na terceira, nenhum `real:resultado:` e nenhum `origem:transacao:inicio` |
-| `prazoDoAnteriorNaAbertura` | `anterior_47h59_fica` (servidor T0 + 48 h menos 1 s), `anterior_48h_sai` (T0 + 48 h), `pelo_servidor_nao_pelo_local` (servidor T0 + 1 h, local + 100 h), `retido_fica_e_conta` (resultado 2, servidor T0 + 100 h), `marca_alheia_nao_apaga` (a dona da marca vira `outro_banco`), `servidor_atras_nao_remove` (servidor T0 menos 1 h) | `anteriorGuardado` | `apagados=0 gravados=0 retidos=0 renomeadas=0`; `apagados=1 gravados=0 retidos=0 renomeadas=1`; `apagados=0 ...`; `apagados=0 gravados=0 retidos=1 renomeadas=0`; `migracao.anterior_alheio`; `apagados=0 ...` | nas que ficam, nenhum `real:drop:` e nenhum `arquivo:renomear:` |
+| `limpezaNaOrdemDadosArquivoMarca` (nome do plano) | `um_lugar` (`anteriorGuardado`); `dois_lugares` (`doisAnterioresGuardados`, servidor em T0 + 49 h); `trava_perdida_nao_apaga` (`posseDaBase` falso desde o início); `posse_cai_entre_drops` (`posseCaiDepoisDoPrimeiroDrop`); `banco_trocado_entre_drops` (`conexaoMudaDepoisDoPrimeiroDrop`) | servidor em T0 + 48 h (salvo `dois_lugares`); local L1 | `apagados=1 gravados=0 retidos=0 semcopia=0 renomeadas=1`; `apagados=2 gravados=0 retidos=0 semcopia=0 renomeadas=2`; `migracao.trava_perdida`; `migracao.trava_perdida`; `migracao.banco_trocado` | `um_lugar`: todo `real:drop:` de dados < `arquivo:renomear:` < `real:drop:DROP TABLE nl_ant_marca`; `dois_lugares`: a sequência inteira do lugar 1 antes da do lugar 2; o nome novo é o da marca com `-R` e L1; nenhuma tabela do lugar no real; `travas` vazio. `trava_perdida_nao_apaga`: nenhum `real:drop:` nem `arquivo:renomear:`; as duas de "entre drops": exatamente um `real:drop:` e nenhum `arquivo:renomear:` |
+| `morteNaLimpezaRefazComRConservador` (nome do plano) | `morte_antes_do_r` (falha `arquivo:renomear` na primeira abertura), `morte_depois_do_r` (falha `real:drop_marca` na primeira) | `anteriorGuardado`; servidor em T0 + 48 h; primeira abertura com local L1; segunda, sem falhas, com local L1 + 1 h | o resumo da **segunda** abertura: `apagados=1 gravados=0 retidos=0 semcopia=0 renomeadas=1` e `apagados=1 gravados=0 retidos=0 semcopia=0 renomeadas=0` | na segunda: nenhum `real:drop:` de dados, só o da marca; `morte_antes_do_r`: o R do nome é L1 + 1 h (mais tarde que o real, conservador); `morte_depois_do_r`: nenhum `arquivo:renomear:` |
+| `posTrocaSemResultadoRefeitaNaAbertura` | `aprovada`; `divergente` (o teste muda, direto na falsa, o valor de uma linha de `nl_ant_t_itens` depois do `anteriorGuardado`); `binario_mais_novo_nao_confere` (E9: marca (1, 2) e real em 2 pelo `anteriorGuardado`; a abertura recebe o produto de três versões do `k2_de_n3`, `tst_migracao_banco.cpp:975-1000`, cujo N é 3) | `anteriorGuardado`; a coluna do resultado da marca volta a nulo; servidor em T0 + 1 h | `apagados=0 gravados=1 retidos=0 semcopia=0 renomeadas=0`; `apagados=0 gravados=1 retidos=1 semcopia=0 renomeadas=0`; `apagados=0 gravados=0 retidos=0 semcopia=0 renomeadas=0` | `real:resultado:primeiro:aprovada` e `real:resultado:primeiro:retido`, cada um antes de qualquer `arquivo:listar`; na terceira, nenhum `real:resultado:` e nenhum `origem:transacao:inicio` |
+| `prazoDoAnteriorNaAbertura` | `anterior_47h59_fica` (servidor T0 + 48 h menos 1 s); `anterior_48h_sai` (T0 + 48 h); `pelo_servidor_nao_pelo_local` (servidor T0 + 1 h, local + 100 h); `retido_fica_e_conta` (resultado 2, servidor T0 + 100 h); `marca_alheia_nao_apaga` (a dona da marca vira `outro_banco`); `servidor_atras_nao_remove` (servidor T0 menos 1 h); `cofre_atrasado_nao_apaga` (E3: produto `cifradaQueSai`, `cofreAtrasadoResposta` verdadeiro, servidor T0 + 100 h); `citada_ausente_nao_apaga` (S5: o arquivo da marca sai do mapa da falsa, servidor T0 + 100 h) | `anteriorGuardado` | `apagados=0 gravados=0 retidos=0 semcopia=0 renomeadas=0`; `apagados=1 gravados=0 retidos=0 semcopia=0 renomeadas=1`; `apagados=0 ...` (zeros); `apagados=0 gravados=0 retidos=1 semcopia=0 renomeadas=0`; `migracao.anterior_alheio`; zeros; zeros; `apagados=0 gravados=0 retidos=0 semcopia=1 renomeadas=0` | nas que ficam, nenhum `real:drop:` e nenhum `arquivo:renomear:`; `cofre_atrasado_nao_apaga`: `cofres:atrasado` no diário |
 
 **`tst_adaptadores_copia`, dois slots novos, sem linhas, cada um com uma `QCOMPARE` só das respostas juntadas por espaço:**
 - `dropDoAnteriorSoComOLiteralDaVersao`: `dropConferido` sobre `catalogoDeTeste()` (S12) com, na ordem, o primeiro DROP de `kApagarPrimeiro` com a chave (1, primeiro); o DROP da marca de `kApagarPrimeiro` com a mesma chave; o primeiro de `kApagarSegundo` com a chave (1, primeiro); o RENAME de S12 do lugar 1 e banco 1; `DROP TABLE t_itens`; o primeiro de `kApagarPrimeiro` com a chave (2, primeiro). Esperado: `sim sim nao nao nao nao`.
@@ -152,101 +167,200 @@ Arquivo de outro dono não se monta sem root: fica pela leitura do diff, e o `co
 
 ### 3.4 R7b e G7b
 
-- **R7b:** a falsa, os ajudantes e a mudança de `operacoesDe` e `realEmK1`; o executável novo e as entradas de CMake; as frentes, os membros e `ResumoDaRetencao` declarados; `retencaoNaAbertura` como esboço que devolve `migracao.nao_implementado` sem tocar frente; `dropConferido` como esboço que devolve sucesso; `erroDaLimpeza` como esboço que devolve o erro como veio; os adaptadores reais declarados com corpo que devolve `migracao.nao_implementado`. `migracao_banco.cpp` sem mudança. Esperado: **16 linhas vermelhas pela primeira asserção** (3 + 2 + 3 + 6 + 1 + 1), o resto verde, nenhuma nascida verde.
-- **G7b:** a extração da leitura do estado, os átomos, os adaptadores e `troca_do_banco.h`, sem mudar teste. Pisos na seção 8.
+- **R7b:** a falsa, os ajudantes e a mudança de `operacoesDe` e `realEmK1`; o executável novo e as entradas de CMake; as frentes, os membros e `ResumoDaRetencao` declarados; `retencaoNaAbertura` como esboço que devolve `migracao.nao_implementado` sem tocar frente; `dropConferido` como esboço que devolve sucesso; `erroDaLimpeza` como esboço que devolve o erro como veio; os adaptadores reais declarados com corpo que devolve `migracao.nao_implementado`. `migracao_banco.cpp` sem mudança. Esperado: **20 linhas vermelhas pela primeira asserção** (5 + 2 + 3 + 8 em `tst_retencao_abertura`, 1 + 1 em `tst_adaptadores_copia`), o resto verde, nenhuma nascida verde.
+- **G7b:** as extrações, os átomos, os adaptadores e os cabeçalhos privados, sem mudar teste. Pisos na seção 8.
 
 ## 4. Parte 7c (Mid): as cópias vencidas e só na abertura
 
 ### 4.1 Arquivos
 
-**Pode tocar (e só estes):** `src/mid/persistencia/retencao_abertura.cpp` (o átomo novo e a chamada no fim do corpo); testes: `falsa_copia.h` (o ajudante `textoDasCopias`), `tst_retencao_abertura.cpp`, `tests/unit/mid/persistencia/CMakeLists.txt`. No G, os dois arquivos de piso. Nada mais.
+**Pode tocar (e só estes):** `src/mid/persistencia/retencao_abertura.cpp` (os átomos novos e a chamada no fim do corpo); testes: `falsa_copia.h` (o ajudante `textoDasCopias`), `tst_retencao_abertura.cpp`, `tests/unit/mid/persistencia/CMakeLists.txt`. No G, os dois arquivos de piso. Nada mais.
 
 ### 4.2 Contrato
 
-`removerCopiasVencidas(...)`, chamado no corpo depois dos dois lugares: `listarCopias()`; `nomesCitados` = os `nomeDaCopia` das marcas que **continuam** no real depois desta abertura (um lugar limpo agora não cita mais); para cada nome, `prazoDaCopia(nome, nomesCitados, agora local)`: nome fora do padrão soma em `copiasIgnoradas` e não é tocado; `sai` chama `removerCopia` e soma em `copiasRemovidas`; não `sai` soma em `copiasGuardadas`. Erro de `removerCopia`: `copia.ausente` e `copia.arquivo_inseguro` somam em `copiasIgnoradas` e a lista segue; qualquer outro erro sai na hora (decisão 9). Nenhuma remoção fora de `retencaoNaAbertura`.
+`removerCopiasVencidas(...)`, chamado no corpo depois da fase 2:
+- `nomesCitados`: as marcas são **relidas** por `lerMarcasDosLugares`, depois da limpeza dos dois lugares, sem reaproveitar a leitura do início (E8); os `nomeDaCopia` delas.
+- `listarCopias()`; para cada nome, `copiaVencida(nome, nomesCitados, agora local, agora do servidor)`:
+  - nome fora do padrão (`lerNomeDaCopia` vazio): soma em `copiasIgnoradas` e não é tocado;
+  - **regra dos dois relógios** (S3; seção 16, ponto L2; recomendação do CTO aplicada na branch enquanto o líder não responde): sai só se `prazoDaCopia(nome, nomesCitados, agora local).sai` **e** `prazoDaCopia(nome, nomesCitados, comoInstanteLocal(agora do servidor)).sai`. `comoInstanteLocal(InstanteDoServidor) -> InstanteLocal` é o único ponto em que um instante do servidor entra na conta do arquivo, nomeado e comentado com esta regra (a separação de tipos do passo 3 continua valendo no resto). Sem o agora do servidor (a leitura falhou), a abertura devolve o erro e nada é removido.
+  - `sai`: `removerCopia`; soma em `copiasRemovidas`; não `sai`: soma em `copiasGuardadas`.
+- Erro de `removerCopia`: `copia.ausente` e `copia.arquivo_inseguro` somam em `copiasIgnoradas` e a lista segue; qualquer outro erro sai na hora (decisão 9). Nenhuma remoção fora de `retencaoNaAbertura`.
 
 ### 4.3 Testes
 
-Ajudante `textoDasCopias(resultado)`: `removidas=%1 guardadas=%2 ignoradas=%3` ou o código do erro. L é o local da abertura.
+Ajudante `textoDasCopias(resultado)`: `removidas=%1 guardadas=%2 ignoradas=%3` ou o código do erro. L é o local da abertura e S o agora do servidor; nas linhas sem menção, S = L (em segundos UTC).
 
 | Slot | Linhas | Montagem | Primeira asserção | Depois |
 |---|---|---|---|---|
-| `limpezaSoNaAbertura` (nome do plano) | sem linhas | mundo A: `anteriorGuardado`, servidor em T0 + 48 h, mais uma cópia sem anterior gerada em L menos 48 h menos 30 dias menos 1 s; mundo B, igual | no mundo A, `textoDoAnterior` e `textoDasCopias` juntados por ` | `: `apagados=1 gravados=0 retidos=0 renomeadas=1 | removidas=1 guardadas=1 ignoradas=0` | no mundo B, `migrarBanco` (nada a migrar): nenhum `real:drop:`, `arquivo:renomear:` nem `arquivo:remover:` no diário; as tabelas `nl_ant_` e os dois arquivos ficam |
-| `prazoDaCopiaNaAbertura` | `sem_anterior_vencida_sai` (geração em L menos 48 h menos 30 dias); `sem_anterior_um_segundo_antes_fica` (mais 1 s); `com_r_vencida_sai` (R em L menos 30 dias); `citada_fica` (o nome da marca de `anteriorGuardado`, servidor em T0 + 1 h, L = `instanteFixo()` mais 100 dias, que venceria a cópia se ela não fosse citada); `fora_do_padrao_fica` (`notas.txt`); `relogio_local_atras_nao_remove` (geração em L mais 1 h); `insegura_ignorada` (duas vencidas, uma em `removerInseguro`) | `realEmK1` sem anterior, menos na `citada_fica`; os arquivos postos direto no mapa da falsa | `QCOMPARE` de `textoDasCopias`: `removidas=1 guardadas=0 ignoradas=0`; `removidas=0 guardadas=1 ignoradas=0`; `removidas=1 guardadas=0 ignoradas=0`; `removidas=0 guardadas=1 ignoradas=0`; `removidas=0 guardadas=0 ignoradas=1`; `removidas=0 guardadas=1 ignoradas=0`; `removidas=1 guardadas=0 ignoradas=1` | nas que ficam, nenhum `arquivo:remover:`; `fora_do_padrao_fica`, o arquivo existe |
+| `limpezaSoNaAbertura` (nome do plano) | sem linhas | mundo A: `anteriorGuardado`, servidor em T0 + 48 h, local L1, mais uma cópia sem anterior gerada em L1 menos 48 h menos 30 dias menos 1 s; mundo B, igual | no mundo A, `textoDoAnterior` e `textoDasCopias` juntados por ` | `: `apagados=1 gravados=0 retidos=0 semcopia=0 renomeadas=1 | removidas=1 guardadas=1 ignoradas=0` | no mundo B, `migrarBanco` (nada a migrar): nenhum `real:drop:`, `arquivo:renomear:` nem `arquivo:remover:` no diário; as tabelas `nl_ant_` e os dois arquivos ficam |
+| `prazoDaCopiaNaAbertura` | `sem_anterior_vencida_sai` (geração em L menos 48 h menos 30 dias); `sem_anterior_um_segundo_antes_fica` (mais 1 s); `com_r_vencida_sai` (R em L menos 30 dias); `citada_fica` (o nome da marca de `anteriorGuardado`, servidor em T0 + 1 h, L = `instanteFixo()` mais 100 dias); `fora_do_padrao_fica` (`notas.txt`); `relogio_local_atras_nao_remove` (geração em L mais 1 h); `insegura_ignorada` (duas vencidas, uma em `removerInseguro`); `salto_local_adiante_nao_remove` (S3: geração em S menos 1 h; L = S mais 100 dias); `sem_servidor_nao_remove` (S3: uma vencida; falha `estado:agora`) | `realEmK1` sem anterior, menos na `citada_fica`; os arquivos postos direto no mapa da falsa | `QCOMPARE` de `textoDasCopias`: `removidas=1 guardadas=0 ignoradas=0`; `removidas=0 guardadas=1 ignoradas=0`; `removidas=1 guardadas=0 ignoradas=0`; `removidas=0 guardadas=1 ignoradas=0`; `removidas=0 guardadas=0 ignoradas=1`; `removidas=0 guardadas=1 ignoradas=0`; `removidas=1 guardadas=0 ignoradas=1`; `removidas=0 guardadas=1 ignoradas=0`; `teste.falha.estado:agora` | nas que ficam, nenhum `arquivo:remover:`; `fora_do_padrao_fica`, o arquivo existe; `sem_servidor_nao_remove`, nenhum `arquivo:remover:` |
 
 ### 4.4 R7c e G7c
 
-- **R7c:** o ajudante e os dois slots; nenhum esboço novo (o corpo da 7b não remove cópia e deixa os três contadores em 0). Esperado: **8 linhas vermelhas pela primeira asserção** (1 + 7), o resto verde, nenhuma nascida verde. Os slots da 7b não mudam: usam só `textoDoAnterior`.
-- **G7c:** `removerCopiasVencidas` e a chamada. Pisos na seção 8.
+- **R7c:** o ajudante e os dois slots; nenhum esboço novo (o corpo da 7b não remove cópia e deixa os três contadores em 0). Esperado: **10 linhas vermelhas pela primeira asserção** (1 + 9), o resto verde, nenhuma nascida verde. Os slots da 7b não mudam: usam só `textoDoAnterior`.
+- **G7c:** `removerCopiasVencidas`, `copiaVencida`, `comoInstanteLocal` e a chamada. Pisos na seção 8.
 
-## 5. Para o 12b, em resumo
+## 5. Parte 7d (Mid): a trilha da remoção no log (S4; seção 16, ponto L3)
+
+### 5.1 Arquivos
+
+**Pode tocar (e só estes):** `src/mid/include/nl/mid/persistencia/migracao_banco.h` (o evento novo e o método novo da frente de registro); `src/mid/persistencia/registro_da_migracao.h` e `.cpp`; `src/mid/persistencia/retencao_abertura.cpp` (as chamadas); testes: `falsa_copia.h`, `tst_retencao_abertura.cpp`, `tst_adaptadores_copia.cpp`, `tests/unit/mid/persistencia/CMakeLists.txt`. No G, os dois arquivos de piso. **Não pode tocar:** `docs/adr/**` (o texto da ADR-0005 é do passo 13, depois do líder).
+
+### 5.2 Contrato (recomendação do CTO aplicada na branch enquanto o líder não responde; reversível)
+
+- `enum class AcaoDaLimpeza { ApagarTabelaDoAnterior, RenomearCopia, ApagarMarcaDoAnterior, RemoverCopia };` e `struct EventoDaLimpeza { AcaoDaLimpeza acao; int lugar = 0; qint64 instanteServidor = 0; QByteArray codigo; };` (`lugar` 1 ou 2, 0 para cópia sem anterior; `codigo` vazio no sucesso, o código do `Erro` na falha). Nenhum nome de tabela, nome de arquivo, caminho, nome de banco ou valor.
+- `RegistroDaMigracao` ganha `virtual void registrarLimpeza(const EventoDaLimpeza& evento) noexcept = 0;` (dois métodos).
+- Em `registro_da_migracao.cpp`: evento `migracao.limpeza` no `catalogoDeEventosDaMigracao()`; campos `acao` (texto fixo por `switch` sem `default`: `apagar_tabela_do_anterior`, `renomear_copia`, `apagar_marca_do_anterior`, `remover_copia`), `lugar`, `instanteServidor` e `codigo` (por `codigoParaOLog`); os três primeiros entram na allowlist com `Regra::Cru`. `RegistroEmLog::registrarLimpeza` engole o erro do `Log` dentro de `try/catch (...)`, como o `registrar` de hoje.
+- Em `retencao_abertura.cpp`: um evento por chamada de `apagarDoAnterior`, `renomearComR` e `removerCopia`, depois dela, com o resultado; o instante é o agora do servidor lido no passo 2.
+
+### 5.3 Testes
+
+- **`tst_retencao_abertura`, slot novo `limpezaDeixaTrilhaNoLog`**, linhas `anterior_apagado` (montagem do `um_lugar`), `copia_removida` (montagem do `sem_anterior_vencida_sai`), `drop_falha` (montagem do `um_lugar` com falha `real:drop`). A falsa grava cada evento de limpeza em `eventos` como `migracao.limpeza acao=%1 lugar=%2 instanteServidor=%3 codigo=%4`. **Primeira asserção:** a lista dos eventos `migracao.limpeza`, juntada por `|`, com o texto exato: na primeira, dois `apagar_tabela_do_anterior`, um `renomear_copia` e um `apagar_marca_do_anterior`, todos com `lugar=1`, o instante T0 + 48 h e `codigo=` vazio; na segunda, um `remover_copia` com `lugar=0`; na terceira, um `apagar_tabela_do_anterior` com `codigo=teste.falha.real:drop`. Depois: nenhum evento contém `nl_ant`, `copia-`, `/` nem `notalivre_produto`.
+- **`tst_adaptadores_copia`, slot novo `camposDaLimpezaSoDaAllowlist`** (sem linhas): um `Log` sobre `std::ostringstream` com a allowlist e o catálogo de eventos; um `EventoDaLimpeza` registrado pelo `RegistroEmLog`. **Primeira asserção:** a linha JSON tem os quatro nomes de campo, e só eles; depois, `descartados()` igual a 0.
+
+### 5.4 R7d e G7d
+
+- **R7d:** os dois slots, a falsa e o método declarado; `registrarLimpeza` do `RegistroEmLog` com corpo vazio; nenhuma chamada em `retencao_abertura.cpp`. Esperado: **4 linhas vermelhas pela primeira asserção** (3 + 1).
+- **G7d:** o evento, os campos, a allowlist e as chamadas. Pisos na seção 8.
+
+## 6. Para o 12b, em resumo
 
 - D10 a D13 continuam sobre `retencao.cpp` (passo 3); a 7b e a 7c provam a ligação na abertura.
 - D19: o sítio único de `renomearSemSobrescrever`, morto por `fallbackNuncaSobrescreve` e por `renomeacaoComRNuncaSobrescreve`.
-- Candidatos do 12b, se o líder quiser estender a lista (NF-12): a guarda de `dropConferido` (`dropDoAnteriorSoComOLiteralDaVersao`) e a de `conferirEntradaRegularDoDono` (`remocaoSoDeArquivoRegularDoDono`). Fora de D1 a D21 não se cria mutante sem o líder (P2 e P8).
+- Candidatos, se o líder quiser estender a lista (NF-12): a guarda de `dropConferido`, a de `conferirEntradaRegularDoDono` e a regra dos dois relógios (`salto_local_adiante_nao_remove`). Fora de D1 a D21 não se cria mutante sem o líder (P2 e P8).
 
-## 6. Slots de integração
+## 7. Slots de integração e âncoras
 
-Nenhum neste passo. A limpeza contra o servidor é do 8b (`limpezaDoAnteriorNaAberturaComRelogioInjetado`, `segundaMigracaoComAnteriorGuardado`), e a morte em P8 é do passo 9. As linhas `slots:` não mudam.
-
-## 7. As âncoras do `mutante_copia.sh`
-
-Só a 7a toca um arquivo mutado (`arquivo_copia.cpp`). As âncoras M3 e M4 ficam com contagem 1; se não ficarem, o executor ajusta o script no mesmo commit do G7a, com a conta no comentário. O CI do G7a mostra os 17 mortos; a 7b e a 7c não tocam arquivo mutado.
+Nenhum slot de integração neste passo: a limpeza contra o servidor é do 8b, e a morte em P8 é do passo 9; as linhas `slots:` não mudam. Só a 7a toca um arquivo mutado (`arquivo_copia.cpp`): as âncoras M3 e M4 ficam com contagem 1; se não ficarem, o executor ajusta o script no mesmo commit do G7a, com a conta no comentário. O CI do G7a mostra os 17 mortos.
 
 ## 8. Pisos, no fim de cada G, contados por script
 
-Regra do cabeçalho de `tests/funcoes_esperadas_por_distro.txt`: entrada nova conta linhas mais 2; entrada sem linhas conta 3; linha nova em entrada existente conta 1. Os três executáveis registram uma entrada de CTest por slot. **Base:** 2748 nativo (nas quatro distros), 2466 Flatpak, `piso_suite` 555, depois do G6c4b (contados por script). Se o CI de um par do 6c corrigir a base, cada parte soma a partir do medido.
+Regra do cabeçalho de `tests/funcoes_esperadas_por_distro.txt`: entrada nova conta linhas mais 2; entrada sem linhas conta 3; linha nova em entrada existente conta 1. Os executáveis registram uma entrada de CTest por slot. **Base** (E16): o G6c4b, `374d0f9`, contado por script: nativo 2748 (nas quatro distros), Flatpak 2466, `piso_suite` 555 (`flatpak/piso_suite.txt`, que conta as entradas de CTest que rodam no Flatpak). Se o CI de um par do 6c corrigir a base, cada parte soma a partir do medido.
 
-| Parte | Conta | Nativo | Flatpak | `piso_suite` |
-|---|---|---|---|---|
-| 7a | `listagemTrazOsNomesDaPasta` 3; `renomeacaoComRNuncaSobrescreve` 4 + 2 = 6; `remocaoNaoSegueLinkSimbolico` 3; `remocaoSoDeArquivoRegularDoDono` 5 + 2 = 7; total +19 | 2767 | 2485 | 559 |
-| 7b | `limpezaNaOrdemDadosArquivoMarca` 3 + 2 = 5; `morteNaLimpezaRefazComRConservador` 2 + 2 = 4; `posTrocaSemResultadoRefeitaNaAbertura` 3 + 2 = 5; `prazoDoAnteriorNaAbertura` 6 + 2 = 8; `dropDoAnteriorSoComOLiteralDaVersao` 3; `esperaDoDropViraLimpezaOcupada` 3; total +28 | 2795 | 2513 | 565 |
-| 7c | `limpezaSoNaAbertura` 3; `prazoDaCopiaNaAbertura` 7 + 2 = 9; total +12 | 2807 | 2525 | 567 |
+| Parte | Conta | Vermelhas no R | Nativo | Flatpak | `piso_suite` |
+|---|---|---|---|---|---|
+| 7a | `listagemTrazOsNomesDaPasta` 3; `renomeacaoComRNuncaSobrescreve` 4 + 2 = 6; `conferenciaDaCopiaNaoMudaNada` 3 + 2 = 5; `remocaoNaoSegueLinkSimbolico` 3; `remocaoSoDeArquivoRegularDoDono` 6 + 2 = 8; total +25 | 15 | 2773 | 2491 | 560 |
+| 7b | `limpezaNaOrdemDadosArquivoMarca` 5 + 2 = 7; `morteNaLimpezaRefazComRConservador` 2 + 2 = 4; `posTrocaSemResultadoRefeitaNaAbertura` 3 + 2 = 5; `prazoDoAnteriorNaAbertura` 8 + 2 = 10; `dropDoAnteriorSoComOLiteralDaVersao` 3; `esperaDoDropViraLimpezaOcupada` 3; total +32 | 20 (5 + 2 + 3 + 8 + 1 + 1) | 2805 | 2523 | 566 |
+| 7c | `limpezaSoNaAbertura` 3; `prazoDaCopiaNaAbertura` 9 + 2 = 11; total +14 | 10 | 2819 | 2537 | 568 |
+| 7d | `limpezaDeixaTrilhaNoLog` 3 + 2 = 5; `camposDaLimpezaSoDaAllowlist` 3; total +8 | 4 | 2827 | 2545 | 570 |
 
 Todos ESTIMADOS. O executor confirma por script, antes do G, que `tst_arquivo_copia`, `tst_retencao_abertura` e `tst_adaptadores_copia` rodam no Flatpak (nenhuma linha em `flatpak/testes_fora_do_flatpak.txt`) e recalcula; o run mede.
 
 ## 9. Compilação e execução (trabalho pesado)
 
-Vale a seção 8 da ordem do 6a, com as pastas `/var/tmp/builds/claude-1000/nl3-1d-passo7-<R|G>/<7a|7b|7c>/` e os logs `/var/tmp/builds/claude-1000/nl3-1d-passo7-<R|G>-<parte>.log`. **Compilar e rodar no host antes de devolver, R e G**, sem janela, pela trava `~/.claude/bin/pesado --teto 30 -- <comando>`, um pesado por vez: na 7a, `tst_arquivo_copia` e `tst_pasta_copias`; na 7b e na 7c, `tst_retencao_abertura`, `tst_migracao_banco`, `tst_prova_restauracao`, `tst_adaptadores_copia`, `tst_estado_migracao` e `tst_retencao`; e, nas três, `tests/integracao/banco/tst_copia_banco.cpp` só por `-fsyntax-only` com as flags do build. O link do `tst_adaptadores_copia` no host pode usar `--unresolved-symbols=ignore-all` (só no host; nunca no patch nem no CMake). Não roda: build completo, CTest, contêiner, `mutante_copia.sh`. O CI é o portão.
+Vale a seção 8 da ordem do 6a, com as pastas `/var/tmp/builds/claude-1000/nl3-1d-passo7-<R|G>/<7a|7b|7c|7d>/` e os logs `/var/tmp/builds/claude-1000/nl3-1d-passo7-<R|G>-<parte>.log`. **Compilar e rodar no host antes de devolver, R e G**, sem janela, pela trava `~/.claude/bin/pesado --teto 30 -- <comando>`, um pesado por vez: na 7a, `tst_arquivo_copia` e `tst_pasta_copias`; na 7b, na 7c e na 7d, `tst_retencao_abertura`, `tst_migracao_banco`, `tst_prova_restauracao`, `tst_adaptadores_copia`, `tst_estado_migracao` e `tst_retencao`; e, nas quatro, `tests/integracao/banco/tst_copia_banco.cpp` só por `-fsyntax-only` com as flags do build. O link do `tst_adaptadores_copia` no host pode usar `--unresolved-symbols=ignore-all` (só no host; nunca no patch nem no CMake). Não roda: build completo, CTest, contêiner, `mutante_copia.sh`. O CI é o portão.
 
 ## 10. Proibições
 
-- Sem apagar arquivo fora de `removerCopia`, e `removerCopia` só com nome do padrão e arquivo regular do dono (L-53 no código do produto); sem seguir link; sem `rename` ou `renameat` sem `RENAME_NOREPLACE`; sem segundo sítio de `renameat2`.
-- Sem DROP fora de `apagarDoAnterior`, e só com o literal do registro (`dropConferido`); sem SQL montado ou concatenado (NF-34 c); sem DROP DATABASE.
-- Sem limpeza dentro de `migrarBanco`; sem remover anterior `Retido`, `AConferir` ou de outra dona; sem usar o relógio local no prazo do anterior nem o do servidor no da cópia.
-- Sem caminho, nome de arquivo, nome de banco ou valor em mensagem de erro (NF-18): os textos fixos desta ordem.
-- Códigos novos permitidos: `copia.nome_fora_do_padrao`, `copia.destino_existe`, `migracao.limpeza_ocupada`. Nenhum outro.
+- Sem apagar arquivo fora de `removerCopia`, e `removerCopia` só com nome do padrão e arquivo regular do dono com um vínculo, conferido de novo logo antes (L-53 no código do produto); sem seguir link; sem `rename` ou `renameat` sem `RENAME_NOREPLACE`; sem segundo sítio de `renameat2`.
+- Sem DROP fora de `apagarDoAnterior`, e só com o literal do registro (`dropConferido`), depois de `conferirAntesDoDrop`; sem SQL montado ou concatenado (NF-34 c); sem DROP DATABASE.
+- Sem DROP nem R de um lugar cuja cópia citada não foi achada e conferida.
+- Sem limpeza dentro de `migrarBanco`; sem remover anterior `Retido`, `AConferir` ou de outra dona; sem usar o relógio local no prazo do anterior; sem remover cópia só pelo relógio local.
+- Sem caminho, nome de arquivo, nome de banco ou valor em mensagem de erro (NF-18) nem em evento de log: os textos fixos desta ordem.
+- Códigos novos permitidos: `copia.nome_fora_do_padrao`, `copia.destino_existe`, `migracao.limpeza_ocupada`. Os esboços do R, que não chegam ao G, não contam como códigos novos (E11).
 - Sem mudar teste no G; sem mutação fora de D1 a D21 e dos 17 da cópia; sem travessão nem meia-risca em código, comentário, mensagem ou relatório.
-- Sem `git` que escreve (o main commita); sem baixar nada (NF-05).
+- Sem `git` que escreve (o main commita); sem baixar nada (NF-05); sem tocar `docs/adr/**` nem o plano (o main aplica a seção 17).
 
 ## 11. Decisões do CTO nesta ordem
 
-1. **Três partes.** A camada de arquivo (7a) não depende da orquestração e fecha antes; a 7b e a 7c separam o anterior (banco) das cópias (disco), cada uma com R vermelho próprio. O plano previa 6 slots; a ordem tem 12, porque a ligação dos prazos na abertura (servidor para o anterior, local para a cópia), a pós-troca refeita (P7) e o adaptador do DROP precisam de prova própria.
-2. **A regra de segurança mora na função de arquivo, não só na retenção.** `renomearCopiaComR` e `removerCopia` recusam nome fora do padrão e entrada que não seja arquivo regular do dono, mesmo que a retenção já filtre: a guarda fica no último ponto antes do sistema.
-3. **Um só `renameat2`.** A publicação e o R passam por `renomearSemSobrescrever`; o D19 cobre os dois. EINVAL (sistema de arquivos sem a flag) é erro, nunca `rename` comum.
-4. **Frentes novas, não métodos novos nas de hoje.** `ArquivosDaCopia` ficaria com cinco métodos, o teto (DA-3.1c.36), e `TrocaNoReal` só aceita o RENAME do par (ressalva 1 da segurança no 6c). `LimpezaNoReal` tem o próprio conferidor de literal.
-5. **Só a trava da base na abertura.** Ela exclui quem escreve e a migração de outra instância; a posse é conferida antes da limpeza de cada lugar e antes do DROP da marca. A trava do restauro não entra: a limpeza não toca o banco de trabalho.
-6. **A leitura do estado sai de `migracao_banco.cpp`** para `leitura_do_estado.{h,cpp}` (L-17): a abertura e a migração leem o estado pelo mesmo código.
-7. **A pós-troca sem resultado é refeita na abertura** (seção 2, P7 do plano), só quando o real está na versão nova da marca e no N do binário; senão o lugar segue `AConferir`, nada é apagado e a próxima migração usa o outro lugar.
-8. **O DROP do anterior usa a espera limitada do RENAME** (L-17 da ressalva 3 da segurança no 6c), extraída para um átomo; a expiração tem código próprio, `migracao.limpeza_ocupada`.
-9. **Remoção de cópia que não pode ser feita não para a abertura.** Arquivo que sumiu ou inseguro é contado e pulado; erro de sistema para. Assim um link com nome do padrão não bloqueia para sempre a limpeza das outras cópias.
-10. **O retido é contado a cada abertura** (`retidos` no resumo), para ser a fonte do aviso que a NL-I.444 pede à interface e à CLI. A forma do aviso e o que fazer com o retido seguem com o líder (seção 13).
-11. **NL-I.434, M3:** nada muda no teste (FATO da seção 1). Como isso encerra uma ressalva do CISO pela leitura do código, e não por um teste novo, o Narciso confirma na revisão da 7a; com a confirmação, o main registra no `TODO.md`.
-12. **Residual declarado:** a corrida entre `fstatat` e `unlinkat` ou `renameat2`, dentro da pasta 0700 do dono; vai à ADR-0010 do passo 13.
+1. **Quatro partes.** A camada de arquivo (7a) fecha antes; a 7b e a 7c separam o anterior (banco) das cópias (disco); a 7d leva a trilha (S4) sem misturar o log com a regra de remoção. O plano previa 6 slots; a ordem tem 15, porque a ligação dos prazos na abertura, a pós-troca refeita, as guardas antes de cada DROP, o adaptador do DROP e a trilha precisam de prova própria.
+2. **A regra de segurança mora na função de arquivo, não só na retenção.** Nome do padrão, arquivo regular do dono, um vínculo, e a mesma entrada logo antes.
+3. **Um só `renameat2`**, coberto pelo D19; EINVAL é erro, nunca `rename` comum.
+4. **Frentes novas, não métodos novos nas de hoje.** `ArquivosDaCopia` ficaria acima do teto de 5 (DA-3.1c.36), e `TrocaNoReal` só aceita o RENAME do par (ressalva 1 da segurança no 6c).
+5. **Só a trava da base na abertura.** Posse e banco são conferidos antes de cada DROP e do R (S1, S2, E2): o literal sem nome de banco vale para o banco da conexão.
+6. **Leitura do estado, plano e travas saem de `migracao_banco.cpp`** (L-17, E1): abertura e migração usam o mesmo código.
+7. **Pós-troca sem resultado refeita antes de tudo** (P7, E4), só com o real na versão nova da marca e no N do binário.
+8. **O DROP do anterior usa a espera limitada do RENAME**, extraída com o T3 inteiro (E15 b); a expiração tem código próprio.
+9. **Remoção de cópia que não pode ser feita não para a abertura** (ausente ou insegura: contada e pulada; erro de sistema para).
+10. **O retido é contado a cada abertura**, fonte do aviso da NL-I.444.
+11. **NL-I.434, M3:** nada muda no teste; o Narciso confirma pela leitura na revisão da 7a.
+12. **Residual declarado:** a janela entre o último `fstatat` e o `unlinkat` ou o `renameat2`, na pasta 0700 do dono; ADR-0010.
+13. **Anterior sem a cópia citada não sai** (S5): a cópia é a segurança dos 30 dias depois da saída do anterior; sem ela, apagar o anterior apagaria a última forma de voltar. O lugar fica, conta em `anterioresSemCopia` (fonte de aviso, como o retido) e a próxima migração usa o outro lugar. Isso acrescenta uma condição ao prazo aprovado; vai ao líder junto com o ponto L2 (seção 16).
 
 ## 12. O que fica fora do passo 7
 
 - A chamada de `retencaoNaAbertura` na abertura do app e a composição real das frentes: 8a.
 - A limpeza contra o servidor nas duas famílias: 8b. A morte em P8: passo 9.
-- O evento de log da limpeza (apagar dado do usuário deixa rastro? quais campos, pela ADR-0005): decisão do passo 13 (ADR-0010), com o Narciso; esta ordem não cria tipo de evento novo.
+- O texto da ADR-0005 com o evento `migracao.limpeza`: passo 13, depois da resposta do líder (seção 16, ponto L3).
 - Arquivo de outro dono: sem teste de unidade (exige root); a regra é a mesma de `conferirRegularDoDono`.
-- Cofre atrasado na abertura: sem linha de teste. A validação do catálogo (passo 1, `colunaCifradaNaoSaiComCofreAtrasado`) recusa toda migração que remova coluna cifrada, então nenhum produto válido monta um anterior com cifrada que sai, e o `anteriorGuardado` passa por `migrarBanco`, que valida o catálogo. A regra é provada pura em `tst_retencao` (`limpezaBloqueadaComCofreAtrasado`, D13); a ligação, `estadoDosCofres` com a `cifrada` do lugar e nunca `EmDia` fixo, é conferida pelo Narciso e pelo tech-lead na leitura do G7b. Um anterior montado à mão com coluna cifrada fica para quando a NL-3.3 marcar coluna cifrada no catálogo.
-- A saída do anterior retido (comando de apagar, aviso, documentação): NL-I.444, decisão do líder.
+- `copia.relogio_suspeito` (S9: cópia com geração muito adiante do servidor; aviso, nunca remoção): declarado para o passo 13, com a regra dos dois relógios já impedindo a remoção errada.
+- A saída do anterior retido e do anterior sem cópia (comando de apagar, aviso, documentação): NL-I.444, decisão do líder.
 
 ## 13. Pontos para o líder
 
-Nenhum novo nesta ordem. Fica em aberto o que já está com o líder: a retenção do anterior retido (NL-I.444; opções (a) aviso, comando e documentação, recomendada pelo CLO; (b) igual, com lembrete; (c) remoção automática depois de N dias). A ordem segue (a) e (b), que não mudam o passo 7: o retido nunca sai na abertura. Se o líder escolher (c), o `prazoDoAnterior` do passo 3 e uma linha da 7b mudam, e a ordem volta ao CTO.
+Os da seção 16. Nenhum bloqueia a implementação na branch: cada um tem a recomendação do CTO, que a branch segue, reversível, e nenhum merge na `onda-3` acontece antes das respostas.
 
 ## 14. O que devolve
 
 Por parte, em até 6 linhas: os arquivos tocados; as linhas vermelhas do R pela primeira asserção (nome e asserção que falhou) ou o verde do G, com os caminhos dos logs em `/var/tmp`; os pisos contados por script; a contagem das âncoras M3 e M4 (7a); e qualquer desvio, com o motivo. O detalhe vai num arquivo em `/var/tmp`, com o caminho no relatório.
+
+## 15. Emendas da revisão da versão 1 (08/12/2026)
+
+**Segurança:**
+
+| Ressalva | Decisão | Onde e por quê |
+|---|---|---|
+| S1 (alta) posse antes de cada DROP e do R | aceita | `conferirAntesDoDrop` (3.2, átomo 7), na orquestração, porque o adaptador real não tem a frente de posse; linha `posse_cai_entre_drops` |
+| S2 (alta) banco antes de cada DROP | aceita, com a E2 | o mesmo átomo, por `conferirBancoDoReal` contra a dona; vale para a `LimpezaInterrompida`; linha `banco_trocado_entre_drops` |
+| S3 (alta) cópia só pelo relógio local | aceita como recomendação; **decisão do líder** (L2) | regra dos dois relógios na 7c (4.2), mais conservadora que a de hoje; linhas `salto_local_adiante_nao_remove` e `sem_servidor_nao_remove`; a DA-3.1d.9 só muda com o líder |
+| S4 (alta) remoção sem trilha | aceita como recomendação; **decisão do líder** (L3) | parte 7d; o código vai na branch, o texto da ADR-0005 espera o líder. Recusado um ponto: o "identificador do banco" no evento; o log é local ao app de uma instalação, e o banco já é conferido antes de cada DROP; um identificador seria dado a mais sem uso |
+| S5 (média-alta) cópia citada ausente | aceita | `preVooDaCopia` (átomo 9); o lugar fica e conta em `anterioresSemCopia`, sem parar a abertura (a retenção do outro lugar e das cópias segue); linha `citada_ausente_nao_apaga`; condição nova no prazo, junto do L2 |
+| S6 (média) corrida | aceita | abertura com `O_NOFOLLOW`, `fstat` no descritor e `fstatat` com `st_dev` e `st_ino` logo antes; sem teste (a corrida não se monta em unidade); residual menor declarado |
+| S7 (média-baixa) deslocamento da listagem | aceita | `openat(".")` próprio, sem `dup` nem `lseek` |
+| S8 (média-baixa) `st_nlink` | aceita | em `conferirEntradaRegularDoDono`; linha `hardlink_nao_remove` |
+| S9 (baixa) relógio local muito adiante | aceita como declaração | seção 12, para o passo 13; a regra dos dois relógios já impede a remoção errada |
+| S10 (baixa) `arquivoNasceSoDoDono` com umask 077 | **recusada** | com umask 077, o mutante M3 (`0644`) cria 0600 e sobrevive; a linha nasceria verde e não mataria nada. O código fixa o modo pelo `open`, e o caso que mata o M3 é o umask 0 de hoje |
+| NF-17 | aceita | seção 16, ponto L1 |
+
+**Tech-lead:**
+
+| Emenda | Decisão | Onde |
+|---|---|---|
+| E1 travas copiadas | aceita | `trava_da_migracao.{h,cpp}`, 3.1 e 3.2 |
+| E2 banco antes do DROP | aceita | com a S2 |
+| E3 cofre atrasado sem prova | aceita | linha `cofre_atrasado_nao_apaga` com o produto `cifradaQueSai`; se a fixture não couber, volta ao CTO |
+| E4 P7 antes de tudo | aceita | fase 1 e fase 2 do corpo |
+| E5 `limparAnterior` com três assuntos | aceita | átomos 8 a 12 |
+| E6 `QString` contra `QByteArray` | aceita | `QByteArray` em toda a camada nova, conversão nomeada na fronteira |
+| E7 `segundo_lugar` ambíguo | aceita | linha `dois_lugares` com `apagados=2` e a ordem por lugar |
+| E8 marcas relidas | aceita | 4.2 |
+| E9 fixture do binário mais novo | aceita | marca (1, 2), real em 2, produto de três versões do `k2_de_n3` |
+| E10 errno do R | aceita | `erroDeGravacao(errno)` |
+| E11 esboços | aceita | 2.4 e seção 10 |
+| E12 âncora M4 | aceita | 2.2, linhas completas |
+| E13 plano desatualizado | aceita | seção 17, texto pronto para o main |
+| E14 valores indefinidos | aceita | L1 e `cifradaDoLugar` |
+| E15 frentes e espera limitada | aceita | 3.2 |
+| E16 fonte do `piso_suite` | aceita | seção 8 |
+
+## 16. Decisões só do líder (NF-17, DA-3.1d.9, ADR-0005, NL-I.444)
+
+| Ponto | O que é | Recomendação do CTO | A branch pode seguir a recomendação antes da resposta? |
+|---|---|---|---|
+| L1, NF-17 "apagar dado" | o passo 7 escreve o código que apaga o original guardado e as cópias do usuário | seguir: o código nasce sem ligação ao app (a chamada é do 8a), e a primeira versão a terceiros com ele passa pelas 7 fases da L-70 adaptada (dupla validação em staging) | sim: implementar não apaga dado de ninguém; nada vai a terceiros sem o rito |
+| L2, DA-3.1d.9 (prazo aprovado pelo líder) | (a) a cópia sai só quando o relógio local **e** o do servidor passam do prazo (S3); (b) o anterior só sai se a cópia citada existir e for conferida (S5) | aceitar os dois: só deixam a remoção mais tardia ou a impedem; nenhum dado sai mais cedo que pela regra de hoje | sim, nas partes 7b e 7c: é a direção conservadora; se o líder recusar, a volta é tirar uma condição, sem perda de dado. Sem merge antes da resposta |
+| L3, ADR-0005 (lista de campos do log) | evento novo `migracao.limpeza`, com `acao`, `lugar`, `instanteServidor` e `codigo`, sem nome, caminho ou valor (S4) | aceitar: remover dado do usuário sem rastro deixa o usuário e o suporte sem como saber o que saiu e quando | sim, na parte 7d: um evento a mais no log local é reversível; o texto da ADR muda só depois do sim, no passo 13 |
+| L4, NL-I.444 (anterior retido) | o que fazer com o original guardado que divergiu e, agora, com o que ficou sem a cópia | a opção (a) do CLO: aviso, comando de apagar sob a NF-17 e documentação, sem prazo automático | sim: o passo 7 só conta `retidos` e `anterioresSemCopia` e nunca os apaga, o que vale para (a) e (b); se o líder escolher (c), a ordem volta ao CTO |
+
+Pergunta para o main levar ao líder por AskUserQuestion: L2 e L3 juntas (recomendação: aceitar as duas), e L4 se ainda não respondida.
+
+## 17. Emenda do plano (E13), texto pronto para o main aplicar antes do R7a
+
+Em `docs/pesquisa/onda3_NL-3.1d_plano.md`:
+
+**Linha 214** (5.2, `tst_arquivo_copia`), troca inteira por:
+"| `tests/unit/mid/persistencia/tst_arquivo_copia.cpp` (existente) | `listagemTrazOsNomesDaPasta`, `renomeacaoComRNuncaSobrescreve`, `conferenciaDaCopiaNaoMudaNada`, `remocaoNaoSegueLinkSimbolico`, `remocaoSoDeArquivoRegularDoDono` (com o segundo vínculo); o umask do `arquivoNasceSoDoDono` já está fixado em 0 desde `5200561` (`tst_arquivo_copia.cpp:166`; NL-I.434, M3, confirmado pelo Narciso na revisão da 7a) | 7a |"
+
+**Linha 215** (5.2, `tst_retencao_abertura`), troca inteira por:
+"| `tests/unit/mid/persistencia/tst_retencao_abertura.cpp` (novo, operações falsas) | `limpezaNaOrdemDadosArquivoMarca`, `morteNaLimpezaRefazComRConservador`, `posTrocaSemResultadoRefeitaNaAbertura`, `prazoDoAnteriorNaAbertura` (7b); `limpezaSoNaAbertura`, `prazoDaCopiaNaAbertura` (7c); `limpezaDeixaTrilhaNoLog` (7d) | 7 |"
+e, logo depois dela, a linha nova:
+"| `tests/unit/mid/persistencia/tst_adaptadores_copia.cpp` (existente), passo 7 | `dropDoAnteriorSoComOLiteralDaVersao`, `esperaDoDropViraLimpezaOcupada` (7b); `camposDaLimpezaSoDaAllowlist` (7d) | 7 |"
+
+**Linha 258** (seção 6, passo 7), troca inteira por:
+"| 7 | Retenção na abertura, em quatro partes (ordem `docs/pesquisa/onda3_NL-3.1d_ordem_passo7.md`): 7a, em `arquivo_copia.h` e `.cpp`, a listagem, a renomeação com R por `renameat2` com `RENAME_NOREPLACE` (sítio único) e a remoção por `unlinkat`, só de arquivo regular do dono com um vínculo; 7b, `retencao_abertura.cpp` (novo), com a leitura do estado, o plano e as travas extraídos de `migracao_banco.cpp`, a pós-troca refeita antes de tudo, a limpeza do anterior com posse e banco conferidos antes de cada DROP e só com a cópia citada presente, e o adaptador do DROP; 7c, as cópias vencidas pelos dois relógios; 7d, o evento `migracao.limpeza`; `tst_arquivo_copia.cpp`, `tst_retencao_abertura.cpp`, `tst_adaptadores_copia.cpp`; as âncoras do `mutante_copia.sh` | backend-engineer (instância nova por parte) | security-engineer nas quatro partes; tech-lead na 7b e na 7d | os 15 slots, vermelhos no R e verdes no G, parte a parte; os 17 da cópia mortos no G7a | 6c |"
+
+**DA-3.1d.9**, acréscimo ao fim do parágrafo:
+"**Proposta do CTO de 08/12/2026, espera o líder (ressalvas S3 e S5 da segurança na ordem do passo 7):** a cópia sai só quando o relógio local e o instante do servidor lido na abertura passam do prazo, e sem o instante do servidor nada sai; o anterior só sai se a cópia citada pela marca existir e for arquivo regular do dono. As duas condições só atrasam ou impedem a remoção. A branch as implementa, reversíveis, sem merge antes da resposta."
+
+**DA-3.1d.15**, acréscimo ao fim do parágrafo:
+"**Proposta do CTO de 08/12/2026, espera o líder (ressalva S4 da segurança):** evento `migracao.limpeza` por DROP do anterior, renomeação com R e remoção de cópia, com `acao`, `lugar`, `instanteServidor` e `codigo`, sem nome, caminho ou valor. A branch o implementa (parte 7d); o texto da ADR-0005 muda no passo 13, depois do sim."
