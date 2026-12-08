@@ -7,9 +7,9 @@ Caetano (CTO), 08/12/2026, em modo autônomo do líder. Worktree `worktrees/NL-3
 
 > Uso ou contagem de uso no repositório de um consumidor identificado nunca corta escopo, desenho ou qualidade de um produto feito para distribuição.
 
-**Executor:** um `bigtech:backend-engineer` por parte, instância nova a cada parte. **Revisores**, distintos do executor (L-12): `security-engineer` (Narciso) nas oito partes (a troca e o DDL do banco real são o ponto mais sensível da fatia); `tech-lead` no 6c1, no 6c1b e no 6c3 (frentes novas e a orquestração da troca); `qa-engineer` no 6c2, no 6c2b e no 6c4 (a 6c1b e a 6c2b seguem a frente da parte de que saem, escolha do main nesta ordem). Manuais: `/home/petrus/IDrive/Documentos/projetos_claudebrain/Projects/plugin_bigtech/docs/house/` (CONTRACT.md, TESTES.md, DEPLOY_CHECKLIST.md, AUDITORIAS.md). O main inclui esse caminho no prompt de cada executor e revisor.
+**Executor:** um `bigtech:backend-engineer` por parte, instância nova a cada parte. **Revisores**, distintos do executor (L-12): `security-engineer` (Narciso) nas nove partes (a troca e o DDL do banco real são o ponto mais sensível da fatia); `tech-lead` no 6c1, no 6c1b e no 6c3 (frentes novas e a orquestração da troca); `qa-engineer` no 6c2, no 6c2b e no 6c4 (a 6c1b e a 6c2b seguem a frente da parte de que saem, escolha do main nesta ordem). Manuais: `/home/petrus/IDrive/Documentos/projetos_claudebrain/Projects/plugin_bigtech/docs/house/` (CONTRACT.md, TESTES.md, DEPLOY_CHECKLIST.md, AUDITORIAS.md). O main inclui esse caminho no prompt de cada executor e revisor.
 
-**O passo sai em oito partes, em série, cada uma com R e G próprios** (decisão 1 da seção 11; a 6c1b, a 6c2b, a 6c3b e a 6c3c entram por decisão do CTO de 08/12/2026, seções 2.5, 3.5, 4.7 e 4.8):
+**O passo sai em nove partes, em série, cada uma com R e G próprios** (decisão 1 da seção 11; a 6c1b, a 6c2b, a 6c3b, a 6c3c e a 6c3d entram por decisão do CTO de 08/12/2026, seções 2.5, 3.5, 4.7, 4.8 e 4.9):
 
 | Parte | Camada | Assunto |
 |---|---|---|
@@ -20,6 +20,7 @@ Caetano (CTO), 08/12/2026, em modo autônomo do líder. Worktree `worktrees/NL-3
 | 6c3 | Mid | passos 12 a 14: o RENAME literal, a conferência de que a troca aconteceu, a conferência pós-troca (P7 do líder), o resultado na marca do anterior, o descarte vazio e o fim `Migrado`; o `migracao.nao_implementado` some |
 | 6c3b | Mid | leitura pós-troca só do anterior desta troca (o `nl_ant_` guardado não é relido depois de P6); a sessão `notalivre_restauro2` na falsa e `NL_MARIADB_INCLUDE_DIR` no `tst_sql_validacao`; já feita |
 | 6c3c | Mid | átomo `gravacaoDoResultadoConfere` (a marca do anterior só é relida quando nenhuma linha foi afetada), descarte do temporário que falha depois da pós-troca sem derrubar o desfecho, e o comentário de `restaurarEsperaNaExcecao` |
+| 6c3d | Mid | o desfecho da 6c3c (b) só vale quando o descarte falha e a trava do restauro (`RestauroDoTemporario`) foi solta; se a soltura também falha, sai o erro da soltura e o desfecho cai |
 | 6c4 | Mid | os eventos de log da migração (DA-3.1d.15), pela allowlist da ADR-0005 |
 
 O executor faz **só a parte que o main mandar** e para. Cada parte começa depois do G da anterior commitado e verde no host; o 6c1 espera o CI verde do G6b2.
@@ -389,6 +390,7 @@ A seção 12 trata do que fica fora do 6c; as premissas da 6c3 moram aqui. Não 
 - **S4:** `troca_em` nasce `NULL` e cada temporário é novo, então o `UPDATE` da marca (`consultaGravarDadosDaTroca`, 6c2) sempre afeta 1 linha, sem precisar de `CLIENT_FOUND_ROWS`.
 - **S1 do 8a** (rótulo próprio do 8a, para não confundir com as S2 a S4 acima): o `lock_wait_timeout` que fica em 30 s numa sessão cujo restauro falhou espera menos que o padrão do servidor (31536000 s), não mais. Fechar a sessão soltaria as travas `GET_LOCK` no meio do fluxo, então ela não fecha.
 - **S2 do 8a** (mesmo rótulo próprio): a composição do 8a dá ao `TrocaSqlNoReal` o mesmo executor do `PosseSqlDasTravas` e decide se fecha a sessão no fim da migração.
+- **B1 do 8a** (mesmo rótulo próprio): exceção lançada pelo descarte depois do resultado gravado não vira `Migrado`; é infraestrutura ou erro de programação, sai como throw pelo caminho T3, e a abertura seguinte decide pelo estado gravado na marca (DA-3.1d.11).
 
 ---
 
@@ -423,7 +425,19 @@ Em ambas, o descarte do temporário falha depois de `real:resultado:`. Primeira 
 
 **(c) Comentário em `restaurarEsperaNaExcecao`:** "engole de propósito; o erro primário sai pelo throw" (S3). É só comentário; nenhum teste novo.
 
+**Nota (decisão 3 do CTO, 08/12/2026):** a releitura da marca de (a) é feita por `lerResultadoGravado`, que junta o SELECT por lugar e a decodificação do valor. A separação (NF-32) fica para a onda de atomizar.
+
 **Arquivos novos:** nenhum. **Pisos:** 6c3c, 2733 / 2451 / 551 (+7; seção 8).
+
+### 4.9 Parte 6c3d (Mid): descarte e soltura que falham depois da troca (decisão 1 do CTO, 08/12/2026)
+
+Parte nova, com R e G próprios. Restringe a regra "o resultado vence" da 4.8 (b). Essa regra só vale quando o descarte do temporário falha e a trava do restauro (`RestauroDoTemporario`) foi solta. Se a soltura também falha, sai o erro da própria soltura e o desfecho cai: uma trava presa na sessão do app bloqueia outra instância, e `Migrado` esconderia isso.
+
+Os arquivos são os da 4.1; o executor declara no relatório onde põe a soltura.
+
+Slot existente `descarteFalhaDepoisDaTrocaMantemOResultado` (`tst_migracao_banco`, +1 linha `descarte_e_soltura_falham`): `realEmK1` e S12; o descarte falha ao apagar e a soltura da trava do restauro falha, pelas chaves que a falsa já tem. **Primeira asserção:** o código de erro é `teste.falha.` da soltura. Depois: `real:resultado:` no diário. Vermelha sobre o G6c3c (lá sai `migrado`).
+
+**Pisos:** 6c3d, 2734 / 2452 / 551 (+1; `piso_suite` não muda; seção 8).
 
 ---
 
@@ -474,7 +488,8 @@ Regra do cabeçalho de `tests/funcoes_esperadas_por_distro.txt`: entrada nova co
 | 6c3 | `trocaUsaOLiteralDoPar` 5; `trocaDivergenteNaoApaga` 4; `conferenciaPosTrocaDivergenteRetemOAnterior` 4; `conferenciaPosTrocaAprovadaGravaOResultado` 3; `leituraDoPosTrocaFalhaSemResultado` 3; `erroNaTrocaReleOEstado` 3 + 2 = 5; `trocaSoComOLiteralDoPar` 3; `esperaDoRenameViraTrocaOcupada` 3; `esperaEsgotadaTemCodigoProprio` 1 (classe `tst_sql_validacao` registrada inteira, sem `initTestCase` novo nem entrada de CTest nova); +4 linhas em entradas existentes (`troca`, `troca_lanca`, `nome_trocado_depois_da_gravacao`, `marca_trocada_depois_da_gravacao`); total +35 | 2726 | 2444 | 549 |
 | 6c3b | sem entrada nova; total +0 (pisos não mudam) | 2726 | 2444 | 549 |
 | 6c3c | `resultadoRegravadoComOMesmoValorConfere` 3; `descarteFalhaDepoisDaTrocaMantemOResultado` 2 + 2 = 4; total +7 | 2733 | 2451 | 551 |
-| 6c4 | `eventosSemCaminhoNomeOuValor` 3 + 2 = 5; `camposDoEventoSoDaAllowlist` 3; total +8 | 2741 | 2459 | 553 |
+| 6c3d | `descarteFalhaDepoisDaTrocaMantemOResultado` +1 (`descarte_e_soltura_falham`); total +1 (`piso_suite` não muda) | 2734 | 2452 | 551 |
+| 6c4 | `eventosSemCaminhoNomeOuValor` 3 + 2 = 5; `camposDoEventoSoDaAllowlist` 3; total +8 | 2742 | 2460 | 553 |
 
 Os pisos só mudam no G, no fim; o R não toca `funcoes_esperadas_por_distro.txt` nem `piso_suite.txt`. A linha nova do cabeçalho entra **depois** da do 6b2 (ordem cronológica; lição T-b do G6b1).
 
