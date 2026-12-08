@@ -35,9 +35,14 @@ namespace {
 
 using nl::base::Erro;
 
-// Resposta da guarda antes de um DROP ou de um R (ordem 3.7, S2): segue, ou o lugar para (cópia ausente ou insegura) e a abertura
-// segue para o outro lugar. Qualquer outro erro não vira esta resposta: sai como erro.
-enum class Guarda { Segue, LugarParado };
+// Lugar parado pela cópia (ordem 3.8, S-2, item 2): o código do Erro que o parou, para a trilha lugar_parado da 7d.
+struct LugarParado {
+    QByteArray codigo;
+};
+
+// Resposta da guarda antes de um DROP ou de um R (ordem 3.7, S2): vazia, segue; com valor, o lugar para (cópia ausente ou insegura,
+// com o código dela) e a abertura segue para o outro lugar. Qualquer outro erro não vira esta resposta: sai como erro.
+using Guarda = std::optional<LugarParado>;
 
 // Átomo (ordem 3.9, item 2; L-17): o par de códigos de cópia que não se usa, o mesmo nos três sítios (guarda, pré-voo e remoção).
 bool copiaAusenteOuInsegura(const Erro& erro)
@@ -45,10 +50,51 @@ bool copiaAusenteOuInsegura(const Erro& erro)
     return erro.codigo() == "copia.ausente" || erro.codigo() == "copia.arquivo_inseguro";
 }
 
-// Lugar parado pela cópia (ordem 3.8, S-2, item 2): só soma, e a abertura segue para o outro lugar. Quem chama segue com return.
-void pararLugar(ResumoDaRetencao& resumo) noexcept
+// Número do lugar na trilha (ordem 5.2): 1 ou 2, o mesmo do registro de lugares.
+int numeroDoLugar(sql::LugarAnterior lugar) noexcept
+{
+    return lugar == sql::LugarAnterior::Primeiro ? 1 : 2;
+}
+
+// Código do Erro como texto da trilha (ordem 5.2). Só o código entra: a mensagem pode trazer caminho ou texto do servidor.
+// Sem memória para montar o texto, a trilha grava vazio e a limpeza segue: a trilha é observação e nunca muda o resultado da limpeza.
+// Gêmeos da mesma conversão, a unificar na onda de atomização (L-17): migracao_banco.cpp (o código do desfecho da migração) e
+// codigoDoErro de leitor_erro_sefin.h (linha 16, o leitor de erro do cliente SEFIN).
+QByteArray codigoDoErro(const Erro& erro) noexcept
+{
+    try {
+        return QByteArray::fromStdString(erro.codigo());
+    } catch (...) {
+        return QByteArray{};
+    }
+}
+
+// Código do resultado para a trilha: vazio no sucesso, o código do Erro na falha.
+template <typename T>
+QByteArray codigoDoResultado(const std::expected<T, Erro>& resultado) noexcept
+{
+    return resultado ? QByteArray{} : codigoDoErro(resultado.error());
+}
+
+// Uma ação da limpeza na trilha (NL-3.1d, 7d, ordem 5.2): um evento por chamada, com o resultado. O instante é o do servidor lido na abertura.
+void trilhaDaLimpeza(OperacoesDaMigracao& operacoes, AcaoDaLimpeza acao, int lugar, InstanteDoServidor agora,
+                     const QByteArray& codigo) noexcept
+{
+    // A montagem do evento copia o código: uma falha de memória aqui é engolida, e o resultado da limpeza não muda.
+    try {
+        operacoes.registro.registrarLimpeza(EventoDaLimpeza{acao, lugar, agora.segundosUtc, codigo});
+    } catch (...) {
+        // Sem ação: só a trilha se perde.
+    }
+}
+
+// Lugar parado pela cópia (ordem 3.8, S-2, item 2): soma em anterioresSemCopia e registra lugar_parado com o código que parou.
+// A abertura segue para o outro lugar. Quem chama segue com return.
+void pararLugar(OperacoesDaMigracao& operacoes, sql::LugarAnterior lugar, InstanteDoServidor agora, const LugarParado& parado,
+                ResumoDaRetencao& resumo)
 {
     resumo.anterioresSemCopia += 1;
+    trilhaDaLimpeza(operacoes, AcaoDaLimpeza::LugarParado, numeroDoLugar(lugar), agora, parado.codigo);
 }
 
 // Textos fixos (NF-18): sem nome, caminho, instante ou valor. Os de trava e banco são os da limpeza (emenda 3.6).
@@ -88,7 +134,8 @@ Resultado<void> bancoDaConexaoIgualADona(OperacoesDaMigracao& operacoes, const Q
 }
 
 // Guarda antes de cada DROP e do R (ordem 3.7, itens 2 e 3; seção 15, S1, S2 e E2): posse da base, banco da conexão igual ao da dona e,
-// por último, a cópia citada (nome sem R antes do R, com R depois). Cópia ausente ou insegura: o lugar para. Outro erro sai como veio.
+// por último, a cópia citada (nome sem R antes do R, com R depois). Cópia ausente ou insegura: o lugar para, com o código do Erro
+// (ordem 3.8, S-2). Outro erro sai como veio.
 Resultado<Guarda> conferirAntesDoDrop(OperacoesDaMigracao& operacoes, const QByteArray& dona, const QByteArray& nomeAtual)
 {
     const auto possui = operacoes.posse.possuiABase();
@@ -104,11 +151,11 @@ Resultado<Guarda> conferirAntesDoDrop(OperacoesDaMigracao& operacoes, const QByt
     auto conferida = operacoes.retencao.conferirCopia(nomeAtual);
     if (!conferida) {
         if (copiaAusenteOuInsegura(conferida.error())) {
-            return Guarda::LugarParado;
+            return Guarda{LugarParado{codigoDoErro(conferida.error())}};
         }
         return std::unexpected(conferida.error());
     }
-    return Guarda::Segue;
+    return Guarda{};
 }
 
 // Nome da tabela do literal `DROP TABLE <tabela>` (emenda 3.2, átomo 13). Texto fora dessa forma é catálogo inválido.
@@ -217,10 +264,12 @@ std::vector<QByteArray> protegidasPelasMarcas(std::span<const QByteArray> nomes,
     return protegidas;
 }
 
-// Pré-voo da cópia (ordem 3.2, átomo 9; ordem 3.7, itens 3 e 4; ordem 3.8, item 4): acha a citada, confere o nome e, uma vez por lugar, a integridade
-// (rodapé SHA-256). Sem a cópia, ausente ou insegura, ou com qualquer erro da integridade, o lugar fica (nullopt): nenhum DROP nem R.
-// Outro erro da conferência de nome sai.
-Resultado<std::optional<CopiaAchada>> preVooDaCopia(OperacoesDaMigracao& operacoes, const QByteArray& citado)
+// Pré-voo da cópia (ordem 3.2, átomo 9; ordem 3.7, itens 3 e 4; ordem 3.8, item 4): acha a citada, confere o nome e, uma vez por lugar, a
+// integridade (rodapé SHA-256). Sem a cópia, ausente ou insegura, ou com qualquer erro da integridade, o lugar para com o código do Erro
+// (ordem 3.8, S-2): nenhum DROP nem R. Nenhum nome serve: copia.ausente. Outro erro da conferência de nome sai.
+using PreVoo = std::expected<CopiaAchada, LugarParado>;
+
+Resultado<PreVoo> preVooDaCopia(OperacoesDaMigracao& operacoes, const QByteArray& citado)
 {
     auto nomes = operacoes.retencao.listarCopias();
     if (!nomes) {
@@ -228,26 +277,26 @@ Resultado<std::optional<CopiaAchada>> preVooDaCopia(OperacoesDaMigracao& operaco
     }
     const std::optional<QByteArray> nome = acharCopiaCitada(*nomes, citado);
     if (!nome) {
-        return std::optional<CopiaAchada>{};
+        return PreVoo{std::unexpect, LugarParado{QByteArray{"copia.ausente"}}};
     }
     auto conferida = operacoes.retencao.conferirCopia(*nome);
     if (!conferida) {
         if (copiaAusenteOuInsegura(conferida.error())) {
-            return std::optional<CopiaAchada>{};
+            return PreVoo{std::unexpect, LugarParado{codigoDoErro(conferida.error())}};
         }
         return std::unexpected(conferida.error());
     }
     if (auto integra = operacoes.retencao.conferirIntegridade(*nome); !integra) {
-        return std::optional<CopiaAchada>{};
+        return PreVoo{std::unexpect, LugarParado{codigoDoErro(integra.error())}};
     }
-    return std::optional<CopiaAchada>{CopiaAchada{*nome, *nome != citado}};
+    return PreVoo{CopiaAchada{*nome, *nome != citado}};
 }
 
 // DROP de dados do anterior: cada tabela do literal, na ordem do registro, só se estava no real lido no passo 2. Guarda antes de
-// cada DROP. O observador recebe P8 depois do primeiro DROP (plano, seção 2; o passo 9 mata ali).
+// cada DROP. O observador recebe P8 depois do primeiro DROP (plano, seção 2; o passo 9 mata ali). Cada DROP sai na trilha, com o resultado.
 Resultado<Guarda> apagarDadosDoAnterior(OperacoesDaMigracao& operacoes, const EstadoDeAntes& antes, const CatalogoDeCopia& produto,
                                         sql::LugarAnterior lugar, int k, const QByteArray& dona, const CopiaAchada& copia,
-                                        ObservadorDaMigracao& observador)
+                                        InstanteDoServidor agora, ObservadorDaMigracao& observador)
 {
     const auto literais = sql::literaisDoDropDoAnterior(produto.dropsDoAnterior, k, lugar);
     if (!literais) {
@@ -270,10 +319,12 @@ Resultado<Guarda> apagarDadosDoAnterior(OperacoesDaMigracao& operacoes, const Es
         if (!guarda) {
             return std::unexpected(guarda.error());
         }
-        if (*guarda == Guarda::LugarParado) {
-            return Guarda::LugarParado;
+        if (*guarda) {
+            return *guarda;
         }
-        if (auto apagado = operacoes.limpeza.apagarDoAnterior(apagar, lugar, k); !apagado) {
+        auto apagado = operacoes.limpeza.apagarDoAnterior(apagar, lugar, k);
+        trilhaDaLimpeza(operacoes, AcaoDaLimpeza::ApagarTabelaDoAnterior, numeroDoLugar(lugar), agora, codigoDoResultado(apagado));
+        if (!apagado) {
             return std::unexpected(apagado.error());
         }
         if (!primeiroFeito) {
@@ -281,37 +332,39 @@ Resultado<Guarda> apagarDadosDoAnterior(OperacoesDaMigracao& operacoes, const Es
             observador.chegou(PontoDaMigracao::P8);
         }
     }
-    return Guarda::Segue;
+    return Guarda{};
 }
 
 // R da cópia achada sem R, com o relógio local (ressalva d do Narciso: só para o arquivo). Guarda antes do R. Depois do R, a cópia
-// passa a ter o nome novo, que é o que a guarda da marca confere.
+// passa a ter o nome novo, que é o que a guarda da marca confere. O R sai na trilha, com o resultado.
 Resultado<Guarda> renomearCopiaDoAnterior(OperacoesDaMigracao& operacoes, CopiaAchada& copia, const QByteArray& dona,
-                                          ResumoDaRetencao& resumo)
+                                          sql::LugarAnterior lugar, InstanteDoServidor agora, ResumoDaRetencao& resumo)
 {
     if (copia.comR) {
-        return Guarda::Segue;
+        return Guarda{};
     }
     auto guarda = conferirAntesDoDrop(operacoes, dona, copia.nome);
     if (!guarda) {
         return std::unexpected(guarda.error());
     }
-    if (*guarda == Guarda::LugarParado) {
-        return Guarda::LugarParado;
+    if (*guarda) {
+        return *guarda;
     }
     auto novo = operacoes.retencao.renomearComR(copia.nome, operacoes.tempo.agora());
+    trilhaDaLimpeza(operacoes, AcaoDaLimpeza::RenomearCopia, numeroDoLugar(lugar), agora, codigoDoResultado(novo));
     if (!novo) {
         return std::unexpected(novo.error());
     }
     copia.nome = *novo;
     copia.comR = true;
     resumo.copiasRenomeadas += 1;
-    return Guarda::Segue;
+    return Guarda{};
 }
 
-// DROP da marca, por último: o literal do registro é o último da lista. Guarda antes do DROP, com o nome atual da cópia.
+// DROP da marca, por último: o literal do registro é o último da lista. Guarda antes do DROP, com o nome atual da cópia. O DROP sai na
+// trilha, com o resultado.
 Resultado<Guarda> apagarMarcaDoAnterior(OperacoesDaMigracao& operacoes, const CatalogoDeCopia& produto, sql::LugarAnterior lugar,
-                                        int k, const QByteArray& dona, const CopiaAchada& copia)
+                                        int k, const QByteArray& dona, const CopiaAchada& copia, InstanteDoServidor agora)
 {
     const auto literais = sql::literaisDoDropDoAnterior(produto.dropsDoAnterior, k, lugar);
     if (!literais) {
@@ -324,20 +377,23 @@ Resultado<Guarda> apagarMarcaDoAnterior(OperacoesDaMigracao& operacoes, const Ca
     if (!guarda) {
         return std::unexpected(guarda.error());
     }
-    if (*guarda == Guarda::LugarParado) {
-        return Guarda::LugarParado;
+    if (*guarda) {
+        return *guarda;
     }
-    if (auto apagado = operacoes.limpeza.apagarDoAnterior(literais->back(), lugar, k); !apagado) {
+    auto apagado = operacoes.limpeza.apagarDoAnterior(literais->back(), lugar, k);
+    trilhaDaLimpeza(operacoes, AcaoDaLimpeza::ApagarMarcaDoAnterior, numeroDoLugar(lugar), agora, codigoDoResultado(apagado));
+    if (!apagado) {
         return std::unexpected(apagado.error());
     }
-    return Guarda::Segue;
+    return Guarda{};
 }
 
-// Limpeza de um lugar (NL-3.1d, 7b, ordem 3.2, átomo 8): pré-voo da cópia; sem ela, o lugar fica (ordem 3.2, átomo 9); senão dados, R e
-// marca. Se a guarda para o lugar no meio, conta em anterioresSemCopia e a abertura segue (ordem 3.7, item 3): o anterior fica e nada mais sai dele.
+// Limpeza de um lugar (NL-3.1d, 7b, ordem 3.2, átomo 8): pré-voo da cópia; sem ela, o lugar para (ordem 3.2, átomo 9); senão dados, R e
+// marca. Se a guarda ou o pré-voo para o lugar no meio, registra lugar_parado com o código (ordem 3.8, S-2) e a abertura segue (ordem 3.7,
+// item 3): o anterior fica e nada mais sai dele.
 Resultado<void> limparAnterior(OperacoesDaMigracao& operacoes, const EstadoDeAntes& antes, const CatalogoDeCopia& produto,
-                               sql::LugarAnterior lugar, const MarcaDoAnterior& marca, ObservadorDaMigracao& observador,
-                               ResumoDaRetencao& resumo)
+                               sql::LugarAnterior lugar, const MarcaDoAnterior& marca, InstanteDoServidor agora,
+                               ObservadorDaMigracao& observador, ResumoDaRetencao& resumo)
 {
     if (!marca.dona || !marca.versaoAnterior || !marca.nomeDaCopia) {
         return std::unexpected(estadoInconsistente());
@@ -349,32 +405,32 @@ Resultado<void> limparAnterior(OperacoesDaMigracao& operacoes, const EstadoDeAnt
         return std::unexpected(achada.error());
     }
     if (!*achada) {
-        pararLugar(resumo);
+        pararLugar(operacoes, lugar, agora, (*achada).error(), resumo);
         return {};
     }
     CopiaAchada copia = **achada;
-    auto dados = apagarDadosDoAnterior(operacoes, antes, produto, lugar, k, dona, copia, observador);
+    auto dados = apagarDadosDoAnterior(operacoes, antes, produto, lugar, k, dona, copia, agora, observador);
     if (!dados) {
         return std::unexpected(dados.error());
     }
-    if (*dados == Guarda::LugarParado) {
-        pararLugar(resumo);
+    if (*dados) {
+        pararLugar(operacoes, lugar, agora, **dados, resumo);
         return {};
     }
-    auto renomeada = renomearCopiaDoAnterior(operacoes, copia, dona, resumo);
+    auto renomeada = renomearCopiaDoAnterior(operacoes, copia, dona, lugar, agora, resumo);
     if (!renomeada) {
         return std::unexpected(renomeada.error());
     }
-    if (*renomeada == Guarda::LugarParado) {
-        pararLugar(resumo);
+    if (*renomeada) {
+        pararLugar(operacoes, lugar, agora, **renomeada, resumo);
         return {};
     }
-    auto apagada = apagarMarcaDoAnterior(operacoes, produto, lugar, k, dona, copia);
+    auto apagada = apagarMarcaDoAnterior(operacoes, produto, lugar, k, dona, copia, agora);
     if (!apagada) {
         return std::unexpected(apagada.error());
     }
-    if (*apagada == Guarda::LugarParado) {
-        pararLugar(resumo);
+    if (*apagada) {
+        pararLugar(operacoes, lugar, agora, **apagada, resumo);
         return {};
     }
     resumo.anterioresApagados += 1;
@@ -399,21 +455,22 @@ Resultado<void> decidirLugar(OperacoesDaMigracao& operacoes, const CatalogoDeCop
         if (!prazo.sai) {
             return {};
         }
-        return limparAnterior(operacoes, antes, produto, lugar, *marca, observador, resumo);
+        return limparAnterior(operacoes, antes, produto, lugar, *marca, *agora, observador, resumo);
     }
     case SituacaoDoLugar::Retido:
         resumo.retidos += 1;
         return {};
     case SituacaoDoLugar::LimpezaInterrompida:
-        if (!marca) {
-            return std::unexpected(estadoInconsistente());
-        }
         // Ordem 3.7, item 7 (DA-3.1d.10): sem prazo, porque ele já venceu antes da morte (P8). A cifrada que sai com cofre fora
         // de EmDia fica, como na regra 3 de prazoDoAnterior (retencao.cpp, gêmea deste teste).
+        // O relógio do servidor existe sempre que um lugar está ocupado (lerAgoraSeOcupado), então agora vazio é estado inconsistente.
+        if (!marca || !agora) {
+            return std::unexpected(estadoInconsistente());
+        }
         if (cifrada && cofres != EstadoDosCofres::EmDia) {
             return {};
         }
-        return limparAnterior(operacoes, antes, produto, lugar, *marca, observador, resumo);
+        return limparAnterior(operacoes, antes, produto, lugar, *marca, *agora, observador, resumo);
     }
     return std::unexpected(estadoInconsistente());
 }
@@ -557,7 +614,7 @@ Resultado<InstanteDoServidor> agoraDoServidorSePreciso(OperacoesDaMigracao& oper
 }
 
 // Remoção das cópias do padrão que venceram (ordem 3.11, T1 e T3). Ausente ou insegura: contada e pulada. Outro erro de removerCopia
-// sai na hora (seção 11, decisão 9). Protegidas e prazo ficam em copiaVencida.
+// sai na hora (seção 11, decisão 9). Protegidas e prazo ficam em copiaVencida. Cada remoção sai na trilha, com o resultado (lugar 0).
 Resultado<void> removerAsVencidas(OperacoesDaMigracao& operacoes, const std::vector<QByteArray>& doPadrao,
                                   std::span<const QByteArray> protegidas, InstanteLocal local, InstanteDoServidor servidor,
                                   ResumoDaRetencao& resumo)
@@ -568,6 +625,7 @@ Resultado<void> removerAsVencidas(OperacoesDaMigracao& operacoes, const std::vec
             continue;
         }
         auto removida = operacoes.retencao.removerCopia(nome);
+        trilhaDaLimpeza(operacoes, AcaoDaLimpeza::RemoverCopia, 0, servidor, codigoDoResultado(removida));
         if (!removida) {
             if (copiaAusenteOuInsegura(removida.error())) {
                 resumo.copiasIgnoradas += 1;

@@ -23,10 +23,11 @@ namespace nl::mid::persistencia {
 /// Campos do evento, com o nome e o valor de cada um: só os seis da allowlist, nenhum caminho, nome ou valor de dado.
 [[nodiscard]] std::vector<nl::foundation::log::Campo> camposDoEvento(const EventoDaMigracao& evento);
 
-/// Allowlist dos eventos da migração: os seis campos, todos com a regra `Cru` (são código e número, sem texto livre).
+/// Allowlist do registro da migração: os seis campos do fim e da recusa, e os três da trilha da limpeza (`acao`, `lugar`,
+/// `instanteServidor`), todos com a regra `Cru` (código, número e texto fixo, sem texto livre).
 [[nodiscard]] std::vector<nl::foundation::log::DeclaracaoCampo> allowlistDaMigracao();
 
-/// Catálogo fechado dos nomes de evento da migração.
+/// Catálogo fechado dos nomes de evento da migração: `migracao.fim`, `migracao.recusa` e `migracao.limpeza`.
 [[nodiscard]] std::vector<std::string> catalogoDeEventosDaMigracao();
 
 /// Código do evento para o Log: devolve o código como veio quando segue o formato (só [a-z0-9._], até 64 caracteres);

@@ -365,6 +365,20 @@ Base: `/var/tmp/builds/claude-1000/nl3-1d-passo7-G/7c2/g.patch` (SHA-256 `359e52
 
 **Pronto quando:** os oito binários verdes no host pela trava (`~/.claude/bin/pesado --teto 30`), `tst_copia_banco.cpp` por `-fsyntax-only`, pisos por script iguais à 3.11, `g.patch` novo em `7c3/` com o SHA-256 no relatório, e o CI verde (o portão), com os 17 da cópia mortos. **Proibições:** as da 3.11; sem amend, sem `git` que escreve (o main commita), sem travessão nem meia-risca. **Relatório:** até 6 linhas (SHA-256 do patch, verdes, pisos, âncoras, desvios).
 
+### 3.13 Destino dos achados das revisões do G7d que não entram nele (`7d/g.patch` sobre `a972cb9`, decisão do CTO, 08/12/2026)
+
+Acrescenta à seção 12. Nenhum achado reabre o G7d, nenhum R novo, nenhum teste muda, nenhum código de erro novo, nenhum campo novo no evento (os quatro da DA-3.1d.15 foram aprovados pelo líder; campo novo seria ponto da seção 16).
+
+**A (segurança, Média): trilha que diz falha quando a remoção aconteceu. Texto de ADR no passo 13; sem par R/G.**
+1. **O que é.** O evento `migracao.limpeza` leva o `codigo` do resultado da chamada, não o estado do disco ou do servidor. Dois casos dão `codigo` cheio com o efeito feito: `removerCopia` com o `fsync` da pasta falho depois do `unlinkat` (contrato em `arquivo_copia.h`, comentário de `removerCopia`) e a queda da conexão entre o DDL do DROP, que se confirma sozinho, e o retorno. A abertura seguinte relê o estado (3.9, item 1) e converge: a cópia some da listagem, a tabela some da lista; nenhum dado sai a mais e nenhum evento corrige o anterior. É imprecisão da trilha, não perda de dado.
+2. **Por que não vira par agora.** O `fsync` falho depois do `unlinkat` não fica vermelho em teste de unidade sem sabotagem (NF-33, L-27; mesma razão da 3.12, S2), e a queda depois do DDL é do 8b e do passo 9, que têm o servidor. Um código próprio de "efeito incerto" quebraria o "nenhum código novo" das emendas 3.8 a 3.12 e mexeria no contrato de `removerCopia` fechado na 7a.
+3. **Texto para o passo 13.** ADR-0005, no evento `migracao.limpeza`: "`codigo` vazio quer dizer efeito confirmado; `codigo` cheio quer dizer efeito não confirmado, e não ausência de efeito: a remoção pode ter acontecido (fsync da pasta falho depois do unlinkat, ou queda entre o DDL e o retorno); a abertura seguinte relê o estado e não repete o evento." ADR-0010, residual: o mesmo caso, com o aceite do Narciso, como na 3.8, S-1, item 5.
+4. **Portão.** Não bloqueia o commit do G7d nem o resto do passo 7. Bloqueia o fechamento da fatia: o passo 13 não fecha sem os dois textos e o aceite do Narciso. Como a NL-3.1d não entra na `onda-3` sem o passo 13, a publicação já fica coberta, sem portão próprio.
+
+**B (técnica): código do `Erro` por parâmetro em `src/foundation/sql/validacao.cpp`.** Conferido em `a972cb9`: `erro(std::string codigo, ...)` é do namespace anônimo do arquivo e tem 8 chamadas, todas com literal. O `codigoParaOLog` (`registro_da_migracao.cpp`) só filtra o formato (`[a-z0-9._]`, até 64), não o vocabulário: um código montado com dado em dígitos passaria. Destino: passo 13, uma linha no `AUDITORIAS.md` com a conferência "todo código de `Erro` que chega ao `codigoParaOLog` nasce de literal no código", sobre os sítios que alimentam os eventos `migracao.fim`, `migracao.recusa` e `migracao.limpeza`, e reconfirmada no checklist de publicação do rito da NF-17 antes de cada versão que toque apagar dado ou schema. Portão: o rito da NF-17 que já existe; nenhum script novo, nenhum teste novo. Não bloqueia o G7d nem a fatia; bloqueia a publicação a terceiros se aparecer código não literal.
+
+**C (técnica, L-17): gêmeos para a onda de atomização (W9A).** Não entram no passo 7: cada unificação cruza arquivos fechados por outras partes ou camadas. O main põe no `TODO.md` o item do relatório desta decisão, com o ID que ele atribuir.
+
 ## 4. Parte 7c (Mid): as cópias vencidas e só na abertura
 
 ### 4.1 Arquivos
