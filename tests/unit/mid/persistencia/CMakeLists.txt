@@ -138,7 +138,9 @@ foreach(nome IN ITEMS
     fonteDeTempoDevolve16Bytes
     valoresDaChaveTiradosDaLinha
     familiaPelaVersao
-    dadosDaTrocaComInstanteDoServidor)
+    dadosDaTrocaComInstanteDoServidor
+    trocaSoComOLiteralDoPar
+    esperaDoRenameViraTrocaOcupada)
     nl_registra_teste_qt(NAME mid.persistencia.adaptadores.${nome} COMMAND tst_adaptadores_copia ${nome})
     set_tests_properties(mid.persistencia.adaptadores.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
@@ -180,6 +182,12 @@ foreach(nome IN ITEMS
     marcaDiferenteAntesDaTrocaNaoTroca
     bancoRealTrocadoAntesDaTrocaNaoTroca
     dadosDaTrocaGravadosNaMarca
+    trocaUsaOLiteralDoPar
+    trocaDivergenteNaoApaga
+    conferenciaPosTrocaDivergenteRetemOAnterior
+    conferenciaPosTrocaAprovadaGravaOResultado
+    leituraDoPosTrocaFalhaSemResultado
+    erroNaTrocaReleOEstado
     geracaoUsaOCatalogoDoNDoBanco
     anteriorConhecidoForaDaCopia
     conferenciaAoVivoDivergenteNaoTroca

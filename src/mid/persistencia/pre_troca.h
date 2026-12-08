@@ -26,6 +26,12 @@ struct DadosDoPasso2 {
 [[nodiscard]] Resultado<void> conferirRealComoNoPasso2(OperacoesDaMigracao& operacoes, const QByteArray& bancoDoPasso2,
                                                        int versaoK, const CatalogoDeCopia& produto);
 
+/// Conferência de antes do RENAME (NL-3.1d, 6c3, emenda E7b): compõe, nesta ordem, a posse das travas, a marca do temporário e o
+/// real (conferirRealComoNoPasso2). Só leitura; o primeiro erro sai na hora. Chamadores: preTroca e trocar, uma composição só.
+[[nodiscard]] Resultado<void> conferenciaDeAntesDoRename(OperacoesDaMigracao& operacoes, const BancoDeTrabalho& banco,
+                                                         const DadosDoPasso2& passo2, int versaoK,
+                                                         const CatalogoDeCopia& produto);
+
 /// Passo 11 (NL-3.1d, 6c2): confere a cópia, a posse das travas, a marca e o real, nesta ordem, e grava os dados da troca na
 /// marca do temporário. Nenhum DDL no banco real. O primeiro erro sai na hora.
 [[nodiscard]] Resultado<void> preTroca(OperacoesDaMigracao& operacoes, const BancoDeTrabalho& banco,

@@ -35,6 +35,16 @@ namespace nl::mid::persistencia {
 /// declarado (NL-3.1d, 6c1, DA-3.1d.7). Compara só o texto: prova do par e do lugar é a conferência da troca (6c3).
 [[nodiscard]] bool ehDdlDoReal(const nl::foundation::sql::Ddl& ddl, const CatalogoDeCopia& produto);
 
+/// Átomo puro da troca no real (NL-3.1d, 6c3, DA-3.1d.7): o RENAME tem de ser exatamente o literal do par, lugar e banco
+/// declarados no catálogo (sql::literalDaTroca). Qualquer outro DDL recusa com migracao.ddl_fora_da_lista (esboço do R).
+[[nodiscard]] Resultado<void> renomearConferido(const nl::foundation::sql::Ddl& renomear, nl::foundation::sql::ParVersoes par,
+                                                nl::foundation::sql::LugarAnterior lugar,
+                                                nl::foundation::sql::BancoDeTrabalho banco, const CatalogoDeCopia& produto);
+
+/// Átomo puro (NL-3.1d, 6c3): troca sql.espera_esgotada por migracao.troca_ocupada e devolve o outro erro como veio (esboço do R
+/// devolve o erro como veio em todos os casos).
+[[nodiscard]] nl::base::Erro erroDaTroca(const nl::base::Erro& erro);
+
 /// As n primeiras migrações embutidas, para migrarAsPrimeiras. n além da lista recusa com copia.schema_mais_novo (um
 /// first() além do tamanho de um std::span é comportamento indefinido, por isso a checagem é antes).
 [[nodiscard]] std::expected<std::span<const nl::foundation::sql::MigracaoEmbutida>, nl::base::Erro>

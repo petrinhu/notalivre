@@ -47,6 +47,7 @@
 #include "banco_temporario.h"
 #include "nl/mid/persistencia/migracao_banco.h"
 #include "restauracao.h"
+#include "retencao.h"
 
 #include <stdexcept>
 
@@ -477,6 +478,7 @@ class FalsaOperacoes;
 class SessaoLeituraFalsa final : public mid::SessaoDeLeitura {
 public:
     SessaoLeituraFalsa(FalsaOperacoes& falsa, mid::BancoReservado banco) : falsa_(falsa), banco_(banco) {}
+    ~SessaoLeituraFalsa() override;   // definido depois de FalsaOperacoes: subtrai das sessões abertas
     mid::Resultado<QByteArray> bancoDaSessao() override;
     mid::Resultado<Linhas> lerPagina(const mid::EntradaDeCopia& entrada, const std::optional<Linha>& aposChave) override;
 
@@ -489,6 +491,7 @@ private:
 class SessaoEscritaFalsa final : public mid::SessaoDeEscrita {
 public:
     SessaoEscritaFalsa(FalsaOperacoes& falsa, mid::BancoReservado banco) : falsa_(falsa), banco_(banco) {}
+    ~SessaoEscritaFalsa() override;   // definido depois de FalsaOperacoes: subtrai das sessões abertas
     mid::Resultado<QByteArray> bancoDaSessao() override;
     mid::Resultado<void> criarMarca(const QByteArray& valor) override;
     mid::Resultado<void> migrarAsPrimeiras(std::size_t quantidade) override;
@@ -535,10 +538,21 @@ class FalsaOperacoes final : public mid::FonteDeTempo,
                              public mid::EstadoDoReal,
                              public mid::VersoesDosCofres,
                              public mid::PosseDasTravas,
-                             public mid::TrocaNoTemporario {
+                             public mid::TrocaNoTemporario,
+                             public mid::TrocaNoReal {
 public:
     QStringList diario;
     QByteArray conexao = QByteArray("notalivre_produto");
+    // Troca no real (NL-3.1d, 6c3): ganchos de cada passo, opt-in; o padrão é o caminho feliz. Os de depois da gravação só
+    // valem depois de um troca:gravar: no diário.
+    bool trocaSemEfeito = false;                 // grava real:troca: e não muda o real
+    bool trocaSemMarca = false;                  // muda tudo, menos a marca do temporário
+    bool trocaFalhaDepoisDoEfeito = false;       // aplica a troca e devolve a falha real:troca
+    bool releituraFalhaDepoisDaTroca = false;    // depois de real:troca:, lerMigracoesOrigem falha
+    bool conexaoMudaDepoisDaGravacao = false;    // depois de troca:gravar:, bancoDaConexaoReal devolve outro nome
+    bool marcaMudaDepoisDaGravacao = false;      // depois de troca:gravar:, o valor da marca do temporário muda
+    int sessoesAbertas = 0;                      // leituras e escritas abertas: a troca recusa com sessão aberta (decisão 6)
+    bool emLeituraConsistente = false;           // transação de origem em curso: a troca também recusa
     // Pré-troca (NL-3.1d, 6c2): posse de cada trava; e os dois ganchos que mudam o real depois de ponto:P5 (só a pré-troca os vê).
     bool posseDaBase = true;
     bool posseDoRestauro = true;
@@ -629,6 +643,10 @@ public:
         if (conexaoMudaDepoisDeP5 && diario.contains(QStringLiteral("ponto:P5"))) {
             return QByteArray("notalivre_produto_trocado");
         }
+        // Gancho da troca (6c3): o banco da conexão muda depois da gravação dos dados da troca.
+        if (conexaoMudaDepoisDaGravacao && gravouDadosDaTroca()) {
+            return QByteArray("notalivre_produto_trocado");
+        }
         return conexao;
     }
 
@@ -687,7 +705,9 @@ public:
     mid::Resultado<void> leituraConsistente(const std::function<mid::Resultado<void>()>& corpo) override
     {
         diario.append("origem:transacao:inicio");
+        emLeituraConsistente = true;
         auto resultado = corpo();
+        emLeituraConsistente = false;
         diario.append("origem:transacao:fim");
         return resultado;
     }
@@ -705,6 +725,10 @@ public:
     mid::Resultado<std::vector<sql::LinhaMigracaoBanco>> lerMigracoesOrigem() override
     {
         diario.append("origem:migracoes");
+        // Gancho da troca (6c3): a releitura depois de real:troca: falha (a troca pode ter acontecido; a conferência é incerta).
+        if (releituraFalhaDepoisDaTroca && temEntradaComPrefixo(QStringLiteral("real:troca:"))) {
+            return std::unexpected(falsoErro("origem:migracoes"));
+        }
         std::vector<sql::LinhaMigracaoBanco> linhas;
         const Tabela* migracoes = tabelaOrigem("nl_migracao");
         if (migracoes == nullptr) {
@@ -798,8 +822,97 @@ public:
         (*alvo)[5] = sql::Valor(sql::Nulo{});
         (*alvo)[6] = sql::Valor(nome.toUtf8());
         (*alvo)[7] = sql::Valor(sql::Nulo{});
+        // Gancho da troca (6c3, emenda E7b): a marca muda depois da gravação; a conferência de antes do RENAME a acha.
+        if (marcaMudaDepoisDaGravacao) {
+            marca->linhas.first()[1] = sql::Valor(QByteArray(mid::kTamanhoDaMarca, 'X'));
+        }
         return {};
     }
+
+    // TrocaNoReal (NL-3.1d, 6c3). Ordem fixa: grava real:troca: no diário, depois confere sessão e falha, depois aplica.
+    mid::Resultado<void> executarTroca(const sql::Ddl& renomear, sql::ParVersoes, sql::LugarAnterior lugar,
+                                       sql::BancoDeTrabalho banco) override
+    {
+        diario << QStringLiteral("real:troca:") + QString::fromUtf8(renomear.texto());
+        if (sessoesAbertas > 0 || emLeituraConsistente) {
+            return std::unexpected(erroComCodigo("teste.sessao_aberta_na_troca"));
+        }
+        if (falha(QStringLiteral("real:troca"))) {
+            return std::unexpected(falsoErro("real:troca"));
+        }
+        if (trocaSemEfeito) {
+            return {};
+        }
+        aplicarTroca(lugar, banco, !trocaSemMarca);
+        if (trocaFalhaDepoisDoEfeito) {
+            return std::unexpected(falsoErro("real:troca"));
+        }
+        return {};
+    }
+
+    mid::Resultado<void> gravarResultadoPosTroca(sql::LugarAnterior lugar, mid::ResultadoPosTroca resultado) override
+    {
+        const bool primeiro = lugar == sql::LugarAnterior::Primeiro;
+        const bool aprovada = resultado == mid::ResultadoPosTroca::Aprovada;
+        diario << QStringLiteral("real:resultado:") + (primeiro ? QStringLiteral("primeiro") : QStringLiteral("segundo")) + QStringLiteral(":")
+                      + (aprovada ? QStringLiteral("aprovada") : QStringLiteral("retido"));
+        if (falha(QStringLiteral("real:resultado"))) {
+            return std::unexpected(falsoErro("real:resultado"));
+        }
+        std::optional<sql::Linhas>& marca = primeiro ? marcaPrimeiro : marcaSegundo;
+        if (marca && !marca->empty()) {
+            (*marca)[0][5] = sql::Valor(qint64(aprovada ? 1 : 2));
+        }
+        return {};
+    }
+
+    // Aplica o RENAME no mundo: as tabelas do real sem prefixo de anterior ganham o do lugar; as do temporário do banco pedido
+    // vão para o real; a marca vira a do lugar (marcaPrimeiro ou marcaSegundo). Com comMarca falso, a marca fica no temporário.
+    void aplicarTroca(sql::LugarAnterior lugar, sql::BancoDeTrabalho banco, bool comMarca)
+    {
+        const bool primeiro = lugar == sql::LugarAnterior::Primeiro;
+        const QByteArray prefixo = primeiro ? QByteArray("nl_ant_") : QByteArray("nl_ant2_");
+        for (Tabela& tabela : origem) {
+            if (!tabela.descricao.nome.startsWith("nl_ant")) {
+                tabela.descricao.nome = prefixo + tabela.descricao.nome;
+            }
+        }
+        std::optional<TemporarioFalso>& do_banco = tempDe(banco == sql::BancoDeTrabalho::Segundo ? mid::BancoReservado::Segundo
+                                                                                                 : mid::BancoReservado::Primeiro);
+        if (!do_banco) {
+            return;
+        }
+        std::vector<Tabela> mover;
+        std::vector<Tabela> ficam;
+        for (const Tabela& tabela : do_banco->tabelas) {
+            const bool eMarca = tabela.descricao.nome == QByteArray(NL_TABELA_DA_MARCA);
+            (eMarca && !comMarca ? ficam : mover).push_back(tabela);
+        }
+        for (const Tabela& tabela : mover) {
+            if (tabela.descricao.nome == QByteArray(NL_TABELA_DA_MARCA)) {
+                Tabela noReal = tabela;
+                noReal.descricao.nome = prefixo + QByteArray("marca");
+                origem.push_back(noReal);
+                (primeiro ? marcaPrimeiro : marcaSegundo) = tabela.linhas;
+            } else {
+                origem.push_back(tabela);
+            }
+        }
+        do_banco->tabelas = ficam;
+    }
+
+    // Diário: houve algum evento com esse prefixo; e a gravação dos dados da troca (ganchos de depois da gravação).
+    bool temEntradaComPrefixo(const QString& prefixo) const
+    {
+        for (const QString& evento : diario) {
+            if (evento.startsWith(prefixo)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool gravouDadosDaTroca() const { return temEntradaComPrefixo(QStringLiteral("troca:gravar:")); }
 
     mid::Resultado<qint64> contarLinhas(const mid::EntradaDeCopia& entrada) override
     {
@@ -855,6 +968,7 @@ public:
             return std::unexpected(falsoErro(segundo ? "leitura2:abrir" : "leitura:abrir"));
         }
         std::unique_ptr<mid::SessaoDeLeitura> sessao = std::make_unique<SessaoLeituraFalsa>(*this, banco);
+        ++sessoesAbertas;   // NL-3.1d, 6c3: o destrutor da sessão subtrai (decisão 6)
         return sessao;
     }
 
@@ -901,6 +1015,7 @@ public:
             return std::unexpected(falsoErro(segundo ? "sessao2:abrir" : "sessao:abrir"));
         }
         std::unique_ptr<mid::SessaoDeEscrita> sessao = std::make_unique<SessaoEscritaFalsa>(*this, banco);
+        ++sessoesAbertas;   // NL-3.1d, 6c3: o destrutor da sessão subtrai (decisão 6)
         return sessao;
     }
 
@@ -1021,6 +1136,10 @@ public:
         std::unreachable();
     }
 };
+
+// Fechar uma sessão a tira da contagem (NL-3.1d, 6c3, decisão 6): a troca só roda com a contagem zerada.
+SessaoLeituraFalsa::~SessaoLeituraFalsa() { --falsa_.sessoesAbertas; }
+SessaoEscritaFalsa::~SessaoEscritaFalsa() { --falsa_.sessoesAbertas; }
 
 mid::Resultado<QByteArray> SessaoLeituraFalsa::bancoDaSessao()
 {

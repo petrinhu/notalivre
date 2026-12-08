@@ -25,7 +25,8 @@ add_library(nl_mid_persistencia STATIC
     conferencia_ao_vivo.cpp
     preservacao_do_temporario.cpp
     comparacao_de_linhas.cpp
-    pre_troca.cpp)
+    pre_troca.cpp
+    troca_do_banco.cpp)
 target_include_directories(nl_mid_persistencia PUBLIC ${CMAKE_SOURCE_DIR}/src/mid/include)
 target_link_libraries(nl_mid_persistencia PUBLIC nl_foundation_base nl_foundation_sql nl_foundation_pkcs12)
 target_link_libraries(nl_mid_persistencia PRIVATE nl_warnings)

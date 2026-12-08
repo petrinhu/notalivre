@@ -308,4 +308,18 @@ QByteArray familiaPelaVersao(const QByteArray& versao)
     return versao.contains("MariaDB") ? QByteArray("MariaDB") : QByteArray("MySQL");
 }
 
+// Átomo da troca (NL-3.1d, 6c3). Esboço do R: aceita qualquer RENAME; o G6c3 põe a comparação com sql::literalDaTroca.
+Resultado<void> renomearConferido(const nl::foundation::sql::Ddl&, nl::foundation::sql::ParVersoes,
+                                  nl::foundation::sql::LugarAnterior, nl::foundation::sql::BancoDeTrabalho,
+                                  const CatalogoDeCopia&)
+{
+    return {};
+}
+
+// Átomo da troca (NL-3.1d, 6c3). Esboço do R: devolve o erro como veio; o G6c3 troca sql.espera_esgotada.
+nl::base::Erro erroDaTroca(const nl::base::Erro& erro)
+{
+    return erro;
+}
+
 } // namespace nl::mid::persistencia

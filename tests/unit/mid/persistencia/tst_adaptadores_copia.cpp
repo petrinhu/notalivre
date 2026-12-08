@@ -78,6 +78,8 @@ private slots:
     void ehDdlDoTemporarioAceitaSoOsLiterais();
     void ehDdlDoTemporarioAceitaSoOsLiterais_data();
     void ehDdlDoRealAceitaSoOsLiterais();
+    void trocaSoComOLiteralDoPar();
+    void esperaDoRenameViraTrocaOcupada();
     void primeirasEmbutidasRecusaAlemDoSchema();
     void marcaDoLeitorSoAceitaDezesseisBytes();
     void marcaDoLeitorSoAceitaDezesseisBytes_data();
@@ -281,6 +283,42 @@ void TstAdaptadoresCopia::ehDdlDoRealAceitaSoOsLiterais()
         resposta.append(mid::ehDdlDoReal(ddl, produto) ? "sim" : "nao");
     }
     QCOMPARE(resposta, QByteArray("sim sim sim nao nao nao nao nao"));
+}
+
+void TstAdaptadoresCopia::trocaSoComOLiteralDoPar()
+{
+    // Catálogo de S12 (par 1 a 2). Quatro casos da troca, em ordem: o literal exato do par no lugar 1 e banco 1; um DROP do
+    // anterior (não é RENAME); o literal do lugar 2 com a chave do lugar 1; o literal de S12 com a chave do par (2, 3), que
+    // devolve copia.par_fora_do_catalogo. Uma resposta juntada numa QCOMPARE só.
+    const mid::CatalogoDeCopia produto = catalogoDeTeste();
+    const auto veredicto = [&produto](const sql::Ddl& ddl, sql::ParVersoes par, sql::LugarAnterior lugar,
+                                      sql::BancoDeTrabalho banco) -> const char* {
+        return mid::renomearConferido(ddl, par, lugar, banco, produto).has_value() ? "sim" : "nao";
+    };
+    const sql::ParVersoes par12{1, 2};
+    const char* partes[] = {
+        veredicto(produto.trocas[0].renomear, par12, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Primeiro),
+        veredicto(produto.dropsDoAnterior[0].apagar[0], par12, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Primeiro),
+        veredicto(produto.trocas[2].renomear, par12, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Primeiro),
+        veredicto(produto.trocas[0].renomear, sql::ParVersoes{2, 3}, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Primeiro),
+    };
+    QByteArray resposta;
+    for (const char* parte : partes) {
+        if (!resposta.isEmpty()) {
+            resposta.append(' ');
+        }
+        resposta.append(parte);
+    }
+    QCOMPARE(resposta, QByteArray("sim nao nao nao"));
+}
+
+void TstAdaptadoresCopia::esperaDoRenameViraTrocaOcupada()
+{
+    // A espera esgotada do RENAME vira migracao.troca_ocupada; qualquer outro erro sai como veio. Códigos juntados numa QCOMPARE só.
+    const nl::base::Erro esgotada{"sql.espera_esgotada", std::nullopt, "espera esgotada"};
+    const nl::base::Erro execucao{"sql.execucao", std::nullopt, "falha de execução"};
+    const std::string resposta = mid::erroDaTroca(esgotada).codigo() + " " + mid::erroDaTroca(execucao).codigo();
+    QCOMPARE(QByteArray::fromStdString(resposta), QByteArray("migracao.troca_ocupada sql.execucao"));
 }
 
 void TstAdaptadoresCopia::primeirasEmbutidasRecusaAlemDoSchema()

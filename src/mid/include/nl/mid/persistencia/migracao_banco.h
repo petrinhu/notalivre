@@ -86,8 +86,24 @@ public:
                                                              const DadosDaTroca& dados) = 0;
 };
 
-/// Operações da migração: as seis frentes de hoje, mais o estado real, os cofres e as frentes da pré-troca (6c2), por
-/// referência.
+/// Frente da troca no banco real (NL-3.1d, 6c3, passos 12 e 14): o único DDL no real é o RENAME do catálogo, conferido contra o
+/// literal do par, e a gravação do resultado da pós-troca na marca do anterior. `ResultadoPosTroca` é definido em retencao.h
+/// (privado); o público só a declara (NF-02, decisão do CTO de 08/12/2026, opção b).
+enum class ResultadoPosTroca;
+
+class TrocaNoReal {
+public:
+    virtual ~TrocaNoReal() = default;
+    [[nodiscard]] virtual Resultado<void> executarTroca(const nl::foundation::sql::Ddl& renomear,
+                                                        nl::foundation::sql::ParVersoes par,
+                                                        nl::foundation::sql::LugarAnterior lugar,
+                                                        nl::foundation::sql::BancoDeTrabalho banco) = 0;
+    [[nodiscard]] virtual Resultado<void> gravarResultadoPosTroca(nl::foundation::sql::LugarAnterior lugar,
+                                                                  ResultadoPosTroca resultado) = 0;
+};
+
+/// Operações da migração: as seis frentes de hoje, mais o estado real, os cofres, as frentes da pré-troca (6c2) e a troca
+/// no real (6c3), por referência.
 struct OperacoesDaMigracao {
     FonteDeTempo& tempo;
     ConexaoDoBancoReal& conexao;
@@ -99,6 +115,7 @@ struct OperacoesDaMigracao {
     VersoesDosCofres& cofres;
     PosseDasTravas& posse;
     TrocaNoTemporario& trocaNoTemporario;
+    TrocaNoReal& trocaNoReal;
 };
 
 /// Recusa com o instante de vencimento, que não cabe no Erro (molde de LugaresOcupados do passo 3).
@@ -107,7 +124,12 @@ struct RecusaDaMigracao {
     std::optional<qint64> esperaAteSegundosUtc;
 };
 
-enum class ResultadoDaMigracao { NadaAMigrar, Migrado };
+/// `MigradoComAnteriorRetido` é sucesso com aviso (decisão 9 do CTO, 6c3): a troca não se desfaz; o original fica retido.
+enum class ResultadoDaMigracao { NadaAMigrar, Migrado, MigradoComAnteriorRetido };
+
+/// Aviso do resultado (NL-3.1d, 6c3, decisão 9): só o terceiro valor tem aviso, `migracao.anterior_divergente`. A interface e a
+/// CLI leem este aviso; o texto fixo fica no código da troca.
+[[nodiscard]] std::optional<nl::base::Erro> avisoDaMigracao(ResultadoDaMigracao resultado);
 
 /// Migração até o catálogo da versão k (passos 1 a 5 da seção 1 do plano). N é produto.migracoes.size().
 [[nodiscard]] std::expected<ResultadoDaMigracao, RecusaDaMigracao> migrarBanco(

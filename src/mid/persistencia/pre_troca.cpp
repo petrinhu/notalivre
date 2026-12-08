@@ -121,20 +121,28 @@ Resultado<void> conferirRealComoNoPasso2(OperacoesDaMigracao& operacoes, const Q
     return conferirVersaoDoReal(operacoes, versaoK, passo2);
 }
 
-Resultado<void> preTroca(OperacoesDaMigracao& operacoes, const BancoDeTrabalho& banco, const CopiaGerada& copia,
-                         const PlanoDaMigracao& plano, const QByteArray& bancoDoPasso2, const CatalogoDeCopia& produto)
+// Composição de antes do RENAME (6c3, emenda E7b): posse, marca e real, uma leitura só; não grava nada.
+Resultado<void> conferenciaDeAntesDoRename(OperacoesDaMigracao& operacoes, const BancoDeTrabalho& banco,
+                                           const DadosDoPasso2& passo2, int versaoK, const CatalogoDeCopia& produto)
 {
-    if (auto conferida = conferirCopiaNaPasta(operacoes.arquivos, copia); !conferida) {
-        return std::unexpected(conferida.error());
-    }
     if (auto posse = conferirPosseDasTravas(operacoes.posse); !posse) {
         return std::unexpected(posse.error());
     }
     if (auto marca = conferirMarcaDoTemporario(operacoes.trocaNoTemporario, banco); !marca) {
         return std::unexpected(marca.error());
     }
-    if (auto real = conferirRealComoNoPasso2(operacoes, bancoDoPasso2, plano.par.versaoAnterior, produto); !real) {
-        return std::unexpected(real.error());
+    return conferirRealComoNoPasso2(operacoes, passo2.banco, versaoK, produto);
+}
+
+Resultado<void> preTroca(OperacoesDaMigracao& operacoes, const BancoDeTrabalho& banco, const CopiaGerada& copia,
+                         const PlanoDaMigracao& plano, const QByteArray& bancoDoPasso2, const CatalogoDeCopia& produto)
+{
+    if (auto conferida = conferirCopiaNaPasta(operacoes.arquivos, copia); !conferida) {
+        return std::unexpected(conferida.error());
+    }
+    const DadosDoPasso2 passo2{produto, bancoDoPasso2};
+    if (auto antes = conferenciaDeAntesDoRename(operacoes, banco, passo2, plano.par.versaoAnterior, produto); !antes) {
+        return std::unexpected(antes.error());
     }
     const DadosDaTroca dados{bancoDoPasso2, plano.par.versaoAnterior, plano.par.versaoNova, copia.nome};
     return gravarDadosDaTroca(operacoes.trocaNoTemporario, banco, dados);
