@@ -469,6 +469,7 @@ void TstRetencaoAbertura::prazoDaCopiaNaAbertura_data()
     // 8b (ordem 3.3, emenda 14): a guarda da remoção confere posse e banco antes de cada removerCopia.
     QTest::newRow("posse_caida_nao_remove") << QByteArray("posse_caida_nao_remove") << QStringLiteral("migracao.trava_perdida");
     QTest::newRow("banco_trocado_nao_remove") << QByteArray("banco_trocado_nao_remove") << QStringLiteral("migracao.banco_trocado");
+    QTest::newRow("banco_trocado_entre_remocoes") << QByteArray("banco_trocado_entre_remocoes") << QStringLiteral("migracao.banco_trocado");
 }
 
 void TstRetencaoAbertura::prazoDaCopiaNaAbertura()
@@ -529,6 +530,11 @@ void TstRetencaoAbertura::prazoDaCopiaNaAbertura()
     } else if (caso == "banco_trocado_nao_remove") {
         plantaCopia(m, nomeDeCopiaEm(localEm(68 * kDia), 0x1111111111111111ULL));
         m.ops.conexaoMudaDepoisDaListagem = true;
+    } else if (caso == "banco_trocado_entre_remocoes") {
+        // Duas cópias vencidas: a guarda tem de conferir o banco antes de cada remoção, não só antes do laço (8b2).
+        plantaCopia(m, nomeDeCopiaEm(localEm(68 * kDia), 0x1111111111111111ULL));
+        plantaCopia(m, nomeDeCopiaEm(localEm(68 * kDia), 0x2222222222222222ULL));
+        m.ops.conexaoMudaDepoisDoPrimeiroRemover = true;
     }
     m.ops.agoraSegundosUtc = servidor;
     m.ops.agoraLocal = local;
@@ -548,6 +554,9 @@ void TstRetencaoAbertura::prazoDaCopiaNaAbertura()
     }
     if (esperado.startsWith(QStringLiteral("removidas=0")) || esperado.startsWith(QStringLiteral("teste."))) {
         QCOMPARE(contagemDe(m.ops.diario, QStringLiteral("arquivo:remover:")), 0);
+    }
+    if (caso == "banco_trocado_entre_remocoes") {
+        QCOMPARE(contagemDe(m.ops.diario, QStringLiteral("arquivo:remover:")), 1);
     }
     if (caso == "posse_caida_nao_remove" || caso == "banco_trocado_nao_remove") {
         QCOMPARE(contagemDe(m.ops.diario, QStringLiteral("arquivo:remover:")), 0);

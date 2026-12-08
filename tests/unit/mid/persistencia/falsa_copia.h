@@ -593,6 +593,8 @@ public:
     bool conexaoMudaDepoisDoPrimeiroDrop = false;
     // Gancho do 8b (opt-in, desligado por padrão): depois da primeira listagem de cópias, bancoDaConexaoReal devolve outro nome.
     bool conexaoMudaDepoisDaListagem = false;
+    // Gancho do 8b2 (opt-in): depois do primeiro arquivo:remover, bancoDaConexaoReal devolve outro nome.
+    bool conexaoMudaDepoisDoPrimeiroRemover = false;
     // Gancho do R7b3 (opt-in, desligado por padrão): logo depois do primeiro DROP do real entrar no diário, a cópia citada pela
     // marca do lugar (com ou sem R) sai do mapa `arquivos`, como se alguém a tivesse apagado da pasta.
     bool copiaSomeDepoisDoPrimeiroDrop = false;
@@ -688,6 +690,9 @@ public:
             return QByteArray("outro_banco");
         }
         if (conexaoMudaDepoisDaListagem && temEntradaComPrefixo(QStringLiteral("arquivo:listar"))) {
+            return QByteArray("outro_banco");
+        }
+        if (conexaoMudaDepoisDoPrimeiroRemover && temEntradaComPrefixo(QStringLiteral("arquivo:remover:"))) {
             return QByteArray("outro_banco");
         }
         return conexao;
