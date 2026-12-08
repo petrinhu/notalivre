@@ -83,27 +83,6 @@ Erro erroMarcaInvalida()
     return erro("copia.marca_invalida", "o valor da marca da restauração não tem o tamanho do contrato");
 }
 
-// Catálogo como a Foundation o confere: a entrada fixa de cada tabela, na ordem de restauração.
-std::vector<EntradaCatalogo> entradasDoCatalogo(const CatalogoDeCopia& catalogo)
-{
-    std::vector<EntradaCatalogo> entradas;
-    entradas.reserve(catalogo.tabelas.size());
-    for (const EntradaDeCopia& tabela : catalogo.tabelas) {
-        entradas.push_back(tabela.catalogo);
-    }
-    return entradas;
-}
-
-std::vector<QByteArray> nomesDasTabelas(const CatalogoDeCopia& catalogo)
-{
-    std::vector<QByteArray> nomes;
-    nomes.reserve(catalogo.tabelas.size());
-    for (const EntradaDeCopia& tabela : catalogo.tabelas) {
-        nomes.push_back(tabela.catalogo.tabela.toByteArray());
-    }
-    return nomes;
-}
-
 std::vector<ColunaCopia> colunasDaEntrada(const EntradaDeCopia& entrada)
 {
     std::vector<ColunaCopia> colunas;

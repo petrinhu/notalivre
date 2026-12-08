@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-// Testes de integração da cópia no banco (NL-3.1c, passos 5b2 e 5b3, DA-3.1c.58, .60 e .61): 16 slots, um por comportamento,
+// Testes de integração da cópia no banco (NL-3.1c, passos 5b2 e 5b3, DA-3.1c.58, .60 e .61): 18 slots (NL-3.1d, 6a3: 2 do estado real), um por comportamento,
 // contra o servidor do par. Todo slot conecta pela conta do produto (8 privilégios), cria e apaga o banco real
 // notalivre_teste_copia e o reservado notalivre_restauro, e guarda as cópias numa pasta temporária em /var/tmp.
 // Cada processo (um slot) imprime uma linha NL-TLS: a primeira conexão do processo; as outras não imprimem, porque o
@@ -9,6 +9,8 @@
 // No R, os adaptadores do temporário e a trava nl_restauro são esboços que devolvem copia.nao_implementado.
 
 #include "ambiente_banco.h"
+#include "banco_temporario.h"
+#include "entrada_do_estado.h"
 #include "impressao_banco.h"
 #include "registro_conector.h"
 
@@ -23,11 +25,13 @@
 #include <nl/foundation/sql/parametro.h>
 #include <nl/mid/persistencia/catalogo_copia_produto.h>
 #include <nl/mid/persistencia/copia_seguranca.h>
+#include <nl/mid/persistencia/migracao_banco.h>
 #include <nl/mid/persistencia/operacoes_copia_banco.h>
 #include <nl/mid/persistencia/pasta_copias.h>
 
 #include <mysql.h>
 
+#include <array>
 #include <QByteArray>
 #include <QDate>
 #include <QDir>
@@ -597,7 +601,77 @@ private slots:
     void copiaGrandeMedida();
     void sessaoDoTemporarioConfereOBancoAoAbrir();
     void restoSemDropDatabase();
+    void estadoDoRealLidoPeloServidor();
+    void instanteDaTrocaLidoComoInteiro();
 };
+
+// Marca do anterior no banco de teste, gravada pelo SQL literal da própria prova (6a3): nl_ant_marca com as seis colunas do
+// SELECT do adaptador. Usada só pelos dois slots do estado real.
+static bool criarMarcaDoAnterior(sql::Executor& real)
+{
+    return real.executarDdl(sql::Ddl::de("CREATE TABLE nl_ant_marca (dona VARBINARY(64) NULL, versao_anterior INT NULL, "
+                                         "versao_nova INT NULL, troca_em DATETIME NULL, nome_da_copia VARBINARY(255) NULL, "
+                                         "resultado_pos_troca INT NULL) ENGINE=InnoDB"))
+        .has_value();
+}
+
+void TesteCopiaBanco::estadoDoRealLidoPeloServidor()
+{
+    const auto a = arranjoDoSlot("estadoDoRealLidoPeloServidor");
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    Cenario cenario;
+    montarCenario(a, "estadoDoRealLidoPeloServidor", cenario);
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
+    QVERIFY2(criarMarcaDoAnterior(*cenario.real), "a nl_ant_marca de teste devia ser criada");
+    const std::array parametros{sql::Parametro::inteiro(1), sql::Parametro::bytes(QByteArray(16, 'M')),
+                                sql::Parametro::bytes("notalivre_produto"), sql::Parametro::inteiro(1),
+                                sql::Parametro::inteiro(2), sql::Parametro::bytes("copia_teste"), sql::Parametro::inteiro(1)};
+    const auto inserida = cenario.real->executar(
+        sql::Consulta::de("INSERT INTO nl_ant_marca (id, valor, dona, versao_anterior, versao_nova, troca_em, nome_da_copia, "
+                          "resultado_pos_troca) VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?)"),
+        parametros);
+    QVERIFY2(inserida.has_value() && *inserida == 1, "a linha de marca devia entrar");
+
+    auto estado = mid::estadoDoRealSobre(*cenario.real);
+    const auto linhas = estado->lerMarca(sql::LugarAnterior::Primeiro);
+    QVERIFY2(linhas.has_value(), situacao(linhas).constData());
+    const auto marca = mid::marcaDaLinha(*linhas);
+    QVERIFY2(marca.has_value() && marca->has_value(), "a marca devia ser lida por forma");
+    const mid::MarcaDoAnterior& m = **marca;
+    const auto agora = estado->agoraDoServidor();
+    QVERIFY2(agora.has_value(), situacao(agora).constData());
+    const bool recente = agora.value() - m.troca->segundosUtc >= 0 && agora.value() - m.troca->segundosUtc <= 300;
+    QCOMPARE(QStringLiteral("%1 %2 %3 %4 %5")
+                 .arg(QString::fromUtf8(*m.dona), QString::number(*m.versaoAnterior), QString::number(*m.versaoNova),
+                      QString::fromUtf8(*m.nomeDaCopia), recente ? QStringLiteral("sim") : QStringLiteral("nao")),
+             QStringLiteral("notalivre_produto 1 2 copia_teste sim"));
+}
+
+void TesteCopiaBanco::instanteDaTrocaLidoComoInteiro()
+{
+    const auto a = arranjoDoSlot("instanteDaTrocaLidoComoInteiro");
+    QVERIFY2(a.falta.isEmpty(), a.falta.constData());
+    Cenario cenario;
+    montarCenario(a, "instanteDaTrocaLidoComoInteiro", cenario);
+    QVERIFY2(cenario.real.has_value(), "a conexão do app com o banco de teste devia estar aberta");
+    QVERIFY2(criarMarcaDoAnterior(*cenario.real), "a nl_ant_marca de teste devia ser criada");
+    // MAKEDATE(1970, 2) é 1970-01-02: 86400 segundos depois da origem (62167219200 é TO_SECONDS de 1970-01-01).
+    const std::array parametros{sql::Parametro::inteiro(1), sql::Parametro::bytes(QByteArray(16, 'M')),
+                                sql::Parametro::bytes("notalivre_produto"), sql::Parametro::inteiro(1),
+                                sql::Parametro::inteiro(2), sql::Parametro::bytes("copia_teste"), sql::Parametro::inteiro(1)};
+    const auto inserida = cenario.real->executar(
+        sql::Consulta::de("INSERT INTO nl_ant_marca (id, valor, dona, versao_anterior, versao_nova, troca_em, nome_da_copia, "
+                          "resultado_pos_troca) VALUES (?, ?, ?, ?, ?, MAKEDATE(1970, 2), ?, ?)"),
+        parametros);
+    QVERIFY2(inserida.has_value() && *inserida == 1, "a linha de marca devia entrar");
+
+    auto estado = mid::estadoDoRealSobre(*cenario.real);
+    const auto linhas = estado->lerMarca(sql::LugarAnterior::Primeiro);
+    QVERIFY2(linhas.has_value(), situacao(linhas).constData());
+    const auto marca = mid::marcaDaLinha(*linhas);
+    QVERIFY2(marca.has_value() && marca->has_value(), "a marca devia ser lida por forma");
+    QCOMPARE(QString::number((**marca).troca->segundosUtc), QStringLiteral("86400"));
+}
 
 void TesteCopiaBanco::initTestCase()
 {

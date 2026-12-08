@@ -152,3 +152,24 @@ foreach(nome IN ITEMS
     nl_registra_teste_qt(NAME mid.persistencia.escrita.${nome} COMMAND tst_escrita_no_banco ${nome})
     set_tests_properties(mid.persistencia.escrita.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
+
+# Migração do banco (NL-3.1d, passo 6a3, ordem seção 4.4): sem servidor, com as frentes falsas. Um teste no CTest por slot,
+# sem vírgula no nome (L-45).
+add_executable(tst_migracao_banco tst_migracao_banco.cpp)
+target_include_directories(tst_migracao_banco PRIVATE ${CMAKE_SOURCE_DIR}/src/mid/persistencia)
+target_link_libraries(tst_migracao_banco PRIVATE Qt6::Core Qt6::Test nl_mid_persistencia nl_foundation_sql nl_warnings)
+
+foreach(nome IN ITEMS
+    semConfirmacaoNaoMigra
+    nomeReservadoRecusadoSemTravar
+    catalogoDoProdutoValidadoAntesDeTudo
+    catalogoDeCopiaDaVersao
+    marcaLidaPorForma
+    instanteDoServidorPorForma
+    cifradaSaiPeloCatalogo
+    estadoDeAntesDecideAntesDaCopia
+    falhaEmCadaPassoDeixaOOriginal
+    travasNaOrdemESoltasNoInverso)
+    nl_registra_teste_qt(NAME mid.persistencia.migracao.${nome} COMMAND tst_migracao_banco ${nome})
+    set_tests_properties(mid.persistencia.migracao.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
+endforeach()

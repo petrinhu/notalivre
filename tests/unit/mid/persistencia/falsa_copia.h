@@ -6,6 +6,10 @@
 
 #pragma once
 
+// Cabeçalho comum (6a3): cada slot usa parte das auxiliares, e o aviso de função não usada não vale aqui.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+
 #include <QBuffer>
 #include <QByteArray>
 #include <QCryptographicHash>
@@ -40,6 +44,7 @@
 #include <nl/mid/persistencia/copia_seguranca.h>
 
 #include "banco_temporario.h"
+#include "nl/mid/persistencia/migracao_banco.h"
 #include "restauracao.h"
 
 #include <stdexcept>
@@ -396,10 +401,53 @@ class FalsaOperacoes final : public mid::FonteDeTempo,
                              public mid::LeituraDaOrigem,
                              public mid::ConsultaDoTemporario,
                              public mid::DdlDoTemporario,
-                             public mid::ArquivosDaCopia {
+                             public mid::ArquivosDaCopia,
+                             public mid::EstadoDoReal,
+                             public mid::VersoesDosCofres {
 public:
     QStringList diario;
     QByteArray conexao = QByteArray("notalivre_produto");
+    // Frentes do 6a3 (ordem 4.2 e 4.4): a marca de cada lugar (vazia = sem linha), o instante do servidor e o cofre.
+    std::optional<nl::foundation::sql::Linhas> marcaPrimeiro;
+    std::optional<nl::foundation::sql::Linhas> marcaSegundo;
+    qint64 agoraSegundosUtc = 0;
+    bool cofreAtrasadoResposta = false;
+    bool cofreIndisponivel = false;
+
+    mid::Resultado<nl::foundation::sql::Linhas> lerMarca(nl::foundation::sql::LugarAnterior lugar) override
+    {
+        const bool primeiro = lugar == nl::foundation::sql::LugarAnterior::Primeiro;
+        const QString ponto = primeiro ? QStringLiteral("estado:marca:primeiro") : QStringLiteral("estado:marca:segundo");
+        diario << ponto;
+        if (falha(ponto)) {
+            return std::unexpected(falsoErro(ponto));
+        }
+        const auto& marca = primeiro ? marcaPrimeiro : marcaSegundo;
+        return marca ? *marca : nl::foundation::sql::Linhas{};
+    }
+
+    mid::Resultado<qint64> agoraDoServidor() override
+    {
+        diario << QStringLiteral("estado:agora");
+        if (falha(QStringLiteral("estado:agora"))) {
+            return std::unexpected(falsoErro("estado:agora"));
+        }
+        return agoraSegundosUtc;
+    }
+
+    mid::Resultado<bool> cofreAtrasado() override
+    {
+        diario << QStringLiteral("cofres:atrasado");
+        if (falha(QStringLiteral("cofres:atrasado"))) {
+            return std::unexpected(falsoErro("cofres:atrasado"));
+        }
+        if (cofreIndisponivel) {
+            return std::unexpected(nl::base::Erro{"cofre.indisponivel", std::nullopt,
+                                                  "a versão dos cofres não está disponível"});
+        }
+        return cofreAtrasadoResposta;
+    }
+
     std::optional<QByteArray> sessaoBanco;
     QByteArray sessaoLeituraBanco = QByteArray(NL_NOME_DO_TEMPORARIO);
     std::vector<Tabela> origem;
@@ -867,6 +915,20 @@ mid::Resultado<void> SaidaFalsa::publicar()
 }
 
 // Estado de um teste: banco real com itens e nl_migracao, duas migrações do binário.
+// Observador falso da migração (6a3): cada ponto chegado vai ao diário como ponto:Pn, na ordem.
+class ObservadorFalso final : public mid::ObservadorDaMigracao {
+public:
+    explicit ObservadorFalso(FalsaOperacoes& ops) : ops_(ops) {}
+
+    void chegou(mid::PontoDaMigracao ponto) noexcept override
+    {
+        ops_.diario << QStringLiteral("ponto:P%1").arg(static_cast<int>(ponto) + 1);
+    }
+
+private:
+    FalsaOperacoes& ops_;
+};
+
 struct Mundo {
     FalsaOperacoes ops;
     mid::CatalogoDeCopia catalogo;
@@ -1001,3 +1063,5 @@ const QStringList kDiarioDeTrocaNaPrimeiraPassada = {
 };
 
 } // namespace
+
+#pragma GCC diagnostic pop

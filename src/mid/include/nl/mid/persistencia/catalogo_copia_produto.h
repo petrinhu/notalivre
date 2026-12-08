@@ -7,12 +7,14 @@
 #ifndef NL_MID_PERSISTENCIA_CATALOGO_COPIA_PRODUTO_H
 #define NL_MID_PERSISTENCIA_CATALOGO_COPIA_PRODUTO_H
 
+#include "nl/base/erro.h"
 #include "nl/foundation/sql/consulta.h"
 #include "nl/foundation/sql/copia_catalogo.h"
 #include "nl/foundation/sql/migracao.h"
 
 #include <QByteArray>
 
+#include <expected>
 #include <vector>
 
 namespace nl::mid::persistencia {
@@ -39,6 +41,20 @@ struct CatalogoDeCopia {
 
 /// Catálogo do produto nesta fatia. A versão do app vem de quem monta o binário, não é fixada aqui.
 [[nodiscard]] CatalogoDeCopia catalogoDoProduto(QByteArray versaoDoApp);
+
+/// Entradas fixas de cada tabela, na ordem de restauração, como a Foundation as confere (NL-3.1d, 6a3, emenda 4.6 item 2).
+std::vector<nl::foundation::sql::EntradaCatalogo> entradasDoCatalogo(const CatalogoDeCopia& catalogo);
+
+/// Nomes das tabelas do catálogo, na ordem de restauração (NL-3.1d, 6a3, emenda 4.6 item 2).
+std::vector<QByteArray> nomesDasTabelas(const CatalogoDeCopia& catalogo);
+
+/// Catálogo da versão k do banco: as tabelas cuja faixa contém k, na ordem do produto, e as k primeiras migrações (DA-3.1d.4).
+/// Erro: "copia.versao_fora_do_catalogo" quando k passa do catálogo; o da Foundation sai como veio.
+[[nodiscard]] std::expected<CatalogoDeCopia, nl::base::Erro> catalogoDeCopiaDaVersao(const CatalogoDeCopia& produto,
+                                                                                    int versao);
+
+/// Valida o catálogo do produto antes de qualquer tomada (DA-3.1d.19): o da Foundation e a chave estrangeira na migração.
+[[nodiscard]] std::expected<void, nl::base::Erro> validarCatalogoDoProduto(const CatalogoDeCopia& produto);
 
 } // namespace nl::mid::persistencia
 
