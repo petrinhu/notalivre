@@ -391,3 +391,20 @@ Revisões: `security-engineer` e `tech-lead`, ambos REPROVA. Cada achado foi con
 **Segurança 2, banco trocado só na unidade: ratificada.** `USE` fora da lista do MySQL 8.4 (seção 1, lido) e o executor só prepara; `banco_trocado_entre_drops` existe em `tst_retencao_abertura.cpp:150`, e a linha nova `banco_trocado_nao_remove` cobre a remoção. A fiação real fica provada pelo positivo, como diz a seção 14.
 
 **Segurança 3, teste que varre o código: rejeição ratificada.** A prova é de comportamento (os 6 slots só ficam verdes com as frentes reais); o `grep` vazio fica no relatório do G8b, e o revisor confere.
+
+### 14.2 Decisões do CTO sobre as ressalvas do G8a (c) e (d), 08/12/2026
+
+Sobre o patch do G8a (`/var/tmp/builds/claude-1000/nl3-1d-passo8-G/8a/g.patch`), aprovado por segurança e tech-lead com ressalvas. Modo autônomo do líder ("clevel decide duvidas").
+
+**(c) `cofres` nulo na fábrica: recusa com código já existente, `cofre.indisponivel`.**
+- Confirmado: o `Interno` desreferencia `*cofres_` ao montar as frentes, e a fábrica aceita o `unique_ptr` sem conferir; nulo é UB.
+- Rejeitado o não nulo no tipo: o teste chama a fábrica com `mid::cofresSemGancho()` (`tst_migracao_sql_banco.cpp:345-346`), um `unique_ptr`; trocar o tipo muda o teste, e o G não muda teste (seção 8). Rejeitado código novo: a seção 8 autoriza só dois, e um terceiro não se paga.
+- Escolhido `cofre.indisponivel` com o mesmo texto, "a versão dos cofres não está disponível" (`estado_do_real_sql.cpp:92`): o sentido é o mesmo (não há gancho de versão dos cofres), sem texto do servidor, nome nem caminho (NF-18), e quem chama na NL-3.8 lê um código que já conhece. Na fábrica ele sai como erro, sem passar pelo orquestrador, e nada é aberto.
+- **Emenda da regra 11 da seção 2.2, por nome:** a fábrica faz (a), depois a recusa de `cofres` nulo, depois (b) e o `make_unique`, e mais nada. A recusa é uma linha condicional em linha, não um átomo novo. **Emenda da regra 6:** `cofres` nulo é recusado assim; quem chama hoje passa `cofresSemGancho()`.
+- O cabeçalho ganha só uma linha de comentário na fábrica; a assinatura não muda. Prova: leitura do revisor, como o `copia.pasta_indisponivel` (seção 14, tech-lead 2). Nenhum slot novo, nenhum teste muda, pisos iguais.
+
+**(d) `lock_wait_timeout` volta por `DEFAULT`: registrado como W9A-3, sem correção no passo 8.**
+- Vale o contrato da `ordem_passo6c.md:298`: a espera volta ao padrão do servidor (`DEFAULT`) em todo caminho. A leitura de "valor de antes" na regra 9 da seção 2.2 e no slot `trocaOcupadaNaoDeixaEfeito` passa a ser "o padrão do servidor, que é o valor de antes enquanto o app não fixar `lock_wait_timeout` na sessão" (`opcoes_sessao.cpp:25-27` não o fixa). O slot não muda.
+- Justificativa de desenho, não de uso: o app não é dono dessa espera; ela é política do servidor. Se o administrador muda o global com a sessão aberta, a volta ao `DEFAULT` leva a sessão à política nova, que é a que toda sessão nova já recebe; nenhum dado nem estado do produto depende do valor. A divergência só vira defeito se o app passar a fixar o valor na sessão, e é esse o gatilho do item.
+- Corrigir agora também não cabe: `operacoes_copia_banco.cpp` está fora das listas do 8a, do 8b e do 8c; o átomo é o mesmo da limpeza; e um `SET SESSION lock_wait_timeout = ?` preparado é NÃO MEDIDO nas duas famílias.
+- **W9A-3, texto verbatim para o `TODO.md`:** "W9A-3 (NL-3.1d, 14.2 d): a espera limitada de `operacoes_copia_banco.cpp` (`executarComEsperaLimitada` e `restaurarEsperaNaExcecao`) volta `lock_wait_timeout` por `DEFAULT`, o padrão do servidor, e não pelo valor lido antes. Escrever esse contrato no comentário dos dois átomos. Gatilho obrigatório: quem fizer o app fixar `lock_wait_timeout` na sessão (em `opcoes_sessao.cpp` ou em outro caminho) troca, na mesma fatia, a volta pelo valor lido antes do SET, com um R que fixa na sessão um valor diferente do padrão antes da troca e da limpeza e compara depois, nas duas famílias, e mede antes se `SET SESSION lock_wait_timeout = ?` é preparável em cada uma."
