@@ -7,9 +7,9 @@ Caetano (CTO), 08/12/2026, em modo autônomo do líder. Worktree `worktrees/NL-3
 
 > Uso ou contagem de uso no repositório de um consumidor identificado nunca corta escopo, desenho ou qualidade de um produto feito para distribuição.
 
-**Executor:** um `bigtech:backend-engineer` por parte, instância nova a cada parte. **Revisores**, distintos do executor (L-12): `security-engineer` (Narciso) nas nove partes (a troca e o DDL do banco real são o ponto mais sensível da fatia); `tech-lead` no 6c1, no 6c1b e no 6c3 (frentes novas e a orquestração da troca); `qa-engineer` no 6c2, no 6c2b e no 6c4 (a 6c1b e a 6c2b seguem a frente da parte de que saem, escolha do main nesta ordem). Manuais: `/home/petrus/IDrive/Documentos/projetos_claudebrain/Projects/plugin_bigtech/docs/house/` (CONTRACT.md, TESTES.md, DEPLOY_CHECKLIST.md, AUDITORIAS.md). O main inclui esse caminho no prompt de cada executor e revisor.
+**Executor:** um `bigtech:backend-engineer` por parte, instância nova a cada parte. **Revisores**, distintos do executor (L-12): `security-engineer` (Narciso) nas dez partes (a troca e o DDL do banco real são o ponto mais sensível da fatia); `tech-lead` no 6c1, no 6c1b e no 6c3 (frentes novas e a orquestração da troca); `qa-engineer` no 6c2, no 6c2b e no 6c4 (a 6c1b e a 6c2b seguem a frente da parte de que saem, escolha do main nesta ordem); na 6c4b, `tech-lead` e `security-engineer` (decisão do CTO de 08/12/2026). Manuais: `/home/petrus/IDrive/Documentos/projetos_claudebrain/Projects/plugin_bigtech/docs/house/` (CONTRACT.md, TESTES.md, DEPLOY_CHECKLIST.md, AUDITORIAS.md). O main inclui esse caminho no prompt de cada executor e revisor.
 
-**O passo sai em nove partes, em série, cada uma com R e G próprios** (decisão 1 da seção 11; a 6c1b, a 6c2b, a 6c3b, a 6c3c e a 6c3d entram por decisão do CTO de 08/12/2026, seções 2.5, 3.5, 4.7, 4.8 e 4.9):
+**O passo sai em dez partes, em série, cada uma com R e G próprios** (decisão 1 da seção 11; a 6c1b, a 6c2b, a 6c3b, a 6c3c, a 6c3d e a 6c4b entram por decisão do CTO de 08/12/2026, seções 2.5, 3.5, 4.7, 4.8, 4.9 e 5.5):
 
 | Parte | Camada | Assunto |
 |---|---|---|
@@ -22,6 +22,7 @@ Caetano (CTO), 08/12/2026, em modo autônomo do líder. Worktree `worktrees/NL-3
 | 6c3c | Mid | átomo `gravacaoDoResultadoConfere` (a marca do anterior só é relida quando nenhuma linha foi afetada), descarte do temporário que falha depois da pós-troca sem derrubar o desfecho, e o comentário de `restaurarEsperaNaExcecao` |
 | 6c3d | Mid | o desfecho da 6c3c (b) só vale quando o descarte falha e a trava do restauro (`RestauroDoTemporario`) foi solta; se a soltura também falha, sai o erro da soltura e o desfecho cai |
 | 6c4 | Mid | os eventos de log da migração (DA-3.1d.15), pela allowlist da ADR-0005 |
+| 6c4b | Mid | o log não lança (`RelogioDaMigracao::agoraMs()` e os adaptadores `noexcept`, `try/catch` no `RegistroEmLog`) e o código do evento passa por `codigoParaOLog` antes do log (decisão do CTO de 08/12/2026, seção 5.5) |
 
 O executor faz **só a parte que o main mandar** e para. Cada parte começa depois do G da anterior commitado e verde no host; o 6c1 espera o CI verde do G6b2.
 
@@ -391,6 +392,7 @@ A seção 12 trata do que fica fora do 6c; as premissas da 6c3 moram aqui. Não 
 - **S1 do 8a** (rótulo próprio do 8a, para não confundir com as S2 a S4 acima): o `lock_wait_timeout` que fica em 30 s numa sessão cujo restauro falhou espera menos que o padrão do servidor (31536000 s), não mais. Fechar a sessão soltaria as travas `GET_LOCK` no meio do fluxo, então ela não fecha.
 - **S2 do 8a** (mesmo rótulo próprio): a composição do 8a dá ao `TrocaSqlNoReal` o mesmo executor do `PosseSqlDasTravas` e decide se fecha a sessão no fim da migração.
 - **B1 do 8a** (mesmo rótulo próprio): exceção lançada pelo descarte depois do resultado gravado não vira `Migrado`; é infraestrutura ou erro de programação, sai como throw pelo caminho T3, e a abertura seguinte decide pelo estado gravado na marca (DA-3.1d.11).
+- **S5 do 8a** (mesmo rótulo próprio; decisão do CTO de 08/12/2026, para a 6c4b): na ligação do `RegistroEmLog` à produção, conferir que o `Log` usa só `allowlistDaMigracao()` e `catalogoDeEventosDaMigracao()`, e que o arquivo de destino tem permissão `0600`.
 
 ---
 
@@ -450,9 +452,9 @@ Slot existente `descarteFalhaDepoisDaTrocaMantemOResultado` (`tst_migracao_banco
 ### 5.2 Contrato
 
 - **Frente:** `class RegistroDaMigracao { virtual void registrar(const EventoDaMigracao& evento) noexcept = 0; };` e `struct EventoDaMigracao { TipoDoEvento tipo; QByteArray codigo; int versaoAnterior = 0; int versaoNova = 0; qint64 tabelas = 0; qint64 tamanhoBytes = 0; qint64 duracaoMs = 0; };` com `enum class TipoDoEvento { Fim, Recusa };`. Só inteiros e o código estável do `Erro`: nenhum campo de texto livre, nome, caminho, SHA-256 ou valor (C2; ADR-0005, seção 1). `OperacoesDaMigracao` ganha, por último, `RegistroDaMigracao& registro;`.
-- **Quando:** um evento por chamada de `migrarBanco` que tomou as travas (passo 3), depois da soltura: `Migrado` e `MigradoComAnteriorRetido` dão `Fim` (o segundo com `codigo` `migracao.anterior_divergente`); recusa dá `Recusa` com o código dela, k e N quando já lidos; `NadaAMigrar` não registra; recusa antes das travas (passos 0 a 2) não registra; exceção não registra (o `noexcept` da frente não muda o T3). `duracaoMs` por duas leituras de `RelogioDaMigracao::agoraMs()` (início e fim de `migrarBanco`); o instante é o carimbo UTC do próprio `Log`.
+- **Quando:** um evento por chamada de `migrarBanco` que tomou as duas travas (passo 3), depois da soltura; a falha da segunda trava não registra evento, porque nada foi lido nem mudou: `Migrado` e `MigradoComAnteriorRetido` dão `Fim` (o segundo com `codigo` `migracao.anterior_divergente`); recusa dá `Recusa` com o código dela, k e N quando já lidos; `NadaAMigrar` não registra; recusa antes das travas (passos 0 a 2) não registra; exceção não registra (o `noexcept` da frente não muda o T3). `duracaoMs` por duas leituras de `RelogioDaMigracao::agoraMs()` (início e fim de `migrarBanco`); o instante é o carimbo UTC do próprio `Log`. A primeira leitura do relógio fica no topo de `migrarBanco`. Nível: `Aviso` para recusa e para fim com código (`migracao.anterior_divergente`); `Info` no resto. Se a migração gravou e só a soltura falhou, o evento é `migracao.recusa` com o código da soltura, e `versaoNova` e `tamanhoBytes` mostram que a troca aconteceu (coerente com a 6c3d).
 - **Átomos (NF-32), em `registro_da_migracao.cpp`:** `nomeDoEvento(TipoDoEvento) -> std::string_view` (`migracao.fim`, `migracao.recusa`; `switch` sem `default`); `camposDoEvento(const EventoDaMigracao&) -> std::vector<nl::foundation::log::Campo>` (nomes `codigo`, `versaoAnterior`, `versaoNova`, `tabelas`, `tamanhoBytes`, `duracaoMs`; nenhum contém radical proibido de `redacao.cpp:93-97`); `allowlistDaMigracao()` (os seis com `Regra::Cru`); `catalogoDeEventosDaMigracao()`; e o adaptador `RegistroEmLog final : public RegistroDaMigracao`, sobre `nl::foundation::log::Log&`, que engole o erro de escrita do `Log` (o log não derruba a migração). Em `migracao_banco.cpp`: `eventoDoDesfecho(...)`, pura, e a chamada única no fim de `migrarBanco`.
-- `tabelas` = tabelas do catálogo da cópia de k, 0 se a recusa vem antes da cópia; `versaoAnterior` e `versaoNova` = os lidos, 0 antes da leitura; `tamanhoBytes` = `CopiaGerada.tamanho`, 0 antes da cópia; `duracaoMs` = diferença de duas leituras de `RelogioDaMigracao::agoraMs()` (início e fim de `migrarBanco`). `OperacoesDaMigracao` ganha, por último, `RelogioDaMigracao& relogio;` (frente com `virtual std::int64_t agoraMs() = 0;`), e o ajudante `operacoesDe` muda junto; não se usa o relógio que dá nome à cópia.
+- `tabelas` = tabelas do catálogo da cópia de k, 0 se a recusa vem antes da cópia; `versaoAnterior` e `versaoNova` = os lidos (`versaoNova` é a lida no plano), 0 antes da leitura; `tamanhoBytes` = `CopiaGerada.tamanho`, 0 antes da cópia; `duracaoMs` = diferença de duas leituras de `RelogioDaMigracao::agoraMs()` (início e fim de `migrarBanco`). `OperacoesDaMigracao` ganha, por último, `RelogioDaMigracao& relogio;` (frente com `virtual std::int64_t agoraMs() = 0;`), e o ajudante `operacoesDe` muda junto; não se usa o relógio que dá nome à cópia.
 
 ### 5.3 Testes
 
@@ -467,6 +469,29 @@ Slot existente `descarteFalhaDepoisDaTrocaMantemOResultado` (`tst_migracao_banco
 - **R6c4:** os 2 slots; a falsa; a frente e o evento declarados; o ajudante com a frente; `registro_da_migracao.*` com `camposDoEvento` como esboço que devolve vazio e o adaptador que não registra; `migracao_banco.cpp` sem mudança. Esperado: **4 linhas vermelhas pela primeira asserção** (3 + 1).
 - **Linha que nasceria verde, decidida aqui:** "nada a migrar não registra evento" nasceria verde (lista vazia no R e no G) e não vira linha. Entra como **asserção final** da linha existente `estadoDeAntesDecideAntesDaCopia` `nada_a_migrar` (`eventos` vazio), troca nomeada e autorizada aqui; não conta como linha vermelha, não pede sabotagem e não muda piso.
 - **G6c4:** 5.2 inteira; tudo verde.
+
+### 5.5 Parte 6c4b (Mid): o log não lança e o código vai filtrado (decisão 2 do CTO, 08/12/2026)
+
+Parte nova, com R e G próprios. Não muda o desenho dos eventos da 6c4: fecha duas lacunas do `RegistroEmLog`.
+
+**Pode tocar (e só estes):**
+- `src/mid/include/nl/mid/persistencia/migracao_banco.h` (só a frente `RelogioDaMigracao`, com `agoraMs()` `noexcept`).
+- `src/mid/persistencia/registro_da_migracao.h` e `.cpp` (`codigoParaOLog` e o `try/catch` do `RegistroEmLog`).
+- Testes: `falsa_copia.h` (a falsa de `RelogioDaMigracao`) e `tst_adaptadores_copia.cpp`.
+- No G, e só no G: os dois arquivos de piso.
+
+**Contrato:**
+- **Relógio sem exceção:** `RelogioDaMigracao::agoraMs()` passa a ser `noexcept`; a falsa e todo adaptador dela também.
+- **Log que não lança:** `RegistroEmLog::registrar` (já `noexcept` pela frente) envolve a escrita no `Log` em `try/catch(...)`. O log não derruba a migração. Só no G, sem teste: `bad_alloc` não se simula em unidade, e o commit diz isso.
+- **Código filtrado (átomo puro, NF-32):** `codigoParaOLog(std::string_view) -> std::string`, chamado pelo `RegistroEmLog` antes de escrever. Só `[a-z0-9._]`, até 64 caracteres; string vazia passa vazia (o evento de sucesso tem `codigo` vazio). O que não cabe nisso vira `migracao.codigo_fora_do_catalogo`.
+
+**Testes (`tst_adaptadores_copia`, sem linhas):**
+- **Slot novo `frentesDoRegistroNaoLancam`:** compara o `noexcept` de `agoraMs` e o de `RegistroDaMigracao::registrar`. Esperado: `sim sim`.
+- **Slot novo `codigoForaDoFormatoNaoVaiAoLog`:** uma `QCOMPARE` só, com as respostas de `codigoParaOLog` juntadas por `|`, na ordem: vazia (`""`, primeiro caso), `migracao.preservacao_divergente`, `sql.execucao`, `Senha123`, `copia.x/home/u` e 65 letras `a` seguidas. Esperado: `|migracao.preservacao_divergente|sql.execucao|migracao.codigo_fora_do_catalogo|migracao.codigo_fora_do_catalogo|migracao.codigo_fora_do_catalogo`.
+
+**R6c4b e G6c4b:**
+- **R6c4b:** os 2 slots novos; `agoraMs` ainda sem `noexcept`; `codigoParaOLog` como esboço que devolve o texto como veio. Esperado: as 2 linhas vermelhas pela primeira asserção.
+- **G6c4b:** 5.5 inteira; tudo verde; os dois arquivos de piso (seção 8).
 
 ---
 
@@ -493,6 +518,7 @@ Regra do cabeçalho de `tests/funcoes_esperadas_por_distro.txt`: entrada nova co
 | 6c3c | `resultadoRegravadoComOMesmoValorConfere` 3; `descarteFalhaDepoisDaTrocaMantemOResultado` 2 + 2 = 4; total +7 | 2733 | 2451 | 551 |
 | 6c3d | `descarteFalhaDepoisDaTrocaMantemOResultado` +1 (`descarte_e_soltura_falham`); total +1 (`piso_suite` não muda) | 2734 | 2452 | 551 |
 | 6c4 | `eventosSemCaminhoNomeOuValor` 3 + 2 = 5; `camposDoEventoSoDaAllowlist` 3; total +8 | 2742 | 2460 | 553 |
+| 6c4b | `frentesDoRegistroNaoLancam` 3; `codigoForaDoFormatoNaoVaiAoLog` 3; total +6 (`piso_suite` +2) | 2748 | 2466 | 555 |
 
 Os pisos só mudam no G, no fim; o R não toca `funcoes_esperadas_por_distro.txt` nem `piso_suite.txt`. A linha nova do cabeçalho entra **depois** da do 6b2 (ordem cronológica; lição T-b do G6b1).
 
@@ -516,7 +542,7 @@ Vale a seção 8 da ordem do 6a, com as pastas `/var/tmp/builds/claude-1000/nl3-
 - Instante da troca só pelo `UTC_TIMESTAMP()` do servidor no comando; sem `NOW()`, sem relógio do app gravado no banco, sem fuso.
 - Sem SHA-256, chave, senha, nome, caminho ou valor em parâmetro público da migração, em mensagem, em evento ou em log (C2, NF-18, ADR-0005).
 - Sem `catch` que engula a exceção primária; sem trocar exceção por `std::expected`; sem soltar trava duas vezes.
-- Códigos novos só os desta ordem: `migracao.trava_perdida`, `migracao.marca_divergente`, `migracao.banco_trocado`, `migracao.versao_mudou`, `migracao.troca_divergente`, `migracao.anterior_divergente` (aviso), `migracao.ddl_fora_da_lista`, `migracao.resultado_invalido`, `migracao.troca_ocupada`, `migracao.troca_incerta`.
+- Códigos novos só os desta ordem: `migracao.trava_perdida`, `migracao.marca_divergente`, `migracao.banco_trocado`, `migracao.versao_mudou`, `migracao.troca_divergente`, `migracao.anterior_divergente` (aviso), `migracao.ddl_fora_da_lista`, `migracao.resultado_invalido`, `migracao.troca_ocupada`, `migracao.troca_incerta`, `migracao.codigo_fora_do_catalogo`.
 - G não muda teste; nenhuma parte muda teste de parte anterior, exceto o que esta ordem nomeia (o ajudante `operacoesDe`, as fixtures de literais, as 12 trocas de esperado da 4.4, `textoDaMigracao` e as linhas novas em entradas existentes).
 - Sem mutante, sem sabotagem fora da P5; sem `pkill -f`; nada pesado fora da trava; sem instalar nada (NF-05).
 - Sem travessão nem meia-risca em código, comentário, mensagem ou relatório.
@@ -537,6 +563,7 @@ Vale a seção 8 da ordem do 6a, com as pastas `/var/tmp/builds/claude-1000/nl3-
 11. **Linhas depois de P6 ficam fora do `falhaEmCadaPassoDeixaOOriginal`**, que confere o real igual: lá só entra a falha do próprio RENAME, que acontece antes do efeito.
 12. **A conferência pós-troca refeita na abertura (plano seção 2, P7, estado `AConferir`) é do passo 7**, que já cuida da abertura; o 6c entrega o átomo `conferenciaPosTroca` que ele chama.
 13. **Campos do evento (decisão do CTO de 08/12/2026, seções 5.1 a 5.3).** `duracaoMs` vem de `RelogioDaMigracao::agoraMs()`, frente nova por último em `OperacoesDaMigracao`, e não do relógio da cópia; `tabelas`, `versaoAnterior`, `versaoNova`, `tamanhoBytes` e `duracaoMs` valem 0 antes do ponto que os fixa; pisos da 6c4 sem mudança.
+14. **Log que não lança e código filtrado (decisão do CTO de 08/12/2026, seção 5.5).** O relógio é `noexcept`, o `RegistroEmLog` engole a falha de escrita (sem teste, por `bad_alloc` não se simular) e `codigoParaOLog` filtra o código antes do log.
 
 ## 12. O que fica fora do 6c
 

@@ -114,3 +114,9 @@
 **Por quê:** a allowlist só protege o que passa por ela. O vazamento que sobra num desktop vem do que não passa: saída de erro do Qt e das bibliotecas, texto de erro devolvido pela API com dado do tomador, e XML inteiro em mensagem de depuração. As mudanças põem esses caminhos sob a mesma regra e dão a cada um um teste que tem que ficar vermelho por sabotagem (L-36).
 
 **Nada deste ADR sobe ao líder.** Retenção da auditoria e teto de rotação seguem com Cláudio, como o ADR já diz.
+
+## Nota de 08/12/2026 (NL-3.1d, 6c4)
+
+- Os eventos `migracao.fim` e `migracao.recusa` (DA-3.1d.15) levam `tabelas` e `tamanhoBytes`. Esses campos revelam volume da base, não conteúdo. Aceito.
+- Nenhum caminho, nome ou valor sai pelo evento.
+- O campo `codigo` passa pelo filtro `codigoParaOLog`: só `[a-z0-9._]` até 64 caracteres; o que não cabe vira `migracao.codigo_fora_do_catalogo`.
