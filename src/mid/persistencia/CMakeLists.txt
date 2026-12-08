@@ -22,6 +22,7 @@ add_library(nl_mid_persistencia STATIC
     entrada_do_estado.cpp
     estado_do_real_sql.cpp
     migracao_banco.cpp
+    operacoes_migracao_banco.cpp
     conferencia_ao_vivo.cpp
     preservacao_do_temporario.cpp
     comparacao_de_linhas.cpp

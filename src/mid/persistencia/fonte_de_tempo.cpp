@@ -59,4 +59,10 @@ QByteArray FonteDeTempoDoSistema::aleatorio16()
     return marcaDoLeitor(&::getrandom);
 }
 
+// R8a: relógio provisório que devolve 0, para o slot relogioDaMigracaoDoSistemaAnda ficar vermelho na primeira asserção.
+std::int64_t RelogioDaMigracaoDoSistema::agoraMs() noexcept
+{
+    return 0;
+}
+
 } // namespace nl::mid::persistencia

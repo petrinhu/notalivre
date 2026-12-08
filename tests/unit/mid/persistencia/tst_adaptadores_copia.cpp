@@ -8,6 +8,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QString>
+#include <QThread>
 #include <QtTest>
 
 #include <cerrno>
@@ -104,6 +105,7 @@ private slots:
     void codigoForaDoFormatoNaoVaiAoLog();
     void dropDoAnteriorSoComOLiteralDaVersao();
     void esperaDoDropViraLimpezaOcupada();
+    void relogioDaMigracaoDoSistemaAnda();
 };
 
 void TstAdaptadoresCopia::semTextoDoServidorTrocaOTexto_data()
@@ -659,6 +661,17 @@ void TstAdaptadoresCopia::esperaDoDropViraLimpezaOcupada()
     const std::string espera = mid::erroDaLimpeza(nl::base::Erro{"sql.espera_esgotada", std::nullopt, "x"}).codigo();
     const std::string execucao = mid::erroDaLimpeza(nl::base::Erro{"sql.execucao", std::nullopt, "x"}).codigo();
     QCOMPARE(QByteArray::fromStdString(espera + " " + execucao), QByteArray("migracao.limpeza_ocupada sql.execucao"));
+}
+
+// Relógio da migração (NL-3.1d, passo 8a): o relógio monotônico anda, em milissegundos, entre duas leituras.
+void TstAdaptadoresCopia::relogioDaMigracaoDoSistemaAnda()
+{
+    mid::RelogioDaMigracaoDoSistema relogio;
+    const std::int64_t primeira = relogio.agoraMs();
+    QThread::msleep(20);
+    const std::int64_t segunda = relogio.agoraMs();
+    QVERIFY(segunda - primeira >= 15);
+    QVERIFY(primeira > 0);
 }
 
 QTEST_APPLESS_MAIN(TstAdaptadoresCopia)

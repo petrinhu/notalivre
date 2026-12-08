@@ -73,6 +73,12 @@ public:
     QByteArray aleatorio16() override;
 };
 
+/// Relógio da duração da migração sobre o relógio monotônico do sistema, em milissegundos (NL-3.1d, passo 8a).
+class RelogioDaMigracaoDoSistema final : public RelogioDaMigracao {
+public:
+    [[nodiscard]] std::int64_t agoraMs() noexcept override;
+};
+
 /// Valores da chave primária tirados da última linha da página, na ordem de chavePrimaria (DA-3.1c.60). Linha mais curta
 /// que uma posição, ou nome de chave fora das colunas, recusa com sql.leitura.
 [[nodiscard]] std::expected<nl::foundation::sql::Linha, nl::base::Erro> valoresDaChave(
