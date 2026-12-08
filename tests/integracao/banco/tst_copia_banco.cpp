@@ -336,6 +336,7 @@ mid::CatalogoDeCopia catalogoDeTeste(std::span<const sql::MigracaoEmbutida> migr
             sql::Ddl::de("DROP TABLE notalivre_restauro.nl_teste_copia_grande"),
             sql::Ddl::de("DROP TABLE notalivre_restauro2.nl_teste_copia_grande")});
     }
+    catalogo.tabelasDoDescarte = catalogo.tabelas;   // cópia explícita: o descarte de hoje vê as mesmas tabelas (6b1)
     std::vector<sql::ArquivoMigracao> arquivos;
     for (const sql::MigracaoEmbutida& migracao : migracoes) {
         arquivos.push_back(sql::ArquivoMigracao{QString::fromUtf8(migracao.nome), migracao.ddl.texto().toByteArray()});

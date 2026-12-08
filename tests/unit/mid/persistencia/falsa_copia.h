@@ -263,11 +263,31 @@ mid::EntradaDeCopia entradaMigracao()
                                sql::Ddl::de("DROP TABLE notalivre_restauro2.nl_migracao")};
 }
 
+// Tabela de outra versão (N): cópia de entradaItens() com o nome trocado (NL-3.1d, 6b1). Só entra no catálogo de descarte.
+mid::EntradaDeCopia entradaNovos()
+{
+    return mid::EntradaDeCopia{
+        sql::EntradaCatalogo{
+            "t_novos",
+            kColunasItens,
+            kChaveItens,
+            sql::Consulta::de("SELECT id, nome FROM t_novos ORDER BY id LIMIT 500"),
+            sql::Consulta::de("SELECT id, nome FROM t_novos WHERE id > ? ORDER BY id LIMIT 500"),
+            sql::Consulta::de("INSERT INTO t_novos (id, nome) VALUES (?, ?)"),
+        },
+        sql::Consulta::de("SELECT COUNT(*) FROM t_novos"),
+        false,
+        sql::Ddl::de("DROP TABLE notalivre_restauro.t_novos"),
+        sql::Ddl::de("DROP TABLE notalivre_restauro2.t_novos"),
+    };
+}
+
 mid::CatalogoDeCopia catalogoDeTeste()
 {
     mid::CatalogoDeCopia catalogo;
     catalogo.versaoDoApp = QByteArray("1.0.0");
     catalogo.tabelas = {entradaItens(), entradaMigracao()};
+    catalogo.tabelasDoDescarte = catalogo.tabelas;   // cópia explícita: o descarte de hoje vê as mesmas tabelas (6b1)
     sql::Migracao um;
     um.versao = 1;
     um.descricao = QStringLiteral("um");

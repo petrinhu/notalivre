@@ -37,14 +37,31 @@ std::vector<nl::foundation::sql::EntradaCatalogo> entradasDoCatalogo(const Catal
     return entradas;
 }
 
-std::vector<QByteArray> nomesDasTabelas(const CatalogoDeCopia& catalogo)
+std::vector<QByteArray> nomesDasTabelas(std::span<const EntradaDeCopia> tabelas)
 {
     std::vector<QByteArray> nomes;
-    nomes.reserve(catalogo.tabelas.size());
-    for (const EntradaDeCopia& tabela : catalogo.tabelas) {
+    nomes.reserve(tabelas.size());
+    for (const EntradaDeCopia& tabela : tabelas) {
         nomes.push_back(tabela.catalogo.tabela.toByteArray());
     }
     return nomes;
+}
+
+std::vector<QByteArray> nomesDasTabelas(const CatalogoDeCopia& catalogo)
+{
+    return nomesDasTabelas(std::span<const EntradaDeCopia>(catalogo.tabelas));
+}
+
+// ESBOÇO do R6b1 (NL-3.1d): ainda não une as tabelas de todas as versões; o G6b1 entrega a união real.
+std::vector<EntradaDeCopia> uniaoDasTabelas(const CatalogoDeCopia&)
+{
+    return {};
+}
+
+// ESBOÇO do R6b1 (NL-3.1d): ainda devolve só as tabelas da cópia; o G6b1 devolve `tabelasDoDescarte` e recusa o vazio.
+std::expected<std::span<const EntradaDeCopia>, nl::base::Erro> tabelasParaDescarte(const CatalogoDeCopia& catalogo)
+{
+    return std::span<const EntradaDeCopia>(catalogo.tabelas);
 }
 
 bool presenteNaVersao(const nl::foundation::sql::EntradaCatalogo& entrada, int versao)

@@ -15,6 +15,7 @@
 #include <QByteArray>
 
 #include <expected>
+#include <span>
 #include <vector>
 
 namespace nl::mid::persistencia {
@@ -39,6 +40,9 @@ struct CatalogoDeCopia {
     QByteArray versaoDoApp;
     /// Nomes das tabelas do anterior já conhecidas no real, fora da cópia (NL-3.1d, DA-3.1d.16). Vazio é o de hoje.
     std::vector<QByteArray> anteriorConhecido;
+    /// Tabelas que o descarte, o resto e a recolha conhecem: a união de todas as versões do produto, um registro por nome
+    /// (NL-3.1d, 6b1). Vazio é o comportamento de hoje (as tabelas da cópia).
+    std::vector<EntradaDeCopia> tabelasDoDescarte;
 };
 
 /// Catálogo do produto nesta fatia. A versão do app vem de quem monta o binário, não é fixada aqui.
@@ -49,6 +53,18 @@ std::vector<nl::foundation::sql::EntradaCatalogo> entradasDoCatalogo(const Catal
 
 /// Nomes das tabelas do catálogo, na ordem de restauração (NL-3.1d, 6a3, emenda 4.6 item 2).
 std::vector<QByteArray> nomesDasTabelas(const CatalogoDeCopia& catalogo);
+
+/// Nomes das tabelas de uma lista de entradas, na mesma ordem (NL-3.1d, 6b1, U2): o laço único dos dois usos.
+std::vector<QByteArray> nomesDasTabelas(std::span<const EntradaDeCopia> tabelas);
+
+/// União das tabelas de todas as versões do produto: as entradas na ordem dele, só a primeira de cada nome (NL-3.1d, 6b1, U2).
+[[nodiscard]] std::vector<EntradaDeCopia> uniaoDasTabelas(const CatalogoDeCopia& produto);
+
+/// Tabelas que o descarte conhece: `tabelasDoDescarte` (NL-3.1d, 6b1, U2). Vazio é erro copia.catalogo_invalido, sem cair
+/// para `tabelas`. O span aponta para o catálogo passado, e o catálogo tem de viver até o fim do escopo do descarte.
+[[nodiscard]] std::expected<std::span<const EntradaDeCopia>, nl::base::Erro> tabelasParaDescarte(const CatalogoDeCopia& catalogo);
+/// Catálogo temporário não pode ser a fonte de um span que vive além da chamada: a sobrecarga apagada recusa na compilação.
+std::expected<std::span<const EntradaDeCopia>, nl::base::Erro> tabelasParaDescarte(const CatalogoDeCopia&&) = delete;
 
 /// Catálogo da versão k do banco: as tabelas cuja faixa contém k, na ordem do produto, e as k primeiras migrações (DA-3.1d.4).
 /// Erro: "copia.versao_fora_do_catalogo" quando k passa do catálogo; o da Foundation sai como veio.

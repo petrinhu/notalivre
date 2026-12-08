@@ -101,6 +101,10 @@ private slots:
     void restoNoSegundoNomeRecolhido_data();
     void segundoNomeSoComOPrimeiroPreso_data();
     void descarteSemPreparoConfereOsLiterais();
+
+    // Passo 6b1 (NL-3.1d, U1 a U4): o descarte, o resto e a recolha conhecem as tabelas da união de todas as versões.
+    void descarteLevaAsTabelasDeOutraVersao();
+    void descarteLevaAsTabelasDeOutraVersao_data();
 };
 
 void TstProvaRestauracao::nomeReservadoRecusadoAntesDeQualquerDdl_data()
@@ -1305,6 +1309,96 @@ void TstProvaRestauracao::restoNoSegundoNomeRecolhido()
     if (restaurada) {
         QVERIFY2(mid::descartar(std::move(*restaurada)).has_value(), "descarte aceito");
     }
+    QVERIFY2(mundo.ops.travas.empty(), "nenhuma trava presa");
+}
+
+void TstProvaRestauracao::descarteLevaAsTabelasDeOutraVersao_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::newRow("escopo_com_tabela_de_n") << QByteArray("escopo_com_tabela_de_n");
+    QTest::newRow("resto_de_n_no_primeiro") << QByteArray("resto_de_n_no_primeiro");
+    QTest::newRow("resto_de_n_no_segundo") << QByteArray("resto_de_n_no_segundo");
+    QTest::newRow("descarte_sem_uniao_recusa") << QByteArray("descarte_sem_uniao_recusa");
+}
+
+void TstProvaRestauracao::descarteLevaAsTabelasDeOutraVersao()
+{
+    // Passo 6b1: o catálogo do descarte traz a t_novos, de outra versão. Nas três linhas o DROP dela sai no descarte, no resto
+    // ou na recolha; antes do campo, o descarte recusa por tabela que não está no catálogo, sem apagar nada.
+    QFETCH(QByteArray, caso);
+    const auto tabelaNovos = [] { return tabelaBanco("t_novos", {colunaBanco("id", "bigint(20)")}); };
+    Mundo mundo;
+    mundo.catalogo.tabelasDoDescarte = {entradaItens(), entradaMigracao(), entradaNovos()};
+    const auto gerada = copiaDoMundo(mundo);
+    QVERIFY2(gerada.has_value(), "copia de teste");
+
+    if (caso == "descarte_sem_uniao_recusa") {
+        // Catálogo sem a união (campo vazio): o descarte recusa com copia.catalogo_invalido, sem trava nem DDL.
+        mundo.catalogo.tabelasDoDescarte.clear();
+        mundo.ops.diario.clear();
+        auto operacoes = restauracaoDe(mundo.ops);
+        const auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
+        QCOMPARE(restaurada.has_value() ? QStringLiteral("<ok>") : codigoDe(restaurada), QStringLiteral("copia.catalogo_invalido"));
+        QCOMPARE(contagemDe(mundo.ops.diario, QStringLiteral("ddl:")), 0);
+        QCOMPARE(contagemDe(mundo.ops.diario, QStringLiteral("trava:")), 0);
+        return;
+    }
+
+    if (caso == "escopo_com_tabela_de_n") {
+        mundo.ops.diario.clear();
+        auto operacoes = restauracaoDe(mundo.ops);
+        const mid::Resultado<void> resultado = mid::comBancoDeTrabalho(operacoes, mundo.catalogo, *gerada, [&](mid::BancoDeTrabalho&) {
+            // O corpo deixa no temporário uma tabela de outra versão (N): o descarte do fim do escopo tem de levá-la.
+            if (mundo.ops.temp) {
+                mundo.ops.temp->tabelas.push_back(Tabela{tabelaNovos(), Linhas{}});
+            }
+            return mid::Resultado<void>{};
+        });
+        QCOMPARE(dropsDo(mundo.ops.diario), QStringList{
+            QStringLiteral("ddl:DROP TABLE notalivre_restauro.t_itens"),
+            QStringLiteral("ddl:DROP TABLE notalivre_restauro.nl_migracao"),
+            QStringLiteral("ddl:DROP TABLE notalivre_restauro.t_novos"),
+            QStringLiteral("ddl:DROP TABLE notalivre_restauro.nl_restauro_marca"),
+        });
+        QVERIFY2(resultado.has_value(), qPrintable(codigoDe(resultado)));
+        QVERIFY(mundo.ops.nomesTemp().isEmpty());
+        QVERIFY2(mundo.ops.travas.empty(), "nenhuma trava presa");
+        return;
+    }
+
+    if (caso == "resto_de_n_no_primeiro") {
+        // O resto lido no primeiro nome tem a t_novos: a decisão só apaga com a união, e o DROP sai antes da sessão.
+        TemporarioFalso resto;
+        resto.tabelas = {Tabela{tabelaMarcaBanco(), Linhas{}}, Tabela{tabelaItensBanco(), Linhas{}}, Tabela{tabelaNovos(), Linhas{}}};
+        mundo.ops.temp = resto;
+        mundo.ops.diario.clear();
+        auto operacoes = restauracaoDe(mundo.ops);
+        const auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
+        QCOMPARE(dropsAntesDaSessao(mundo.ops.diario), QStringList{
+            QStringLiteral("ddl:DROP TABLE notalivre_restauro.t_itens"),
+            QStringLiteral("ddl:DROP TABLE notalivre_restauro.t_novos"),
+            QStringLiteral("ddl:DROP TABLE notalivre_restauro.nl_restauro_marca"),
+        });
+        QVERIFY2(restaurada.has_value(), qPrintable(codigoDe(restaurada)));
+        QVERIFY2(mid::descartar(std::move(*restaurada)).has_value(), "descarte aceito");
+        QVERIFY2(mundo.ops.travas.empty(), "nenhuma trava presa");
+        return;
+    }
+
+    // resto_de_n_no_segundo: o primeiro nome está preso; o resto no segundo tem a t_novos e tem de sair pela mesma decisão.
+    mundo.ops.falhas = QStringList{QStringLiteral("temp:criar_preso")};
+    TemporarioFalso resto;
+    resto.tabelas = {Tabela{tabelaMarcaBanco(), Linhas{}}, Tabela{tabelaNovos(), Linhas{}}};
+    mundo.ops.temp2 = resto;
+    mundo.ops.diario.clear();
+    auto operacoes = restauracaoDe(mundo.ops);
+    const auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
+    QCOMPARE(dropsAntesDaSessaoDoSegundo(mundo.ops.diario), QStringList{
+        QStringLiteral("ddl:DROP TABLE notalivre_restauro2.t_novos"),
+        QStringLiteral("ddl:DROP TABLE notalivre_restauro2.nl_restauro_marca"),
+    });
+    QVERIFY2(restaurada.has_value(), qPrintable(codigoDe(restaurada)));
+    QVERIFY2(mid::descartar(std::move(*restaurada)).has_value(), "descarte aceito");
     QVERIFY2(mundo.ops.travas.empty(), "nenhuma trava presa");
 }
 

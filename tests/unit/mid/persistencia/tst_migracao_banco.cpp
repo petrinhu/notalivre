@@ -239,6 +239,10 @@ private slots:
     void catalogoDeCopiaDaVersao_data();
     void catalogoDeCopiaDaVersao();
 
+    // Passo 6b1 (NL-3.1d, U2 e U3): a união das tabelas de todas as versões chega ao descarte da versão k.
+    void descarteDaVersaoLevaAUniao_data();
+    void descarteDaVersaoLevaAUniao();
+
     // Passo 4: leitura da marca por forma.
     void marcaLidaPorForma_data();
     void marcaLidaPorForma();
@@ -377,6 +381,43 @@ void TstMigracaoBanco::catalogoDeCopiaDaVersao()
                  .arg(catalogoK->tabelas.size())
                  .arg(catalogoK->migracoes.size()),
              esperado);
+}
+
+void TstMigracaoBanco::descarteDaVersaoLevaAUniao_data()
+{
+    QTest::addColumn<QByteArray>("caso");
+    QTest::addColumn<QString>("esperado");
+    QTest::newRow("nome_em_duas_faixas") << QByteArray("nome_em_duas_faixas") << QStringLiteral("t_itens nl_migracao");
+    QTest::newRow("tabela_so_de_n") << QByteArray("tabela_so_de_n") << QStringLiteral("t_itens nl_migracao t_novos");
+}
+
+// Passo 6b1 (NL-3.1d, U2 e U3): a versão k leva para o descarte a união das tabelas de todas as versões, um registro por nome.
+void TstMigracaoBanco::descarteDaVersaoLevaAUniao()
+{
+    QFETCH(QByteArray, caso);
+    QFETCH(QString, esperado);
+    mid::CatalogoDeCopia produto = catalogoDeTeste();
+    if (caso == "nome_em_duas_faixas") {
+        // t_itens em 1..1 e em 2..máx: o nome sai uma vez no descarte, e não duas (dois DROP da mesma tabela seriam erro).
+        produto.tabelas[0].catalogo.versaoFinal = 1;
+        mid::EntradaDeCopia itensNaFaixaDois = entradaItens();
+        itensNaFaixaDois.catalogo.versaoInicial = 2;
+        produto.tabelas.insert(produto.tabelas.begin() + 1, itensNaFaixaDois);
+    } else {
+        // t_novos nasce na versão 2: fora da versão 1, mas o descarte da versão 1 tem de conhecê-la.
+        mid::EntradaDeCopia novos = entradaNovos();
+        novos.catalogo.versaoInicial = 2;
+        produto.tabelas.push_back(novos);
+    }
+    const auto catalogoK = mid::catalogoDeCopiaDaVersao(produto, 1);
+    QStringList nomes;
+    if (catalogoK) {
+        for (const mid::EntradaDeCopia& entrada : catalogoK->tabelasDoDescarte) {
+            nomes.append(QString::fromUtf8(entrada.catalogo.tabela.toByteArray()));
+        }
+    }
+    const QString obtido = catalogoK ? nomes.join(QStringLiteral(" ")) : QString::fromStdString(catalogoK.error().codigo());
+    QCOMPARE(obtido, esperado);
 }
 
 void TstMigracaoBanco::marcaLidaPorForma_data()

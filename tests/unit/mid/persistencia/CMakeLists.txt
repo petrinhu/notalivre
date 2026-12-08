@@ -82,7 +82,8 @@ foreach(nome IN ITEMS
     restoNoSegundoNomeRecolhido
     segundoNomeNasGuardasDoReservado
     segundoNomeSoComOPrimeiroPreso
-    descarteSemPreparoConfereOsLiterais)
+    descarteSemPreparoConfereOsLiterais
+    descarteLevaAsTabelasDeOutraVersao)
     nl_registra_teste_qt(NAME mid.persistencia.prova.${nome} COMMAND tst_prova_restauracao ${nome})
     set_tests_properties(mid.persistencia.prova.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
@@ -174,7 +175,8 @@ foreach(nome IN ITEMS
     anteriorConhecidoForaDaCopia
     conferenciaAoVivoDivergenteNaoTroca
     conferenciaAoVivoForaDoRepeatableReadRecusada
-    conferenciaAoVivoIgualSegueAoPasso9)
+    conferenciaAoVivoIgualSegueAoPasso9
+    descarteDaVersaoLevaAUniao)
     nl_registra_teste_qt(NAME mid.persistencia.migracao.${nome} COMMAND tst_migracao_banco ${nome})
     set_tests_properties(mid.persistencia.migracao.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()
