@@ -596,6 +596,12 @@ void TstArquivoCopia::renomeacaoComRNuncaSobrescreve_data()
     QTest::newRow("destino_existe") << QStringLiteral("destino_existe") << QStringLiteral("copia.destino_existe");
     QTest::newRow("ja_tem_r") << QStringLiteral("ja_tem_r") << QStringLiteral("copia.nome_fora_do_padrao");
     QTest::newRow("link_simbolico") << QStringLiteral("link_simbolico") << QStringLiteral("copia.arquivo_inseguro");
+    QTest::newRow("diretorio") << QStringLiteral("diretorio") << QStringLiteral("copia.arquivo_inseguro");
+    QTest::newRow("fifo") << QStringLiteral("fifo") << QStringLiteral("copia.arquivo_inseguro");
+    QTest::newRow("hardlink_nao_renomeia") << QStringLiteral("hardlink_nao_renomeia")
+                                           << QStringLiteral("copia.arquivo_inseguro");
+    QTest::newRow("saida_fora_da_faixa") << QStringLiteral("saida_fora_da_faixa")
+                                         << QStringLiteral("copia.nome_fora_do_padrao");
 }
 
 void TstArquivoCopia::renomeacaoComRNuncaSobrescreve()
@@ -613,7 +619,8 @@ void TstArquivoCopia::renomeacaoComRNuncaSobrescreve()
     const auto ligacao = mid::nomeDaCopia(instanteUtc(2026, 11, 28, 18, 39, 0), 0x2222222222222222ULL);
     const QByteArray conteudo("copia de teste");
     const QString comR = QStringLiteral("copia-20261128T183900Z-0001020304050607-R20261201T000000Z.nlcopia");
-    const auto saida = instanteUtc(2026, 12, 1, 0, 0, 0);
+    const auto saida = caso == QStringLiteral("saida_fora_da_faixa") ? instanteUtc(10000, 1, 1, 0, 0, 0)
+                                                                      : instanteUtc(2026, 12, 1, 0, 0, 0);
     QByteArray nomeChamado = copia.texto().toLatin1();
 
     if (caso == QStringLiteral("renomeia_com_r")) {
@@ -628,8 +635,19 @@ void TstArquivoCopia::renomeacaoComRNuncaSobrescreve()
         QVERIFY2(gravaTudo(*pasta, copia, conteudo).has_value(), "a cópia tem de ser gravada");
         QVERIFY(criaLink(pastaPath + QStringLiteral("/") + copia.texto(), pastaPath + QStringLiteral("/") + ligacao.texto()));
         nomeChamado = ligacao.texto().toLatin1();
+    } else if (caso == QStringLiteral("diretorio")) {
+        QVERIFY(QDir(pastaPath).mkdir(copia.texto()));
+    } else if (caso == QStringLiteral("fifo")) {
+        QVERIFY(::mkfifo(QFile::encodeName(pastaPath + QStringLiteral("/") + copia.texto()).constData(), 0600) == 0);
+    } else if (caso == QStringLiteral("hardlink_nao_renomeia")) {
+        QVERIFY2(gravaTudo(*pasta, copia, conteudo).has_value(), "a cópia tem de ser gravada");
+        QVERIFY(::link(QFile::encodeName(pastaPath + QStringLiteral("/") + copia.texto()).constData(),
+                       QFile::encodeName(pastaPath + QStringLiteral("/") + ligacao.texto()).constData()) == 0);
+    } else if (caso == QStringLiteral("saida_fora_da_faixa")) {
+        QVERIFY2(gravaTudo(*pasta, copia, conteudo).has_value(), "a cópia tem de ser gravada");
     }
 
+    const QStringList antes = entradasDaPasta(pastaPath);
     const auto resultado = mid::renomearCopiaComR(*pasta, nomeChamado, saida);
     QCOMPARE(textoOuCodigo(resultado), esperado);
 
@@ -643,6 +661,11 @@ void TstArquivoCopia::renomeacaoComRNuncaSobrescreve()
     } else if (caso == QStringLiteral("link_simbolico")) {
         QVERIFY2(QFileInfo(pastaPath + QStringLiteral("/") + ligacao.texto()).isSymLink(), "o link tem de continuar");
         QCOMPARE(lerArquivo(pastaPath + QStringLiteral("/") + copia.texto()), conteudo);
+    } else {
+        QCOMPARE(entradasDaPasta(pastaPath), antes);
+        if (caso == QStringLiteral("hardlink_nao_renomeia")) {
+            QCOMPARE(lerArquivo(pastaPath + QStringLiteral("/") + copia.texto()), conteudo);
+        }
     }
 }
 
@@ -653,6 +676,8 @@ void TstArquivoCopia::conferenciaDaCopiaNaoMudaNada_data()
     QTest::newRow("regular_do_dono") << QStringLiteral("regular_do_dono") << QStringLiteral("<ok>");
     QTest::newRow("link_simbolico") << QStringLiteral("link_simbolico") << QStringLiteral("copia.arquivo_inseguro");
     QTest::newRow("ausente") << QStringLiteral("ausente") << QStringLiteral("copia.ausente");
+    QTest::newRow("diretorio") << QStringLiteral("diretorio") << QStringLiteral("copia.arquivo_inseguro");
+    QTest::newRow("hardlink") << QStringLiteral("hardlink") << QStringLiteral("copia.arquivo_inseguro");
 }
 
 void TstArquivoCopia::conferenciaDaCopiaNaoMudaNada()
@@ -677,6 +702,12 @@ void TstArquivoCopia::conferenciaDaCopiaNaoMudaNada()
         QVERIFY2(gravaTudo(*pasta, copia, conteudo).has_value(), "a cópia tem de ser gravada");
         QVERIFY(criaLink(pastaPath + QStringLiteral("/") + copia.texto(), pastaPath + QStringLiteral("/") + ligacao.texto()));
         nomeChamado = ligacao.texto().toLatin1();
+    } else if (caso == QStringLiteral("diretorio")) {
+        QVERIFY(QDir(pastaPath).mkdir(copia.texto()));
+    } else if (caso == QStringLiteral("hardlink")) {
+        QVERIFY2(gravaTudo(*pasta, copia, conteudo).has_value(), "a cópia tem de ser gravada");
+        QVERIFY(::link(QFile::encodeName(pastaPath + QStringLiteral("/") + copia.texto()).constData(),
+                       QFile::encodeName(pastaPath + QStringLiteral("/") + ligacao.texto()).constData()) == 0);
     }
 
     const QStringList antes = entradasDaPasta(pastaPath);
@@ -720,6 +751,7 @@ void TstArquivoCopia::remocaoSoDeArquivoRegularDoDono_data()
     QTest::newRow("ausente") << QStringLiteral("ausente") << QStringLiteral("copia.ausente");
     QTest::newRow("hardlink_nao_remove") << QStringLiteral("hardlink_nao_remove")
                                          << QStringLiteral("copia.arquivo_inseguro");
+    QTest::newRow("sem_permissao_de_leitura") << QStringLiteral("sem_permissao_de_leitura") << QStringLiteral("<ok>");
 }
 
 void TstArquivoCopia::remocaoSoDeArquivoRegularDoDono()
@@ -757,13 +789,16 @@ void TstArquivoCopia::remocaoSoDeArquivoRegularDoDono()
         QVERIFY2(gravaTudo(*pasta, regular, conteudo).has_value(), "a cópia tem de ser gravada");
         const QString segundoVinculo = pastaPath + QStringLiteral("/") + outro.texto();
         QVERIFY(::link(QFile::encodeName(caminhoRegular).constData(), QFile::encodeName(segundoVinculo).constData()) == 0);
+    } else if (caso == QStringLiteral("sem_permissao_de_leitura")) {
+        QVERIFY2(gravaTudo(*pasta, regular, conteudo).has_value(), "a cópia tem de ser gravada");
+        QVERIFY(::chmod(QFile::encodeName(caminhoRegular).constData(), 0) == 0);
     }
 
     const QStringList antes = entradasDaPasta(pastaPath);
     const auto resultado = mid::removerCopia(*pasta, nomeChamado);
     QCOMPARE(okOuCodigo(resultado), esperado);
 
-    if (caso == QStringLiteral("regular_do_dono")) {
+    if (caso == QStringLiteral("regular_do_dono") || caso == QStringLiteral("sem_permissao_de_leitura")) {
         QVERIFY2(!QFile::exists(caminhoRegular), "a cópia regular do dono tem de sair da pasta");
     } else {
         QCOMPARE(entradasDaPasta(pastaPath), antes);
