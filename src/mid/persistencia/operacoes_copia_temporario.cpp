@@ -106,6 +106,12 @@ bool ehDdlDoTemporario(const nl::foundation::sql::Ddl& ddl)
         || ehDropTableDoTrabalho(texto);
 }
 
+// Esboço do R6c1 (NL-3.1d): recusa todo DDL; o G6c1 põe a comparação com a lista de literais.
+bool ehDdlDoReal(const nl::foundation::sql::Ddl&, const CatalogoDeCopia&)
+{
+    return false;
+}
+
 std::expected<std::span<const nl::foundation::sql::MigracaoEmbutida>, nl::base::Erro>
 primeirasEmbutidas(std::span<const nl::foundation::sql::MigracaoEmbutida> embutidas, std::size_t quantidade)
 {

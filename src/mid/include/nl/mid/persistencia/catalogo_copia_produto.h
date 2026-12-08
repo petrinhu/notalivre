@@ -33,6 +33,16 @@ struct EntradaDeCopia {
     nl::foundation::sql::Ddl apagarNoSegundo;
 };
 
+/// Páginas do anterior de uma tabela, num lugar (NL-3.1d, 6c1, DA-3.1d.7 e .18): o nome da tabela no anterior e as duas
+/// consultas literais da entrada, com só a tabela trocada pelo nome do anterior. Nenhum SQL é montado em execução.
+struct PaginasDoAnterior {
+    QByteArrayView tabela;
+    nl::foundation::sql::LugarAnterior lugar;
+    QByteArrayView tabelaNoAnterior;
+    nl::foundation::sql::Consulta primeiraPagina;
+    nl::foundation::sql::Consulta proximaPagina;
+};
+
 /// Catálogo inteiro: as tabelas em ordem de restauração, o schema deste binário (versões 1..N com checksum) e a versão do
 /// app que vai no cabeçalho da cópia.
 struct CatalogoDeCopia {
@@ -46,6 +56,12 @@ struct CatalogoDeCopia {
     std::vector<EntradaDeCopia> tabelasDoDescarte;
     /// Padrões das colunas que só existem na versão N, declarados pelo produto (NL-3.1d, 6b2, passo 5c).
     std::vector<nl::foundation::sql::PadraoDaColunaNova> padroesDasColunasNovas;
+    /// Literais de RENAME da troca, um por par declarado, lugar e banco de trabalho (NL-3.1d, 6c1, DA-3.1d.7). Vazio é o de hoje.
+    std::vector<nl::foundation::sql::LiteralDaTroca> trocas;
+    /// DROP TABLE do anterior da versão k, um registro por lugar (NL-3.1d, 6c1, DA-3.1d.8).
+    std::vector<nl::foundation::sql::LiteraisDoAnterior> dropsDoAnterior;
+    /// Páginas do anterior, um registro por tabela da união e por lugar (NL-3.1d, 6c1, DA-3.1d.7 e .18).
+    std::vector<PaginasDoAnterior> paginasDoAnterior;
 };
 
 /// Catálogo do produto nesta fatia. A versão do app vem de quem monta o binário, não é fixada aqui.
@@ -76,6 +92,10 @@ std::expected<std::span<const EntradaDeCopia>, nl::base::Erro> tabelasParaDescar
 
 /// Valida o catálogo do produto antes de qualquer tomada (DA-3.1d.19): o da Foundation e a chave estrangeira na migração.
 [[nodiscard]] std::expected<void, nl::base::Erro> validarCatalogoDoProduto(const CatalogoDeCopia& produto);
+
+/// Conferência por texto das páginas do anterior contra as da entrada, um registro por nome da união e lugar (NL-3.1d, 6c1).
+/// Esboço do R6c1: ainda não confere; o G6c1 põe a regra.
+[[nodiscard]] std::expected<void, nl::base::Erro> conferirLiteraisDoAnterior(const CatalogoDeCopia& produto);
 
 /// Verdadeiro se a entrada existe na versão dada (faixa inclusiva nos dois lados, DA-3.1d.4).
 [[nodiscard]] bool presenteNaVersao(const nl::foundation::sql::EntradaCatalogo& entrada, int versao);

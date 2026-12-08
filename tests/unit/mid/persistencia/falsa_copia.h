@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -282,12 +283,120 @@ mid::EntradaDeCopia entradaNovos()
     };
 }
 
+// Literais da troca do par (NL-3.1d, 6c1; DA-3.1d.7 e .8). São literais de compilação, na forma que conferirLiteraisDaTroca
+// aceita: um RENAME por lugar e banco, um DROP TABLE por tabela do anterior mais o da marca, e uma página por tabela e lugar.
+// O conjunto com t_novos acrescenta a tabela que nasce em N. O par é a chave da busca; o texto só muda com a tabela.
+const sql::Ddl kRenomearSemNovas[] = {
+    sql::Ddl::de("RENAME TABLE t_itens TO nl_ant_t_itens, nl_migracao TO nl_ant_nl_migracao, "
+                 "notalivre_restauro.t_itens TO t_itens, notalivre_restauro.nl_migracao TO nl_migracao, "
+                 "notalivre_restauro.nl_restauro_marca TO nl_ant_marca"),
+    sql::Ddl::de("RENAME TABLE t_itens TO nl_ant_t_itens, nl_migracao TO nl_ant_nl_migracao, "
+                 "notalivre_restauro2.t_itens TO t_itens, notalivre_restauro2.nl_migracao TO nl_migracao, "
+                 "notalivre_restauro2.nl_restauro_marca TO nl_ant_marca"),
+    sql::Ddl::de("RENAME TABLE t_itens TO nl_ant2_t_itens, nl_migracao TO nl_ant2_nl_migracao, "
+                 "notalivre_restauro.t_itens TO t_itens, notalivre_restauro.nl_migracao TO nl_migracao, "
+                 "notalivre_restauro.nl_restauro_marca TO nl_ant2_marca"),
+    sql::Ddl::de("RENAME TABLE t_itens TO nl_ant2_t_itens, nl_migracao TO nl_ant2_nl_migracao, "
+                 "notalivre_restauro2.t_itens TO t_itens, notalivre_restauro2.nl_migracao TO nl_migracao, "
+                 "notalivre_restauro2.nl_restauro_marca TO nl_ant2_marca"),
+};
+const sql::Ddl kRenomearComNovas[] = {
+    sql::Ddl::de("RENAME TABLE t_itens TO nl_ant_t_itens, nl_migracao TO nl_ant_nl_migracao, "
+                 "notalivre_restauro.t_itens TO t_itens, notalivre_restauro.nl_migracao TO nl_migracao, "
+                 "notalivre_restauro.t_novos TO t_novos, notalivre_restauro.nl_restauro_marca TO nl_ant_marca"),
+    sql::Ddl::de("RENAME TABLE t_itens TO nl_ant_t_itens, nl_migracao TO nl_ant_nl_migracao, "
+                 "notalivre_restauro2.t_itens TO t_itens, notalivre_restauro2.nl_migracao TO nl_migracao, "
+                 "notalivre_restauro2.t_novos TO t_novos, notalivre_restauro2.nl_restauro_marca TO nl_ant_marca"),
+    sql::Ddl::de("RENAME TABLE t_itens TO nl_ant2_t_itens, nl_migracao TO nl_ant2_nl_migracao, "
+                 "notalivre_restauro.t_itens TO t_itens, notalivre_restauro.nl_migracao TO nl_migracao, "
+                 "notalivre_restauro.t_novos TO t_novos, notalivre_restauro.nl_restauro_marca TO nl_ant2_marca"),
+    sql::Ddl::de("RENAME TABLE t_itens TO nl_ant2_t_itens, nl_migracao TO nl_ant2_nl_migracao, "
+                 "notalivre_restauro2.t_itens TO t_itens, notalivre_restauro2.nl_migracao TO nl_migracao, "
+                 "notalivre_restauro2.t_novos TO t_novos, notalivre_restauro2.nl_restauro_marca TO nl_ant2_marca"),
+};
+const sql::Ddl kApagarPrimeiro[] = {sql::Ddl::de("DROP TABLE nl_ant_t_itens"), sql::Ddl::de("DROP TABLE nl_ant_nl_migracao"),
+                                    sql::Ddl::de("DROP TABLE nl_ant_marca")};
+const sql::Ddl kApagarSegundo[] = {sql::Ddl::de("DROP TABLE nl_ant2_t_itens"), sql::Ddl::de("DROP TABLE nl_ant2_nl_migracao"),
+                                   sql::Ddl::de("DROP TABLE nl_ant2_marca")};
+const mid::PaginasDoAnterior kPaginasDoAnterior[] = {
+    {"t_itens", sql::LugarAnterior::Primeiro, "nl_ant_t_itens",
+     sql::Consulta::de("SELECT id, nome FROM nl_ant_t_itens ORDER BY id LIMIT 500"),
+     sql::Consulta::de("SELECT id, nome FROM nl_ant_t_itens WHERE id > ? ORDER BY id LIMIT 500")},
+    {"t_itens", sql::LugarAnterior::Segundo, "nl_ant2_t_itens",
+     sql::Consulta::de("SELECT id, nome FROM nl_ant2_t_itens ORDER BY id LIMIT 500"),
+     sql::Consulta::de("SELECT id, nome FROM nl_ant2_t_itens WHERE id > ? ORDER BY id LIMIT 500")},
+    {"nl_migracao", sql::LugarAnterior::Primeiro, "nl_ant_nl_migracao",
+     sql::Consulta::de("SELECT versao, descricao, checksum, CAST(aplicada_em AS CHAR(26)), sucesso "
+                       "FROM nl_ant_nl_migracao ORDER BY versao LIMIT 500"),
+     sql::Consulta::de("SELECT versao, descricao, checksum, CAST(aplicada_em AS CHAR(26)), sucesso "
+                       "FROM nl_ant_nl_migracao WHERE versao > ? ORDER BY versao LIMIT 500")},
+    {"nl_migracao", sql::LugarAnterior::Segundo, "nl_ant2_nl_migracao",
+     sql::Consulta::de("SELECT versao, descricao, checksum, CAST(aplicada_em AS CHAR(26)), sucesso "
+                       "FROM nl_ant2_nl_migracao ORDER BY versao LIMIT 500"),
+     sql::Consulta::de("SELECT versao, descricao, checksum, CAST(aplicada_em AS CHAR(26)), sucesso "
+                       "FROM nl_ant2_nl_migracao WHERE versao > ? ORDER BY versao LIMIT 500")},
+};
+// Páginas da tabela de N (t_novos), só com o conjunto que a põe na união.
+const mid::PaginasDoAnterior kPaginasDasNovas[] = {
+    {"t_novos", sql::LugarAnterior::Primeiro, "nl_ant_t_novos",
+     sql::Consulta::de("SELECT id, nome FROM nl_ant_t_novos ORDER BY id LIMIT 500"),
+     sql::Consulta::de("SELECT id, nome FROM nl_ant_t_novos WHERE id > ? ORDER BY id LIMIT 500")},
+    {"t_novos", sql::LugarAnterior::Segundo, "nl_ant2_t_novos",
+     sql::Consulta::de("SELECT id, nome FROM nl_ant2_t_novos ORDER BY id LIMIT 500"),
+     sql::Consulta::de("SELECT id, nome FROM nl_ant2_t_novos WHERE id > ? ORDER BY id LIMIT 500")},
+};
+
+// Conjunto de literais de um par (NL-3.1d, 6c1). Com novas, t_novos entra no RENAME de N e nas páginas da união.
+struct ConjuntoDeTroca {
+    std::vector<sql::LiteralDaTroca> trocas;
+    std::vector<sql::LiteraisDoAnterior> dropsDoAnterior;
+    std::vector<mid::PaginasDoAnterior> paginasDoAnterior;
+};
+
+ConjuntoDeTroca conjuntoDoPar(sql::ParVersoes par, bool comNovas)
+{
+    const sql::Ddl* renomear = comNovas ? kRenomearComNovas : kRenomearSemNovas;
+    ConjuntoDeTroca conjunto;
+    conjunto.trocas = {
+        sql::LiteralDaTroca{par, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Primeiro, renomear[0]},
+        sql::LiteralDaTroca{par, sql::LugarAnterior::Primeiro, sql::BancoDeTrabalho::Segundo, renomear[1]},
+        sql::LiteralDaTroca{par, sql::LugarAnterior::Segundo, sql::BancoDeTrabalho::Primeiro, renomear[2]},
+        sql::LiteralDaTroca{par, sql::LugarAnterior::Segundo, sql::BancoDeTrabalho::Segundo, renomear[3]},
+    };
+    conjunto.dropsDoAnterior = {
+        sql::LiteraisDoAnterior{par.versaoAnterior, sql::LugarAnterior::Primeiro, kApagarPrimeiro},
+        sql::LiteraisDoAnterior{par.versaoAnterior, sql::LugarAnterior::Segundo, kApagarSegundo},
+    };
+    conjunto.paginasDoAnterior.assign(std::begin(kPaginasDoAnterior), std::end(kPaginasDoAnterior));
+    if (comNovas) {
+        conjunto.paginasDoAnterior.insert(conjunto.paginasDoAnterior.end(), std::begin(kPaginasDasNovas),
+                                          std::end(kPaginasDasNovas));
+    }
+    return conjunto;
+}
+
+// Sem par declarado (S0): nenhum RENAME nem DROP; as páginas das tabelas da união ficam, porque a conferência as exige sempre.
+ConjuntoDeTroca conjuntoSemPar()
+{
+    ConjuntoDeTroca conjunto;
+    conjunto.paginasDoAnterior.assign(std::begin(kPaginasDoAnterior), std::end(kPaginasDoAnterior));
+    return conjunto;
+}
+
+void comTrocas(mid::CatalogoDeCopia& produto, const ConjuntoDeTroca& conjunto)
+{
+    produto.trocas = conjunto.trocas;
+    produto.dropsDoAnterior = conjunto.dropsDoAnterior;
+    produto.paginasDoAnterior = conjunto.paginasDoAnterior;
+}
+
 mid::CatalogoDeCopia catalogoDeTeste()
 {
     mid::CatalogoDeCopia catalogo;
     catalogo.versaoDoApp = QByteArray("1.0.0");
     catalogo.tabelas = {entradaItens(), entradaMigracao()};
     catalogo.tabelasDoDescarte = catalogo.tabelas;   // cópia explícita: o descarte de hoje vê as mesmas tabelas (6b1)
+    comTrocas(catalogo, conjuntoDoPar(sql::ParVersoes{1, 2}, false));   // S12 (NL-3.1d, 6c1)
     sql::Migracao um;
     um.versao = 1;
     um.descricao = QStringLiteral("um");

@@ -28,6 +28,7 @@
 #include "adaptadores_copia.h"
 #include "banco_temporario.h"
 #include "fonte_de_tempo.h"
+#include "falsa_copia.h"
 
 namespace mid = nl::mid::persistencia;
 namespace sql = nl::foundation::sql;
@@ -76,6 +77,7 @@ private slots:
     void semTextoDoServidorEmTodoCodigoDoBanco();
     void ehDdlDoTemporarioAceitaSoOsLiterais();
     void ehDdlDoTemporarioAceitaSoOsLiterais_data();
+    void ehDdlDoRealAceitaSoOsLiterais();
     void primeirasEmbutidasRecusaAlemDoSchema();
     void marcaDoLeitorSoAceitaDezesseisBytes();
     void marcaDoLeitorSoAceitaDezesseisBytes_data();
@@ -251,6 +253,33 @@ void TstAdaptadoresCopia::ehDdlDoTemporarioAceitaSoOsLiterais()
         resposta.append(mid::ehDdlDoTemporario(ddlDoCaso(caso)) ? "sim" : "nao");
     }
     QCOMPARE(resposta, esperado);
+}
+
+void TstAdaptadoresCopia::ehDdlDoRealAceitaSoOsLiterais()
+{
+    // Catálogo de S12 (par 1 a 2). Aceitos: o RENAME do par e os DROP do anterior do par. Recusados: RENAME com tabela fora do catálogo, tabela fora
+    // da lista, banco fora da lista, espaço a mais e DDL do temporário. Uma resposta juntada numa QCOMPARE só.
+    const mid::CatalogoDeCopia produto = catalogoDeTeste();
+    const std::vector<sql::Ddl> casos{
+        produto.trocas[0].renomear,
+        produto.dropsDoAnterior[0].apagar[0],
+        produto.dropsDoAnterior[0].apagar[2],
+        sql::Ddl::de("DROP TABLE t_itens"),
+        sql::Ddl::de("DROP DATABASE notalivre_produto"),
+        sql::Ddl::de("RENAME TABLE t_outra TO nl_ant_t_outra, notalivre_restauro.t_outra TO t_outra, notalivre_restauro.nl_restauro_marca TO nl_ant_marca"),
+        sql::Ddl::de("RENAME TABLE t_itens TO nl_ant_t_itens, nl_migracao TO nl_ant_nl_migracao, "
+                     "notalivre_restauro.t_itens TO t_itens, notalivre_restauro.nl_migracao TO nl_migracao, "
+                     "notalivre_restauro.nl_restauro_marca TO nl_ant_marca "),
+        sql::Ddl::de("DROP TABLE notalivre_restauro.t_itens"),
+    };
+    QByteArray resposta;
+    for (const sql::Ddl& ddl : casos) {
+        if (!resposta.isEmpty()) {
+            resposta.append(' ');
+        }
+        resposta.append(mid::ehDdlDoReal(ddl, produto) ? "sim" : "nao");
+    }
+    QCOMPARE(resposta, QByteArray("sim sim sim nao nao nao nao nao"));
 }
 
 void TstAdaptadoresCopia::primeirasEmbutidasRecusaAlemDoSchema()

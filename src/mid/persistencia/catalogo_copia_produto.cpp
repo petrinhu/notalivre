@@ -135,4 +135,10 @@ std::expected<void, nl::base::Erro> validarCatalogoDoProduto(const CatalogoDeCop
     return nl::foundation::sql::recusarChaveEstrangeiraNaMigracao(produto.migracoes);
 }
 
+// Esboço do R6c1 (NL-3.1d): devolve sucesso sem conferir nada; o G6c1 põe a regra de texto.
+std::expected<void, nl::base::Erro> conferirLiteraisDoAnterior(const CatalogoDeCopia&)
+{
+    return {};
+}
+
 } // namespace nl::mid::persistencia

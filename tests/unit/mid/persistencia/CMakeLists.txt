@@ -132,6 +132,7 @@ foreach(nome IN ITEMS
     semTextoDoServidorTrocaOTexto
     semTextoDoServidorEmTodoCodigoDoBanco
     ehDdlDoTemporarioAceitaSoOsLiterais
+    ehDdlDoRealAceitaSoOsLiterais
     primeirasEmbutidasRecusaAlemDoSchema
     marcaDoLeitorSoAceitaDezesseisBytes
     fonteDeTempoDevolve16Bytes
@@ -164,6 +165,7 @@ foreach(nome IN ITEMS
     semConfirmacaoNaoMigra
     nomeReservadoRecusadoSemTravar
     catalogoDoProdutoValidadoAntesDeTudo
+    trocaSemLiteralDoParRecusaAntesDaCopia
     catalogoDeCopiaDaVersao
     marcaLidaPorForma
     instanteDoServidorPorForma

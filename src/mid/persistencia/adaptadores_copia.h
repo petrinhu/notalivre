@@ -9,6 +9,7 @@
 #include "nl/base/erro.h"
 #include "nl/foundation/sql/consulta.h"
 #include "nl/foundation/sql/migrador.h"
+#include "nl/mid/persistencia/catalogo_copia_produto.h"
 #include "nl/mid/persistencia/copia_seguranca.h"
 #include "nl/mid/persistencia/operacoes_copia_banco.h"
 
@@ -28,6 +29,10 @@ namespace nl::mid::persistencia {
 /// Verdadeiro só para os dois CREATE literais e para o DROP TABLE qualificado de cada tabela nos dois nomes reservados
 /// (banco_temporario.h); apagar o banco inteiro e qualquer outro DDL são recusados.
 [[nodiscard]] bool ehDdlDoTemporario(const nl::foundation::sql::Ddl& ddl);
+
+/// DDL do real aceito só se o texto for, por igualdade inteira, o RENAME de um par declarado ou um DROP TABLE do anterior
+/// declarado (NL-3.1d, 6c1, DA-3.1d.7). Esboço do R6c1: ainda recusa tudo.
+[[nodiscard]] bool ehDdlDoReal(const nl::foundation::sql::Ddl& ddl, const CatalogoDeCopia& produto);
 
 /// As n primeiras migrações embutidas, para migrarAsPrimeiras. n além da lista recusa com copia.schema_mais_novo (um
 /// first() além do tamanho de um std::span é comportamento indefinido, por isso a checagem é antes).
