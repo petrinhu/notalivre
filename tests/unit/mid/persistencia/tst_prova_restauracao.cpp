@@ -1355,12 +1355,12 @@ void TstProvaRestauracao::descarteLevaAsTabelasDeOutraVersao()
             }
             return mid::Resultado<void>{};
         });
-        QCOMPARE(dropsDo(mundo.ops.diario), QStringList{
+        QCOMPARE(dropsDo(mundo.ops.diario), (QStringList{
             QStringLiteral("ddl:DROP TABLE notalivre_restauro.t_itens"),
             QStringLiteral("ddl:DROP TABLE notalivre_restauro.nl_migracao"),
             QStringLiteral("ddl:DROP TABLE notalivre_restauro.t_novos"),
             QStringLiteral("ddl:DROP TABLE notalivre_restauro.nl_restauro_marca"),
-        });
+        }));
         QVERIFY2(resultado.has_value(), qPrintable(codigoDe(resultado)));
         QVERIFY(mundo.ops.nomesTemp().isEmpty());
         QVERIFY2(mundo.ops.travas.empty(), "nenhuma trava presa");
@@ -1374,12 +1374,12 @@ void TstProvaRestauracao::descarteLevaAsTabelasDeOutraVersao()
         mundo.ops.temp = resto;
         mundo.ops.diario.clear();
         auto operacoes = restauracaoDe(mundo.ops);
-        const auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
-        QCOMPARE(dropsAntesDaSessao(mundo.ops.diario), QStringList{
+        auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
+        QCOMPARE(dropsAntesDaSessao(mundo.ops.diario), (QStringList{
             QStringLiteral("ddl:DROP TABLE notalivre_restauro.t_itens"),
             QStringLiteral("ddl:DROP TABLE notalivre_restauro.t_novos"),
             QStringLiteral("ddl:DROP TABLE notalivre_restauro.nl_restauro_marca"),
-        });
+        }));
         QVERIFY2(restaurada.has_value(), qPrintable(codigoDe(restaurada)));
         QVERIFY2(mid::descartar(std::move(*restaurada)).has_value(), "descarte aceito");
         QVERIFY2(mundo.ops.travas.empty(), "nenhuma trava presa");
@@ -1393,17 +1393,17 @@ void TstProvaRestauracao::descarteLevaAsTabelasDeOutraVersao()
         mundo.ops.temp2 = resto;
         mundo.ops.diario.clear();
         auto operacoes = restauracaoDe(mundo.ops);
-        const auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
+        auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
         QStringList dropsDoSegundo;
         for (const QString& evento : mundo.ops.diario) {
             if (evento.startsWith(QStringLiteral("ddl:DROP TABLE notalivre_restauro2."))) {
                 dropsDoSegundo.append(evento);
             }
         }
-        QCOMPARE(dropsDoSegundo, QStringList{
+        QCOMPARE(dropsDoSegundo, (QStringList{
             QStringLiteral("ddl:DROP TABLE notalivre_restauro2.t_novos"),
             QStringLiteral("ddl:DROP TABLE notalivre_restauro2.nl_restauro_marca"),
-        });
+        }));
         QVERIFY2(posicaoDe(mundo.ops.diario, QStringLiteral("sessao:abrir")) >= 0, "o primeiro nome é o escolhido");
         QVERIFY2(restaurada.has_value(), qPrintable(codigoDe(restaurada)));
         QVERIFY2(mid::descartar(std::move(*restaurada)).has_value(), "descarte aceito");
@@ -1418,11 +1418,11 @@ void TstProvaRestauracao::descarteLevaAsTabelasDeOutraVersao()
     mundo.ops.temp2 = resto;
     mundo.ops.diario.clear();
     auto operacoes = restauracaoDe(mundo.ops);
-    const auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
-    QCOMPARE(dropsAntesDaSessaoDoSegundo(mundo.ops.diario), QStringList{
+    auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
+    QCOMPARE(dropsAntesDaSessaoDoSegundo(mundo.ops.diario), (QStringList{
         QStringLiteral("ddl:DROP TABLE notalivre_restauro2.t_novos"),
         QStringLiteral("ddl:DROP TABLE notalivre_restauro2.nl_restauro_marca"),
-    });
+    }));
     QVERIFY2(restaurada.has_value(), qPrintable(codigoDe(restaurada)));
     QVERIFY2(mid::descartar(std::move(*restaurada)).has_value(), "descarte aceito");
     QVERIFY2(mundo.ops.travas.empty(), "nenhuma trava presa");
