@@ -454,6 +454,8 @@ void TstRetencaoAbertura::prazoDaCopiaNaAbertura_data()
                                                         << QStringLiteral("removidas=0 guardadas=1 ignoradas=0");
     QTest::newRow("com_r_vencida_sai") << QByteArray("com_r_vencida_sai") << QStringLiteral("removidas=1 guardadas=0 ignoradas=0");
     QTest::newRow("citada_fica") << QByteArray("citada_fica") << QStringLiteral("removidas=0 guardadas=1 ignoradas=0");
+    QTest::newRow("citada_com_r_fica_outra_sai") << QByteArray("citada_com_r_fica_outra_sai")
+                                                 << QStringLiteral("removidas=1 guardadas=1 ignoradas=0");
     QTest::newRow("fora_do_padrao_fica") << QByteArray("fora_do_padrao_fica") << QStringLiteral("removidas=0 guardadas=0 ignoradas=1");
     QTest::newRow("relogio_local_atras_nao_remove") << QByteArray("relogio_local_atras_nao_remove")
                                                     << QStringLiteral("removidas=0 guardadas=1 ignoradas=0");
@@ -471,9 +473,24 @@ void TstRetencaoAbertura::prazoDaCopiaNaAbertura()
     // Abertura em L = T0 + 100 dias, com o servidor em L (S = L), salvo nas linhas que dizem outro.
     qint64 servidor = servidorEm(100 * kDia);
     std::chrono::system_clock::time_point local = localEm(100 * kDia);
+    mid::CatalogoDeCopia produto = m.catalogo;
+    QByteArray citadaComR;
+    QByteArray outraComR;
     if (caso == "citada_fica") {
         anteriorGuardado(m);
         servidor = servidorEm(kHora);
+    } else if (caso == "citada_com_r_fica_outra_sai") {
+        // Montagem da cofre_atrasado_nao_apaga: o anterior fica, o cofre atrasado não deixa apagar. Marca viva cita o nome sem R;
+        // o arquivo citado sai do mapa e entram a cópia com R da mesma geração (vencida) e outra cópia com R vencida.
+        anteriorGuardado(m);
+        produto = produtoComCifradaQueSai(m.catalogo);
+        m.ops.cofreAtrasadoResposta = true;
+        const QByteArray citada = nomeDaMarcaPrimeira(m);
+        m.ops.arquivos.erase(QString::fromLatin1(citada));
+        citadaComR = nomeComREm(citada, localEm(70 * kDia));
+        outraComR = nomeComREm(nomeDeCopiaEm(localEm(60 * kDia), 0x2222222222222222ULL), localEm(70 * kDia));
+        plantaCopia(m, citadaComR);
+        plantaCopia(m, outraComR);
     } else {
         realEmK1(m);
     }
@@ -506,8 +523,13 @@ void TstRetencaoAbertura::prazoDaCopiaNaAbertura()
     m.ops.diario.clear();
     ObservadorFalso observador{m.ops};
     auto operacoes = operacoesDe(m);
-    const auto resultado = mid::retencaoNaAbertura(operacoes, m.catalogo, observador);
+    const auto resultado = mid::retencaoNaAbertura(operacoes, produto, observador);
     QCOMPARE(textoDasCopias(resultado), esperado);
+
+    if (caso == "citada_com_r_fica_outra_sai") {
+        QVERIFY2(m.ops.arquivos.contains(QString::fromLatin1(citadaComR)), "a cópia com R da citada, da mesma geração, tem de ficar");
+        QVERIFY2(!m.ops.arquivos.contains(QString::fromLatin1(outraComR)), "a outra cópia com R vencida tem de sair");
+    }
 
     if (caso == "fora_do_padrao_fica") {
         QVERIFY2(m.ops.arquivos.contains(QStringLiteral("notas.txt")), "a cópia fora do padrão tem de ficar na pasta");
