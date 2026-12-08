@@ -48,7 +48,7 @@ Sem pesquisa web nova: as regras da preservação são as da DA-3.1d.6, já pesq
 - **A falsa recria o temporário a cada `migrarAsPrimeiras`.** `SessaoEscritaFalsa::migrarAsPrimeiras` monta as tabelas a partir de `origem` com linhas vazias (só a `nl_migracao` ganha linhas) e substitui `tempDe(banco_)->tabelas`. Uma segunda chamada, a do passo 9, apagaria as linhas restauradas e toda preservação reprovaria por linha a menos. Decisão 5.
 - **`gerarCopia` e a restauração não precisam mudar no 6b2:** a migração do temporário usa a frente `DdlDoTemporario::abrirSessaoDeEscrita` e `SessaoDeEscrita::migrarAsPrimeiras(N)`, a mesma que a restauração usa com k (`copia_seguranca.cpp:413`); o adaptador real aplica as N primeiras embutidas pelo migrador da NL-3.1b (`operacoes_copia_temporario.cpp:284-296`), que pula as já aplicadas.
 - **`abrirSessaoDoReservado`** mora no namespace anônimo de `conferencia_ao_vivo.cpp` (`:103`) e devolve `migracao.conferencia_ao_vivo_divergente` com o nome errado; `erroSessaoFora` mora no anônimo de `copia_seguranca.cpp:52`. Decisão 7.
-- **Laços de paginação sem guarda de progresso:** a dívida registrada no `363c58d` (geração, prova, C1) passa a cobrir também os dois laços novos da preservação (seção 9).
+- **Laços de paginação sem guarda de progresso:** a dívida registrada no `363c58d` (geração, prova, C1) passa a cobrir também os três laços novos da preservação (dois em `preservarTabela`, um em `preservarNlMigracao`; seção 9, NL-I.443).
 
 ---
 
@@ -70,13 +70,14 @@ Sem pesquisa web nova: as regras da preservação são as da DA-3.1d.6, já pesq
 - **U1, campo.** `std::vector<EntradaDeCopia> tabelasDoDescarte;` por último em `CatalogoDeCopia`, com o comentário "Tabelas que o descarte, o resto e a recolha conhecem: a união de todas as versões do produto, um registro por nome (NL-3.1d, 6b1). Vazio é o comportamento de hoje (as tabelas da cópia)."
 - **U2, átomos (NF-32), em `catalogo_copia_produto`:**
   - `[[nodiscard]] std::vector<EntradaDeCopia> uniaoDasTabelas(const CatalogoDeCopia& produto);`: as entradas do produto, na ordem dele, só a primeira de cada nome.
-  - `[[nodiscard]] std::span<const EntradaDeCopia> tabelasParaDescarte(const CatalogoDeCopia& catalogo);`: `tabelasDoDescarte` quando não vazio; senão, `tabelas`.
+  - `[[nodiscard]] Resultado<std::span<const EntradaDeCopia>> tabelasParaDescarte(const CatalogoDeCopia& catalogo);`: devolve `tabelasDoDescarte`. Vazio dá `copia.catalogo_invalido`, sem cair para `tabelas`. A sobrecarga `const CatalogoDeCopia&&` fica `= delete`.
   - `std::vector<QByteArray> nomesDasTabelas(std::span<const EntradaDeCopia> tabelas);`: o laço único; a versão de hoje, sobre `CatalogoDeCopia`, passa a chamá-la com `catalogo.tabelas` (nenhum laço gêmeo).
-- **U3, `catalogoDeCopiaDaVersao`** preenche `tabelasDoDescarte = uniaoDasTabelas(produto)`.
-- **U4, `Restauracao`:** `alvo_` recebe `tabelasParaDescarte(catalogo)`; o preparo e a recolha recebem `nomesDasTabelas(tabelasParaDescarte(catalogo_))` e `tabelasParaDescarte(catalogo_)`. `conferirLiteraisDoDescarte` passa a valer sobre a união (já roda dentro de `prepararTemporario`). A prova (`conferir`) e a geração seguem com `catalogo.tabelas`. Com `tabelasDoDescarte` vazio, nada muda: os 92 da prova seguem verdes sem tocar nenhum deles.
+- **U3, `catalogoDeCopiaDaVersao`** preenche `tabelasDoDescarte = uniaoDasTabelas(produto)`. `catalogoDoProduto` também preenche `tabelasDoDescarte = uniaoDasTabelas(catalogo)`.
+- **U4, `Restauracao`:** `restaurar` (`copia_seguranca.cpp:640`) chama `tabelasParaDescarte` antes de qualquer trava e de qualquer DDL, logo depois da conferência do nome reservado, e recusa ali. A `Restauracao` recebe o span já aprovado. `alvo_` recebe `tabelasParaDescarte(catalogo)`; o preparo e a recolha recebem `nomesDasTabelas(tabelasParaDescarte(catalogo_))` e `tabelasParaDescarte(catalogo_)`. `conferirLiteraisDoDescarte` passa a valer sobre a união (já roda dentro de `prepararTemporario`). A prova (`conferir`) e a geração seguem com `catalogo.tabelas`. Os catálogos de teste preenchem o campo (§2.3).
 
-  `AlvoDoDescarte::tabelas` é `std::span` (`banco_temporario.h:54`): não copia nada, só aponta para `tabelasDoDescarte` (ou para `tabelas`, quando o campo está vazio) do catálogo passado à `Restauracao`. A `Restauracao` já guarda o catálogo por referência (`copia_seguranca.cpp:522`). O `BancoDeTrabalho` copia o alvo junto com o span (`restauracao.h:48`), então o catálogo tem de viver mais que a `Restauracao` e mais que todo `BancoDeTrabalho` saído dela. Em `passosDeEstado`, isso vale para o `catalogoK` local, que dura o fluxo inteiro. É proibido passar um catálogo temporário. Para que o compilador barre isso, entra em U2 a sobrecarga `std::span<const EntradaDeCopia> tabelasParaDescarte(const CatalogoDeCopia&&) = delete;`. Ela não muda nenhum piso, porque não ganha teste próprio.
+  `AlvoDoDescarte::tabelas` é `std::span` (`banco_temporario.h:54`): não copia nada, só aponta para `tabelasDoDescarte` do catálogo passado à `Restauracao`. A `Restauracao` já guarda o catálogo por referência (`copia_seguranca.cpp:522`). O `BancoDeTrabalho` copia o alvo junto com o span (`restauracao.h:48`), então o catálogo tem de viver mais que a `Restauracao` e mais que todo `BancoDeTrabalho` saído dela. Em `passosDeEstado`, isso vale para o `catalogoK` local, que dura o fluxo inteiro. É proibido passar um catálogo temporário. Para que o compilador barre isso, entra em U2 a sobrecarga `std::span<const EntradaDeCopia> tabelasParaDescarte(const CatalogoDeCopia&&) = delete;`. Ela não muda nenhum piso, porque não ganha teste próprio.
 - **U5, regra que fica:** a ordem dos DROP é a do catálogo, a marca por último, e só tabela presente no resto sai (`dropsDoResto`); a união não acrescenta DROP de tabela ausente.
+- **U6.** Resto nosso, isto é, temporário com a nossa marca deixado por descarte anterior que falhou: a abertura seguinte o esvazia com a união, pelo `prepararTemporario`, e segue. Não recusa por `copia.banco_temporario_ocupado`; essa recusa fica só para temporário sem a nossa marca. Quem prova é `resto_de_n_no_primeiro` e `resto_de_n_no_segundo`.
 
 ### 2.3 Testes
 
@@ -101,7 +102,7 @@ Vermelhas no R (o esboço deixa o campo vazio).
 
 ### 2.4 R6b1 e G6b1
 
-- **R6b1:** os 2 slots e o auxiliar da falsa; o campo declarado; `uniaoDasTabelas` como esboço que devolve o vetor vazio; `tabelasParaDescarte` como esboço que devolve `catalogo.tabelas`; a sobrecarga de `nomesDasTabelas` completa (refatoração sem mudança, coberta pelos slots de hoje); `copia_seguranca.cpp` sem mudança. Esperado: 5 linhas vermelhas pela primeira asserção; 4 funções `initTestCase`/`cleanupTestCase` verdes; os 92 da prova e os do `tst_migracao_banco` de hoje verdes; portões de contagem vermelhos.
+- **R6b1:** os 2 slots e o auxiliar da falsa; o campo declarado; `uniaoDasTabelas` como esboço que devolve o vetor vazio; `tabelasParaDescarte` como esboço que devolve `catalogo.tabelas`; a sobrecarga de `nomesDasTabelas` completa (refatoração sem mudança, coberta pelos slots de hoje); `copia_seguranca.cpp` sem mudança. `descarteLevaAsTabelasDeOutraVersao` / `descarte_sem_uniao_recusa`: `catalogoDeTeste()` com `tabelasDoDescarte` vazio; primeira asserção `copia.catalogo_invalido`; depois nenhum `ddl:` e nenhum `trava:` no diário. Nasce vermelha. As fixtures `catalogoDeTeste()` (`falsa_copia.h:266` e `tst_copia_banco.cpp:322`) e o catálogo de `falsa_copia.h:957` passam a fazer `tabelasDoDescarte = tabelas`, por cópia explícita, sem `uniaoDasTabelas`. Esperado: 6 linhas vermelhas pela primeira asserção; 4 funções `initTestCase`/`cleanupTestCase` verdes; os 92 da prova e os do `tst_migracao_banco` de hoje verdes; portões de contagem vermelhos.
 - **Conferência dos esboços:** o relatório cita arquivo:linha dos dois esboços; o main confere no blob antes do push (NF-09).
 - **G6b1:** U1 a U5; tudo verde; as âncoras do `mutante_copia.sh` conferidas por script (cada `ANTIGOS[i]` exatamente 1 vez); os 19 pares mortos.
 
@@ -141,6 +142,8 @@ Vermelhas no R (o esboço deixa o campo vazio).
 
 **Regras de todos os caminhos:** nenhum DDL no banco real; o temporário sai em todo caminho, inclusive com exceção, e sai com as tabelas de N (6b1); as travas saem na ordem inversa (`restauro`, `migrando`, `base`); a cópia em arquivo publicada fica; `P1` a `P5` aparecem na ordem, e só até o passo em que o fluxo parou; exceção de qualquer frente segue o T3 (limpeza na mesma ordem do erro, `catch (...)` e `throw;`, secundária engolida só no seu `try`); a preservação nunca reusa o snapshot da C1.
 
+Textos (NF-18), sem nome de tabela, coluna ou valor: `migracao.preservacao_divergente` sai sempre com o texto fixo da Foundation, "a cópia migrada não preserva as linhas do banco" (`copia_preservacao.cpp:26`); `copia.estrutura_divergente` sai com o texto da Foundation como veio, e no temporário ausente, o único criado no Mid, o texto é "banco temporário ausente na conferência da migração". O Mid não monta outro texto para esses dois códigos.
+
 ### 3.3 Testes (`tst_migracao_banco`; slot novo é entrada nova de CTest)
 
 | Slot | Linhas | Esperado |
@@ -150,7 +153,7 @@ Vermelhas no R (o esboço deixa o campo vazio).
 | `preservacaoLeORealNumaTransacaoNova` (nome do plano) | sem linhas | **primeira asserção:** depois de `ponto:P5` há exatamente um `origem:transacao:inicio`, e todo `origem:pagina:` depois de `ponto:P5` fica entre ele e o `origem:transacao:fim` seguinte; depois, 3 `origem:transacao:inicio` no diário inteiro (geração, C1, preservação) e `migracao.nao_implementado` |
 | `estruturaDeNConferida` | `coluna_de_n_ausente` (a falsa não acrescenta a `nota` declarada em N), `tabela_de_n_ausente` (a falsa não cria `t_novos`) | o código de `conferirCompletude`: `copia.coluna_divergente` e `copia.estrutura_divergente`; `nomesTemp()` vazio; `travas` vazio |
 | `falhaEmCadaPassoDeixaOOriginal` (existente) | +2: `migracao_do_temporario` (a falsa falha só na segunda chamada de `migrarAsPrimeiras`), `preservacao` (o observador põe `origem:pagina` em `falhas` em `ponto:P5`) | `teste.falha.sessao:migrar` e `teste.falha.origem:pagina`; as asserções de hoje da entrada (cópia publicada, temporário descartado, real igual, travas soltas), com as duas linhas na lista de cópia publicada |
-| `travasNaOrdemESoltasNoInverso` (existente) | +1: `preservacao_lanca` (o observador põe `origem:pagina` em `lancar` em `ponto:P5`; `realEmK1`) | travas do diário: `trava:base:travar trava:migrando:travar trava:base:travar trava:base:destravar trava:base:travar trava:restauro:travar trava:base:destravar trava:restauro:destravar trava:migrando:destravar trava:base:destravar`; sai a exceção "lançou de propósito"; `travas` vazio. O executor confere a sequência até `trava:base:destravar` da restauração contra o diário do G6a4 em `conferenciaAoVivoIgualSegueAoPasso9` antes de escrever |
+| `travasNaOrdemESoltasNoInverso` (existente) | +1: `preservacao_lanca` (o observador põe `origem:pagina` em `lancar` em `ponto:P5`; `realEmK1`) | travas do diário: `trava:base:travar trava:migrando:travar trava:base:travar trava:base:destravar trava:base:travar trava:restauro:travar trava:base:destravar trava:restauro:destravar trava:migrando:destravar trava:base:destravar`; sai a exceção "lançou de propósito"; `travas` vazio. O prefixo até `ponto:P5` é copiado do diário real do G6a4 em `conferenciaAoVivoIgualSegueAoPasso9`; o rabo fixo é `trava:restauro:destravar trava:migrando:destravar trava:base:destravar`. Se o diário real não cumprir a ordem inversa e a regra de não soltar duas vezes, o executor para e reporta. |
 | `conferenciaAoVivoIgualSegueAoPasso9` (existente, sem linhas) | troca do esperado (seção 11 da ordem do 6a) | **primeira asserção nova:** `ponto:P4` depois de `ponto:P3`, e `sessao:migrar:2` depois de `ponto:P4`; o resto como hoje |
 
 **Linhas que seguem até o fim do fluxo e precisam continuar verdes no G6b2** (conferir contra o código do G6b2 antes do commit): `um_lugar_ocupado_segue`, `um_lugar_ocupado_nao_le_o_agora`, `anteriorConhecidoForaDaCopia` (2), `geracaoUsaOCatalogoDoNDoBanco` (2, com a fixture da decisão 6). Nas quatro primeiras a estrutura de k e de N é a mesma, e a falsa da decisão 5 leva as linhas restauradas e acrescenta a linha N da `nl_migracao`.
@@ -176,8 +179,8 @@ Regra do cabeçalho de `tests/funcoes_esperadas_por_distro.txt`, como na seção
 
 | Parte | Conta | Nativo | Flatpak | `piso_suite` |
 |---|---|---|---|---|
-| 6b1 | `descarteLevaAsTabelasDeOutraVersao` 3 + 2 = 5; `descarteDaVersaoLevaAUniao` 2 + 2 = 4; total +9 | 2622 | 2340 | 528 |
-| 6b2 | `migracaoPreservaIdDeLinha` 3 + 2 = 5; `preservacaoDivergenteNaoTroca` 7 + 2 = 9; `preservacaoLeORealNumaTransacaoNova` 1 + 2 = 3; `estruturaDeNConferida` 2 + 2 = 4; +2 em `falhaEmCadaPasso` e +1 em `travasNaOrdem`; total +24 | 2646 | 2364 | 532 |
+| 6b1 | `descarteLevaAsTabelasDeOutraVersao` 4 + 2 = 6; `descarteDaVersaoLevaAUniao` 2 + 2 = 4; total +10 | 2623 | 2341 | 528 |
+| 6b2 | `migracaoPreservaIdDeLinha` 3 + 2 = 5; `preservacaoDivergenteNaoTroca` 7 + 2 = 9; `preservacaoLeORealNumaTransacaoNova` 1 + 2 = 3; `estruturaDeNConferida` 2 + 2 = 4; +2 em `falhaEmCadaPasso` e +1 em `travasNaOrdem`; total +24 | 2647 | 2365 | 532 |
 
 Os pisos só mudam no G, no fim; o R não toca `funcoes_esperadas_por_distro.txt` nem `piso_suite.txt`.
 
@@ -209,7 +212,7 @@ Vale a seção 8 da ordem do 6a, com as pastas `/var/tmp/builds/claude-1000/nl3-
 
 - **6c:** pré-troca, troca, pós-troca; o fim `migracao.nao_implementado` sai; os eventos de log; a composição real, se não for do 8a.
 - **8a:** o fluxo contra o servidor, com a migração real do temporário e a preservação nos 16 pares; a sabotagem por valor errado nos slots de integração.
-- **INBOX, Onda 9A (dívida do `363c58d`, ampliada):** a guarda de progresso passa a cobrir também os dois laços de `preservarTabela` e o de `preservarNlMigracao` (L-17: cinco laços, um átomo).
+- **INBOX, Onda 9A (NL-I.443) (dívida do `363c58d`, ampliada):** a guarda de progresso passa a cobrir também os dois laços de `preservarTabela` e o de `preservarNlMigracao` (L-17: seis laços, um átomo).
 - **Passo 7:** a limpeza do anterior.
 
 ## 10. Decisões do CTO nesta ordem
