@@ -10,6 +10,7 @@
 #include "nl/base/erro.h"
 #include "nl/foundation/sql/consulta.h"
 #include "nl/foundation/sql/copia_catalogo.h"
+#include "nl/foundation/sql/copia_preservacao.h"
 #include "nl/foundation/sql/migracao.h"
 
 #include <QByteArray>
@@ -43,6 +44,8 @@ struct CatalogoDeCopia {
     /// Tabelas que o descarte, o resto e a recolha conhecem: a união de todas as versões do produto, um registro por nome
     /// (NL-3.1d, 6b1). Vazio é recusado com copia.catalogo_invalido antes de qualquer trava, sem cair para as tabelas da cópia.
     std::vector<EntradaDeCopia> tabelasDoDescarte;
+    /// Padrões das colunas que só existem na versão N, declarados pelo produto (NL-3.1d, 6b2, passo 5c).
+    std::vector<nl::foundation::sql::PadraoDaColunaNova> padroesDasColunasNovas;
 };
 
 /// Catálogo do produto nesta fatia. A versão do app vem de quem monta o binário, não é fixada aqui.

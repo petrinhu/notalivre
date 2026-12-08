@@ -1322,6 +1322,7 @@ void TstProvaRestauracao::descarteLevaAsTabelasDeOutraVersao_data()
     QTest::newRow("resto_de_n_no_segundo") << QByteArray("resto_de_n_no_segundo");
     QTest::newRow("recolha_de_n_no_segundo") << QByteArray("recolha_de_n_no_segundo");
     QTest::newRow("descarte_sem_uniao_recusa") << QByteArray("descarte_sem_uniao_recusa");
+    QTest::newRow("uniao_velha_recusa") << QByteArray("uniao_velha_recusa");
 }
 
 void TstProvaRestauracao::descarteLevaAsTabelasDeOutraVersao()
@@ -1334,6 +1335,18 @@ void TstProvaRestauracao::descarteLevaAsTabelasDeOutraVersao()
     mundo.catalogo.tabelasDoDescarte = {entradaItens(), entradaMigracao(), entradaNovos()};
     const auto gerada = copiaDoMundo(mundo);
     QVERIFY2(gerada.has_value(), "copia de teste");
+
+    if (caso == "uniao_velha_recusa") {
+        // S1 (6b2): o DROP do primeiro nome de t_itens em tabelas mudou e a união ficou como estava: o catálogo é recusado.
+        mundo.catalogo.tabelas[0].apagarNoPrimeiro = sql::Ddl::de("DROP TABLE notalivre_restauro.t_itens_velha");
+        mundo.ops.diario.clear();
+        auto operacoes = restauracaoDe(mundo.ops);
+        const auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
+        QCOMPARE(restaurada.has_value() ? QStringLiteral("<ok>") : codigoDe(restaurada), QStringLiteral("copia.catalogo_invalido"));
+        QCOMPARE(contagemDe(mundo.ops.diario, QStringLiteral("ddl:")), 0);
+        QCOMPARE(contagemDe(mundo.ops.diario, QStringLiteral("trava:")), 0);
+        return;
+    }
 
     if (caso == "descarte_sem_uniao_recusa") {
         // Catálogo sem a união (campo vazio): o descarte recusa com copia.catalogo_invalido, sem trava nem DDL.

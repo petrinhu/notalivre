@@ -176,7 +176,11 @@ foreach(nome IN ITEMS
     conferenciaAoVivoDivergenteNaoTroca
     conferenciaAoVivoForaDoRepeatableReadRecusada
     conferenciaAoVivoIgualSegueAoPasso9
-    descarteDaVersaoLevaAUniao)
+    descarteDaVersaoLevaAUniao
+    migracaoPreservaIdDeLinha
+    preservacaoDivergenteNaoTroca
+    preservacaoLeORealNumaTransacaoNova
+    estruturaDeNConferida)
     nl_registra_teste_qt(NAME mid.persistencia.migracao.${nome} COMMAND tst_migracao_banco ${nome})
     set_tests_properties(mid.persistencia.migracao.${nome} PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL!")
 endforeach()

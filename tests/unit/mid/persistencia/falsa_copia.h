@@ -438,6 +438,10 @@ public:
     int leiturasDeIsolamento = 0;
     bool isolamentoFalhaNaTroca = false;
     QByteArray isolamentoTrocado = QByteArray("READ-COMMITTED");
+    // Migração para N (NL-3.1d, 6b2, decisão 5, opt-in): a segunda chamada de migrarAsPrimeiras é a do passo 9.
+    int chamadasDeMigrar = 0;
+    int migracaoFalhaNaChamada = 0;  // 0 nunca; 2 falha a segunda chamada com teste.falha.sessao:migrar
+    std::function<void(std::vector<Tabela>&)> alterarNaMigracaoParaN;  // monta o N do temporário na segunda chamada
 
     mid::Resultado<nl::foundation::sql::Linhas> lerMarca(nl::foundation::sql::LugarAnterior lugar) override
     {
@@ -857,7 +861,8 @@ mid::Resultado<void> SessaoEscritaFalsa::criarMarca(const QByteArray& valor)
 mid::Resultado<void> SessaoEscritaFalsa::migrarAsPrimeiras(std::size_t quantidade)
 {
     falsa_.diario.append("sessao:migrar:" + QString::number(quantidade));
-    if (falsa_.falha("sessao:migrar")) {
+    const int chamada = ++falsa_.chamadasDeMigrar;
+    if (falsa_.falha("sessao:migrar") || falsa_.migracaoFalhaNaChamada == chamada) {
         return std::unexpected(falsoErro("sessao:migrar"));
     }
     if (!falsa_.tempDe(banco_) || quantidade > falsa_.migracoesDoBinario.size()) {
@@ -869,10 +874,12 @@ mid::Resultado<void> SessaoEscritaFalsa::migrarAsPrimeiras(std::size_t quantidad
         if (tabela.descricao.nome.startsWith(NL_PREFIXO_DO_ANTERIOR) || tabela.descricao.nome.startsWith(NL_PREFIXO_DO_ANTERIOR2)) {
             continue;
         }
-        Linhas linhas;
+        // Decisão 5a (6b2): tabela que já está no temporário mantém as suas linhas; a nl_migracao só ganha as versões que faltam.
+        const Tabela* jaNoTemp = falsa_.tabelaTempDe(banco_, tabela.descricao.nome);
+        Linhas linhas = jaNoTemp != nullptr ? jaNoTemp->linhas : Linhas{};
         if (tabela.descricao.nome == "nl_migracao") {
-            for (std::size_t i = 0; i < quantidade; ++i) {
-                const sql::Migracao& migracao = falsa_.migracoesDoBinario[i];
+            for (qsizetype i = linhas.size(); i < static_cast<qsizetype>(quantidade); ++i) {
+                const sql::Migracao& migracao = falsa_.migracoesDoBinario[static_cast<std::size_t>(i)];
                 linhas.append(Linha{Valor(qint64(migracao.versao)), Valor(migracao.descricao.toUtf8()),
                                     Valor(migracao.checksum), Valor(QByteArray("2026-11-27 10:00:00.000000")),
                                     Valor(qint64(1))});
@@ -885,6 +892,10 @@ mid::Resultado<void> SessaoEscritaFalsa::migrarAsPrimeiras(std::size_t quantidad
         criadas.push_back(*marca);
     }
     falsa_.tempDe(banco_)->tabelas = criadas;
+    // Decisão 5b (6b2): na segunda chamada, o N do temporário é montado pelo teste (coluna nova, tabela nova, valor alterado).
+    if (falsa_.alterarNaMigracaoParaN && chamada == 2) {
+        falsa_.alterarNaMigracaoParaN(falsa_.tempDe(banco_)->tabelas);
+    }
     return {};
 }
 

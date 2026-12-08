@@ -23,6 +23,7 @@ add_library(nl_mid_persistencia STATIC
     estado_do_real_sql.cpp
     migracao_banco.cpp
     conferencia_ao_vivo.cpp
+    preservacao_do_temporario.cpp
     comparacao_de_linhas.cpp)
 target_include_directories(nl_mid_persistencia PUBLIC ${CMAKE_SOURCE_DIR}/src/mid/include)
 target_link_libraries(nl_mid_persistencia PUBLIC nl_foundation_base nl_foundation_sql nl_foundation_pkcs12)
