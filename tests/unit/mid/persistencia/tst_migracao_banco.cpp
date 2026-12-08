@@ -763,9 +763,8 @@ void TstMigracaoBanco::geracaoUsaOCatalogoDoNDoBanco()
         produto.migracoes.push_back(tres);
         mundo.ops.migracoesDoBinario = produto.migracoes;
     }
-    // Tabela que só nasce em k+1: não pode entrar na cópia de k.
-    mid::EntradaDeCopia novos = entradaItens();
-    novos.catalogo.tabela = "t_novos";
+    // Tabela que só nasce em k+1: não pode entrar na cópia de k. Os literais de DROP são os dela (6b1, união do descarte).
+    mid::EntradaDeCopia novos = entradaNovos();
     novos.catalogo.versaoInicial = k + 1;
     produto.tabelas.push_back(novos);
     ObservadorFalso observador{mundo.ops};

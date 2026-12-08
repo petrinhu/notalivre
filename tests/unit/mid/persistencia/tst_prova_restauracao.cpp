@@ -1318,6 +1318,7 @@ void TstProvaRestauracao::descarteLevaAsTabelasDeOutraVersao_data()
     QTest::newRow("escopo_com_tabela_de_n") << QByteArray("escopo_com_tabela_de_n");
     QTest::newRow("resto_de_n_no_primeiro") << QByteArray("resto_de_n_no_primeiro");
     QTest::newRow("resto_de_n_no_segundo") << QByteArray("resto_de_n_no_segundo");
+    QTest::newRow("recolha_de_n_no_segundo") << QByteArray("recolha_de_n_no_segundo");
     QTest::newRow("descarte_sem_uniao_recusa") << QByteArray("descarte_sem_uniao_recusa");
 }
 
@@ -1379,6 +1380,31 @@ void TstProvaRestauracao::descarteLevaAsTabelasDeOutraVersao()
             QStringLiteral("ddl:DROP TABLE notalivre_restauro.t_novos"),
             QStringLiteral("ddl:DROP TABLE notalivre_restauro.nl_restauro_marca"),
         });
+        QVERIFY2(restaurada.has_value(), qPrintable(codigoDe(restaurada)));
+        QVERIFY2(mid::descartar(std::move(*restaurada)).has_value(), "descarte aceito");
+        QVERIFY2(mundo.ops.travas.empty(), "nenhuma trava presa");
+        return;
+    }
+
+    if (caso == "recolha_de_n_no_segundo") {
+        // O primeiro nome é o escolhido; a recolha lê o segundo, e o resto com a t_novos só sai com a união (T4).
+        TemporarioFalso resto;
+        resto.tabelas = {Tabela{tabelaMarcaBanco(), Linhas{}}, Tabela{tabelaNovos(), Linhas{}}};
+        mundo.ops.temp2 = resto;
+        mundo.ops.diario.clear();
+        auto operacoes = restauracaoDe(mundo.ops);
+        const auto restaurada = mid::restaurar(operacoes, mundo.catalogo, *gerada);
+        QStringList dropsDoSegundo;
+        for (const QString& evento : mundo.ops.diario) {
+            if (evento.startsWith(QStringLiteral("ddl:DROP TABLE notalivre_restauro2."))) {
+                dropsDoSegundo.append(evento);
+            }
+        }
+        QCOMPARE(dropsDoSegundo, QStringList{
+            QStringLiteral("ddl:DROP TABLE notalivre_restauro2.t_novos"),
+            QStringLiteral("ddl:DROP TABLE notalivre_restauro2.nl_restauro_marca"),
+        });
+        QVERIFY2(posicaoDe(mundo.ops.diario, QStringLiteral("sessao:abrir")) >= 0, "o primeiro nome é o escolhido");
         QVERIFY2(restaurada.has_value(), qPrintable(codigoDe(restaurada)));
         QVERIFY2(mid::descartar(std::move(*restaurada)).has_value(), "descarte aceito");
         QVERIFY2(mundo.ops.travas.empty(), "nenhuma trava presa");
