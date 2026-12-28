@@ -16,7 +16,7 @@ check() {
     rm -f -- "$D/out"
     cmake -DNL_URLS="$3" -DNL_DESTINO="$D/out" -DNL_SHA256="$SHA" -P "$ROOT/tools/ci/baixar_zip_xsd.cmake" > "$D/log" 2>&1
     rc=$?; [ "$rc" = 0 ] || rc=1
-    if [ "$rc" = 0 ]; then cmp -s "$D/right" "$D/out"; left=$?; else [ ! -e "$D/out" ]; left=$?; fi
+    if [ "$rc" = 0 ]; then echo "$SHA  $D/out" | sha256sum -c --status; left=$?; else [ ! -e "$D/out" ]; left=$?; fi
     if [ "$rc" = "$2" ] && [ "$left" = 0 ]; then echo "OK $1"; else echo "FAIL $1 (rc=$rc, expected $2)"; sed 's/^/    /' "$D/log"; failures=$((failures + 1)); fi
 }
 check origin_right 0 "file://$D/right;file://$D/page"
