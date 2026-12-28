@@ -35,5 +35,6 @@ passo "autoteste-cota-nucleos" "${CONT[@]}" sh -c 'mkdir -p /tmp/home && bash to
 passo "autoteste-cota-conteiner" "${CONT[@]}" sh -c 'mkdir -p /tmp/home && bash tools/conteiner/autoteste_cota_conteiner.sh'
 passo "teto-em-todo-conteiner" "${CONT[@]}" sh -c 'mkdir -p /tmp/home && bash tools/portoes/autoteste_cota_em_todo_conteiner.sh /src'
 passo "pids-em-docker-run" "${CONT[@]}" sh -c 'mkdir -p /tmp/home && bash tools/portoes/autoteste_pids_em_docker_run.sh /src'
+passo "self-test-ci-modo" "${CONT[@]}" python3 -I .github/test_ci_modo.py
 [ "$PASSOS_FALHOS" -eq 0 ] && { echo "JOB autotestes: VERDE"; exit 0; }
 echo "JOB autotestes: VERMELHO ($PASSOS_FALHOS passo(s) com rc diferente de 0)"; exit 1

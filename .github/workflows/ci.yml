@@ -11,7 +11,12 @@ name: ci
 on:
   push:
     branches: ['onda-*', main]
+    tags: ['v*']
   pull_request:
+  # testes: everything on one distribution. completo: the full closing, before the merge.
+  workflow_dispatch:
+    inputs:
+      modo: {type: choice, options: [testes, completo], default: testes}
 
 permissions:
   contents: read
@@ -20,6 +25,9 @@ permissions:
 # ZIP do XSD de Produção Restrita (NL-1.6c): URL e SHA-256 espelham third_party/nfse-xsd/prodrest-20261124/SHA256SUMS
 # (o passo do cache confere essa igualdade antes de usar). A chave do cache é o SHA-256: conteúdo fixo, chave fixa.
 env:
+  # The commit of the branch, not the merge that GitHub simulates: the commit recorded in the run is then the tree
+  # tested, and ci_modo.py relies on that. Every checkout and every script that takes a SHA uses it.
+  NL_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
   NL_TMP_BASE: /var/tmp
   NL_XSD_ZIP_SHA256: 1ca83c1a7929f6d5684c9a17700fe3d3a375e4ea12b7ccb832bfc369768902c0
   NL_XSD_ZIP_URL: https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/producao-restrita/esquemas-xsd-producao-restrita-20261124.zip
@@ -34,15 +42,47 @@ env:
   NL_TABELAS_XLSX_URL: https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/anexo-a-municipio-ibge-paises-iso2-snnfse-v1.00-20251210.xlsx
   NL_TABELAS_XLSX_ESPELHO: https://raw.githubusercontent.com/petrinhu/notalivre/bde0e131644364825cd3d4459e075812ac65b572/anexo-a-municipio-ibge-paises-iso2-snnfse-v1.00-20251210.xlsx
 
+# A new push cancels the old run of the same branch or PR. Runs of main, of a tag and manual ones are never cancelled.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # NL-I.369: decides, from what changed since the last proven commit, which jobs this run needs. In doubt, all of them.
+  # A new job goes in the `needs` of `final` and, if it may be skipped, in the table TRABALHOS of ci_modo.py.
+  modo:
+    name: modo
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read   # reads the previous runs
+    outputs:
+      testes: ${{ steps.decidir.outputs.testes }}
+      banco: ${{ steps.decidir.outputs.banco }}
+      ferramentas: ${{ steps.decidir.outputs.ferramentas }}
+      fechamento: ${{ steps.decidir.outputs.fechamento }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.NL_HEAD_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide what to test
+        id: decidir
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MODO: ${{ inputs.modo }}
+        run: python3 .github/ci_modo.py decidir
+
   # NL-3.0g: o Qt 6.12 é instalado por aqt uma só vez, na imagem ubuntu26.04 (que tem aqt), e fica no cache. As matrizes
   # só restauram: a imagem fedora45 não tem aqt (Python 3.15 sem wheels das dependências dele).
   qt-cache:
     name: qt-cache
+    needs: modo
+    if: needs.modo.outputs.testes == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container:
@@ -55,6 +95,7 @@ jobs:
       # NL-3.L (achado BAIXO da revisão de segurança): nenhum passo fala com o GitHub; o token não fica no .git.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.NL_HEAD_SHA }}
           persist-credentials: false
 
       - name: Git e aqt (script de instalação da imagem ubuntu26.04)
@@ -85,6 +126,8 @@ jobs:
   # pergunta, registrado no resumo deste job (o quê, onde, tamanho e motivo).
   qt-cache-host:
     name: qt-cache-host
+    needs: modo
+    if: needs.modo.outputs.banco == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -152,6 +195,8 @@ jobs:
   # xsd-cache reprova e o banco (needs) não roda. O cmake e as raízes de TLS entram pelo apt da imagem, só no miss (NF-05).
   xsd-cache:
     name: xsd-cache
+    needs: modo
+    if: needs.modo.outputs.banco == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -164,6 +209,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.NL_HEAD_SHA }}
           persist-credentials: false
 
       - name: Cache do ZIP do XSD (mesmo path e chave dos jobs nativos)
@@ -271,30 +317,26 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # NL-I.369: ubuntu26.04 on every push that is not text only; the other three distributions in nativo-fechamento, with
+  # the same steps. The name differs on purpose: a skipped `nativo (x)` would void the proof of `nativo`.
   nativo:
     name: nativo (${{ matrix.distro }})
-    needs: qt-cache
+    needs: [modo, qt-cache]
+    if: needs.modo.outputs.testes == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
-      fail-fast: false
       matrix:
         include:
-          - distro: fedora45
-            imagem: fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
           - distro: ubuntu26.04
             imagem: ubuntu@sha256:c098726dd9b9733f3e885f8de0ef375206a311b0a317eadc40d347b1115fb944
-          - distro: manjaro
-            imagem: manjarolinux/base@sha256:bbf1f1d746f28e138eea610e140d2f28cbb5b7c5da2fbff034b883527aa604e9
-          - distro: mint22.3
-            imagem: linuxmintd/mint22.3-amd64@sha256:304bbf7ec2a61252962c5210467d231a141661490e8962f52fd4df7688370369
     container:
       image: ${{ matrix.imagem }}
     defaults:
       run:
         shell: bash
 
-    steps:
+    steps: &passos_nativo
       # A imagem ubuntu26.04 não traz git. Sem .git, o actions/checkout baixa pela API (log do run 41176856725:
       # "The repository will be downloaded using the GitHub REST API"). Por isso, só nesta distro, o primeiro checkout sai
       # sem histórico, o script de instalação (que já traz git e ca-certificates, tools/conteiner/instalar/ubuntu26.04.sh)
@@ -303,6 +345,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: matrix.distro == 'ubuntu26.04'
         with:
+          ref: ${{ env.NL_HEAD_SHA }}
           persist-credentials: false   # NL-3.L (achado BAIXO de segurança): os passos só leem o git local
 
       - name: "Git e ferramentas de build (só ubuntu26.04: script de instalação, antes do checkout com histórico)"
@@ -313,7 +356,8 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0   # NL-2.14 (DA-2.63, R5-3): histórico inteiro para o merge-base com a onda-2 no resumo do job
+          ref: ${{ env.NL_HEAD_SHA }}
+          fetch-depth: 0   # NL-2.14 (DA-2.63, R5-3): histórico inteiro, para o git archive do SHA nos mutantes
           persist-credentials: false   # NL-3.L (achado BAIXO de segurança): git diff, cat-file e archive são locais
 
       - name: Ferramentas de build (mesmo script do Dockerfile)
@@ -536,157 +580,47 @@ jobs:
         if: ${{ always() && steps.ctest.outcome != 'skipped' }}
         run: python3 -I tools/portoes/funcoes_no_ctest.py --raiz . --build "$NL_TMP_BASE/notalivre-build/debug" --excecoes tests/funcoes_fora_do_ctest.txt
 
-      # NL-2.14 (DA-2.63, R5-3): diff das listas e contagens contra o merge-base com a onda-2, no resumo do job. O checkout acima
-      # traz o histórico inteiro (fetch-depth 0); NL_BASE_REF aponta para o ref da onda-2 que esse checkout baixa.
-      - name: "Diff das listas e contagens contra a onda-2 (NL-2.14, DA-2.63 R5-3)"
-        if: ${{ always() }}
-        env:
-          NL_BASE_REF: origin/onda-2
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
-          sh tools/portoes/resumo_listas.sh .
-
-      # DA-2.60 (item 2, NL-2.11): mutante CERT_OPTIONAL no servidor falso, em onda-*, main e PR (não em fatia/*). Roda numa cópia do SHA fora do
-      # workspace; o slot transporte.semCertificadoDeClienteHandshakeRecusado tem de morrer. A contagem vai para o resumo
-      # deste job (o job mutacao tem o próprio resumo).
+      # Mutants of the product: only at closing (leader's decision, 28/12/2026, "Só no fechamento (Recomendado)"). Each script
+      # sabotages a copy of the SHA outside the workspace. DA-2.60: here the slot
+      # transporte.semCertificadoDeClienteHandshakeRecusado has to die, with CERT_OPTIONAL in the fake server.
       - name: Mutante CERT_OPTIONAL no servidor falso (DA-2.60, cópia fora do workspace)
         id: mutante_mtls
-        if: matrix.distro == 'ubuntu26.04'
+        if: matrix.distro == 'ubuntu26.04' && needs.modo.outputs.fechamento == 'true'
         run: |
           # Run 41179570887: "fatal: detected dubious ownership in repository". O .git é do usuário do runner, e este passo
           # roda como outro usuário no contêiner. Confiança declarada só para este caminho, no mesmo padrão dos portões.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          bash tools/mutacao/mutante_mtls.sh "$GITHUB_WORKSPACE" "$GITHUB_SHA" "$RUNNER_TEMP/mutante-mtls"
-
-      # NL-3.L (passo 15, NF-12, L-35): caminhos tocados pelo diff. O ci.yml não tinha filtro por caminho; este passo é o
-      # filtro do mutante do log do 4xx. Base: pull_request.base.sha em PR, event.before em push. Fail-secure: sem base
-      # confiável (ausente, zerada ou fora do histórico), decide RODAR. Os caminhos são os do log do 4xx e os testes que o matam.
-      - name: "Caminhos do log do 4xx no diff (NL-3.L, NF-12)"
-        id: caminhos_log_4xx
-        if: matrix.distro == 'ubuntu26.04'
-        env:
-          BASE_PR: ${{ github.event.pull_request.base.sha }}
-          BASE_PUSH: ${{ github.event.before }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
-          base="${BASE_PR:-$BASE_PUSH}"
-          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            decisao=true
-            echo "Base do diff ausente ou fora do histórico: o mutante do log do 4xx roda (fail-secure)."
-          elif ! lista=$(git diff --no-renames --name-only "$base" "$GITHUB_SHA"); then
-            decisao=true
-            echo "git diff falhou entre $base e $GITHUB_SHA: o mutante do log do 4xx roda (fail-secure)."
-          else
-            rc_grep=0
-            casados=$(printf '%s\n' "$lista" | grep -E '^(src/mid/sefin/cliente/registro_resposta_sem_codigo|src/mid/sefin/cliente/allowlist_log_sefin[.]cpp|src/mid/sefin/cliente/cliente_sefin[.]cpp|src/foundation/log/|tests/unit/mid/sefin/cliente/tst_registro_resposta_sem_codigo[.]cpp|tests/unit/mid/sefin/cliente/tst_cliente_sefin_falhas_envio[.]cpp|tools/mutacao/mutante_log_4xx[.]sh|src/mid/include/nl/mid/sefin/cliente/allowlist_log_sefin[.]h|src/mid/include/nl/mid/sefin/cliente/registro_resposta_sem_codigo[.]h|src/mid/composicao/registro_cli[.]cpp|tools/servidor_falso/|src/foundation/transporte/|[.]github/workflows/ci[.]yml|(.*/)?CMakeLists[.]txt|CMakePresets[.]json|tests/cmake/|tools/conteiner/)') || rc_grep=$?
-            case "$rc_grep" in
-              0) decisao=true ;;
-              1) decisao=false ;;
-              *) decisao=true; echo "grep falhou (rc=$rc_grep): o mutante do log do 4xx roda (fail-secure)." ;;
-            esac
-            echo "Caminhos do log do 4xx casados no diff de $base..$GITHUB_SHA:"
-            printf '%s\n' "${casados:-(nenhum)}"
-          fi
-          echo "tocou=$decisao" >> "$GITHUB_OUTPUT"
-          echo "Decisão do mutante do log do 4xx: tocou=$decisao"
-          echo "- Caminhos do log do 4xx no diff (NL-3.L): tocou=$decisao" >> "$GITHUB_STEP_SUMMARY"
+          bash tools/mutacao/mutante_mtls.sh "$GITHUB_WORKSPACE" "$NL_HEAD_SHA" "$RUNNER_TEMP/mutante-mtls"
 
       # NL-3.L (passo 15, NF-12, B1 da revisão de QA): mutantes do log do 4xx sem código E. Mesma forma do mutante mTLS:
-      # cópia do SHA fora do workspace, pares (mutante, slot), morte só pela asserção exata. Pulado (skipped) quando o diff não toca o log.
+      # cópia do SHA fora do workspace, pares (mutante, slot), morte só pela asserção exata.
       - name: Mutantes do log do 4xx sem código E (NL-3.L, cópia fora do workspace)
         id: mutante_log_4xx
-        if: matrix.distro == 'ubuntu26.04' && steps.caminhos_log_4xx.outputs.tocou == 'true'
+        if: matrix.distro == 'ubuntu26.04' && needs.modo.outputs.fechamento == 'true'
         run: |
           # Mesmo caminho de confiança do mutante mTLS (dubious ownership no contêiner do runner).
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          bash tools/mutacao/mutante_log_4xx.sh "$GITHUB_WORKSPACE" "$GITHUB_SHA" "$RUNNER_TEMP/mutante-log-4xx"
-
-      # NL-3.M (passo 15, NF-12, decisão do líder 28/11/2026): caminhos do catálogo de localidades no diff. Mesma forma do filtro
-      # do log do 4xx: base do PR ou do push, fail-secure (sem base confiável, decide RODAR). Os caminhos são os do catálogo.
-      - name: "Caminhos do catálogo de localidades no diff (NL-3.M, NF-12)"
-        id: caminhos_catalogo
-        if: matrix.distro == 'ubuntu26.04'
-        env:
-          BASE_PR: ${{ github.event.pull_request.base.sha }}
-          BASE_PUSH: ${{ github.event.before }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
-          base="${BASE_PR:-$BASE_PUSH}"
-          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            decisao=true
-            echo "Base do diff ausente ou fora do histórico: o mutante do catálogo roda (fail-secure)."
-          elif ! lista=$(git diff --no-renames --name-only "$base" "$GITHUB_SHA"); then
-            decisao=true
-            echo "git diff falhou entre $base e $GITHUB_SHA: o mutante do catálogo roda (fail-secure)."
-          else
-            rc_grep=0
-            casados=$(printf '%s\n' "$lista" | grep -E '^(src/mid/tabelas/|src/mid/include/nl/mid/tabelas/|apps/cli/configuracao_cli[.]|tests/unit/mid/tabelas/|tests/unit/cli/tst_configuracao_cli[.]cpp|tools/mutacao/mutante_catalogo[.]sh|src/mid/composicao/dps_validar[.]cpp|[.]github/workflows/ci[.]yml|(.*/)?CMakeLists[.]txt|CMakePresets[.]json|tests/cmake/|tools/conteiner/)') || rc_grep=$?
-            case "$rc_grep" in
-              0) decisao=true ;;
-              1) decisao=false ;;
-              *) decisao=true; echo "grep falhou (rc=$rc_grep): o mutante do catálogo roda (fail-secure)." ;;
-            esac
-            echo "Caminhos do catálogo casados no diff de $base..$GITHUB_SHA:"
-            printf '%s\n' "${casados:-(nenhum)}"
-          fi
-          echo "tocou=$decisao" >> "$GITHUB_OUTPUT"
-          echo "Decisão do mutante do catálogo: tocou=$decisao"
-          echo "- Caminhos do catálogo de localidades no diff (NL-3.M): tocou=$decisao" >> "$GITHUB_STEP_SUMMARY"
+          bash tools/mutacao/mutante_log_4xx.sh "$GITHUB_WORKSPACE" "$NL_HEAD_SHA" "$RUNNER_TEMP/mutante-log-4xx"
 
       # NL-3.M (passo 15, NF-12): mutantes do catálogo de localidades (carga, hash por arquivo, pino, ordem e guarda da CLI).
       # Mesma forma do mutante do log: cópia do SHA fora do workspace, pares, morte só pela asserção exata do slot.
-      # Pulado (skipped) quando o diff não toca o catálogo.
       - name: Mutantes do catálogo de localidades (NL-3.M, cópia fora do workspace)
         id: mutante_catalogo
-        if: matrix.distro == 'ubuntu26.04' && steps.caminhos_catalogo.outputs.tocou == 'true'
+        if: matrix.distro == 'ubuntu26.04' && needs.modo.outputs.fechamento == 'true'
         run: |
           # Mesmo caminho de confiança do mutante do log (dubious ownership no contêiner do runner).
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          bash tools/mutacao/mutante_catalogo.sh "$GITHUB_WORKSPACE" "$GITHUB_SHA" "$RUNNER_TEMP/mutante-catalogo"
-
-      # NL-3.1c (passo 6b, NF-12, L-35): caminhos da cópia do banco no diff. Mesma forma do filtro do catálogo: base do PR
-      # ou do push, fail-secure (sem base confiável, decide RODAR). Os caminhos são os arquivos de produto que os mutantes
-      # tocam, os cinco testes que os matam e o próprio script.
-      - name: "Caminhos da cópia do banco no diff (NL-3.1c, NF-12)"
-        id: caminhos_copia
-        if: matrix.distro == 'ubuntu26.04'
-        env:
-          BASE_PR: ${{ github.event.pull_request.base.sha }}
-          BASE_PUSH: ${{ github.event.before }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
-          base="${BASE_PR:-$BASE_PUSH}"
-          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            decisao=true
-            echo "Base do diff ausente ou fora do histórico: os mutantes da cópia rodam (fail-secure)."
-          elif ! lista=$(git diff --no-renames --name-only "$base" "$GITHUB_SHA"); then
-            decisao=true
-            echo "git diff falhou entre $base e $GITHUB_SHA: os mutantes da cópia rodam (fail-secure)."
-          else
-            rc_grep=0
-            casados=$(printf '%s\n' "$lista" | grep -E '^(src/mid/persistencia/pasta_copias[.]cpp|src/mid/persistencia/arquivo_copia[.]cpp|src/foundation/sql/copia_leitura[.]cpp|src/mid/persistencia/copia_seguranca[.]cpp|src/mid/persistencia/banco_temporario[.]cpp|src/foundation/sql/copia_catalogo[.]cpp|src/foundation/sql/copia_migracoes[.]cpp|src/foundation/sql/copia_estrutura[.]cpp|tests/unit/mid/persistencia/tst_pasta_copias[.]cpp|tests/unit/mid/persistencia/tst_arquivo_copia[.]cpp|tests/unit/mid/persistencia/tst_prova_restauracao[.]cpp|tests/unit/foundation/sql/tst_copia_formato[.]cpp|tests/unit/foundation/sql/tst_copia_catalogo[.]cpp|tools/mutacao/mutante_copia[.]sh|[.]github/workflows/ci[.]yml|src/foundation/sql/include/nl/foundation/sql/copia_(banco|catalogo|formato)[.]h|src/mid/include/nl/mid/persistencia/(arquivo_copia|catalogo_copia_produto|copia_seguranca|operacoes_copia_banco|pasta_copias)[.]h|src/mid/persistencia/(adaptadores_copia|banco_temporario|restauracao)[.]h|(.*/)?CMakeLists[.]txt|CMakePresets[.]json|tests/cmake/|tools/conteiner/)$') || rc_grep=$?
-            case "$rc_grep" in
-              0) decisao=true ;;
-              1) decisao=false ;;
-              *) decisao=true; echo "grep falhou (rc=$rc_grep): os mutantes da cópia rodam (fail-secure)." ;;
-            esac
-            echo "Caminhos da cópia casados no diff de $base..$GITHUB_SHA:"
-            printf '%s\n' "${casados:-(nenhum)}"
-          fi
-          echo "tocou=$decisao" >> "$GITHUB_OUTPUT"
-          echo "Decisão dos mutantes da cópia: tocou=$decisao"
-          echo "- Caminhos da cópia do banco no diff (NL-3.1c): tocou=$decisao" >> "$GITHUB_STEP_SUMMARY"
+          bash tools/mutacao/mutante_catalogo.sh "$GITHUB_WORKSPACE" "$NL_HEAD_SHA" "$RUNNER_TEMP/mutante-catalogo"
 
       # NL-3.1c (passo 6b, NF-12): 17 mutantes da cópia do banco em 19 pares (DA-3.1c.12 a .67, seção 4.4 do plano). Mesma forma do
-      # mutante do catálogo: cópia do SHA fora do workspace, morte só pela linha FAIL! esperada de cada slot. Pulado (skipped)
-      # quando o diff não toca a cópia.
+      # mutante do catálogo: cópia do SHA fora do workspace, morte só pela linha FAIL! esperada de cada slot.
       - name: Mutantes da cópia do banco (NL-3.1c, cópia fora do workspace)
         id: mutante_copia
-        if: matrix.distro == 'ubuntu26.04' && steps.caminhos_copia.outputs.tocou == 'true'
+        if: matrix.distro == 'ubuntu26.04' && needs.modo.outputs.fechamento == 'true'
         run: |
           # Mesmo caminho de confiança do mutante do catálogo (dubious ownership no contêiner do runner).
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          bash tools/mutacao/mutante_copia.sh "$GITHUB_WORKSPACE" "$GITHUB_SHA" "$RUNNER_TEMP/mutante-copia"
+          bash tools/mutacao/mutante_copia.sh "$GITHUB_WORKSPACE" "$NL_HEAD_SHA" "$RUNNER_TEMP/mutante-copia"
 
       # A0-05 (L-36): o build nativo tem de REPROVAR uma sabotagem do próprio tst_sanidade, pelo motivo esperado.
       # Roda no mesmo contêiner, sobre uma cópia em NL_TMP_BASE. Este step passa só se a sabotagem reprovar.
@@ -708,18 +642,43 @@ jobs:
             echo "| Sabotagem do tst_sanidade (deve reprovar) | ${{ steps.sabotagem_sanidade.outcome }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # NL-3.0h (ordem do CTO, passo 5): ASan e UBSan em push de onda-* e main e em pull_request, nas distros fedora45 e mint22.3.
+  # NL-I.369: the distributions that `nativo` does not run on each push, at closing, with the steps of `nativo`.
+  nativo-fechamento:
+    name: nativo-fechamento (${{ matrix.distro }})
+    needs: [modo, qt-cache]
+    if: needs.modo.outputs.fechamento == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - distro: fedora45
+            imagem: fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+          - distro: manjaro
+            imagem: manjarolinux/base@sha256:bbf1f1d746f28e138eea610e140d2f28cbb5b7c5da2fbff034b883527aa604e9
+          - distro: mint22.3
+            imagem: linuxmintd/mint22.3-amd64@sha256:304bbf7ec2a61252962c5210467d231a141661490e8962f52fd4df7688370369
+    container:
+      image: ${{ matrix.imagem }}
+    defaults:
+      run:
+        shell: bash
+    steps: *passos_nativo
+
+  # NL-3.0h (ordem do CTO, passo 5) and NL-I.369: ASan and UBSan only at closing, on fedora45, manjaro and mint22.3.
   # Não é falta de libasan: o preset roda também em ubuntu26.04 e manjaro (NL-3.2c). ubuntu26.04 fica fora por vazamento em aberto (INBOX).
   # O mint22.3 é o único com cliente HTTP da libxml2 (com_http): o ramo que a causa A do validador XSD exige.
   # NL-3.A (L-36): nenhum teste usa regex de passe (portão codigo_de_saida), então o código 86 do sanitizer reprova todo
   # teste; o texto do relatório reprova também, pelo gate de tests/cmake/nl_registra_teste.cmake: ver TESTES.md (T4).
   asan:
     name: asan (${{ matrix.distro }})
-    needs: qt-cache
+    needs: [modo, qt-cache]
+    if: needs.modo.outputs.fechamento == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - distro: fedora45
@@ -737,6 +696,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.NL_HEAD_SHA }}
           fetch-depth: 0
 
       - name: Ferramentas de build (mesmo script do Dockerfile)
@@ -871,15 +831,18 @@ jobs:
         if: ${{ always() && steps.ctest_asan.outcome != 'skipped' }}
         run: python3 -I tools/portoes/funcoes_no_ctest.py --raiz . --build "$NL_TMP_BASE/notalivre-build/asan-ubsan" --excecoes tests/funcoes_fora_do_ctest.txt
 
-  # NL-3.1v (decisões do líder de 27/11/2026: "Fazer o job de banco no CI (Recomendado)" e, na matriz, "16 pares em todo
-  # push (Recomendado)"). Um job por distro roda todos os pares dela em tools/conteiner/matriz_banco.txt pelo mesmo
+  # NL-3.1v (leader's decision of 27/11/2026: "Fazer o job de banco no CI (Recomendado)") and NL-I.369 (decision of
+  # 28/12/2026, which replaces the 16 pairs on every push: "2 por envio, 16 no fechamento (Recomendado)"). Here, the 2 pairs of
+  # ubuntu26.04, when the change touches what the database tests link; the other 14 in banco-fechamento.
+  # Um job por distro roda todos os pares dela em tools/conteiner/matriz_banco.txt pelo mesmo
   # tools/conteiner/integracao_banco.sh do caso local, sem services (ordem do CTO de 04/11/2026, seção 4.2). Roda no host
   # do runner, como higiene e mutacao: servidor e executor sobem por docker na rede do servidor, e o harness monta caminho
   # de host. Build e harness rodam como o usuário de uid 1000 (os contêineres rodam como 1000:1000 e a credencial nasce
   # 0700), na trava do CI (tools/ci/pesado_ci.sh, pelo NL_PESADO). Nenhum script do caso local muda. Plano do CTO da NL-3.1v.
   banco:
     name: banco (${{ matrix.distro }})
-    needs: [qt-cache-host, xsd-cache]
+    needs: [modo, qt-cache-host, xsd-cache]
+    if: needs.modo.outputs.banco == 'true'
     runs-on: ubuntu-latest
     # Tetos da trava: 15 (imagem) + 30 (build) + 50 (harness) = 95 min; os outros passos (caches, Qt no volume, servidores,
     # imagem de higiene) somam cerca de 10 min; 120 deixa uns 15 min de folga. O primeiro run verde mede o real.
@@ -887,25 +850,15 @@ jobs:
     permissions:
       contents: read
     strategy:
-      fail-fast: false
       # Piso fixado aqui, fora de matriz_banco.txt e do CMake (revisão de segurança do 65952ef, achado 2): pares por distro e
       # slots por par. Mudar a matriz ou os testes do banco exige mudar este piso no mesmo diff, à vista na revisão.
       matrix:
         include:
-          - distro: fedora45
-            pares: 7
-            slots: 64
           - distro: ubuntu26.04
             pares: 2
             slots: 64
-          - distro: manjaro
-            pares: 3
-            slots: 64
-          - distro: mint22.3
-            pares: 4
-            slots: 64
-    env:
-      NL_SHA: ${{ github.sha }}
+    env: &ambiente_banco
+      NL_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       NL_FATIA: ci-banco-${{ matrix.distro }}
       NL_CI_DISTRO: ${{ matrix.distro }}
       NL_CI_PISO_PARES: ${{ matrix.pares }}
@@ -913,9 +866,10 @@ jobs:
       NL_PESADO: ${{ github.workspace }}/tools/ci/pesado_ci.sh
       # Variáveis que passam pelo sudo ao usuário de uid 1000 (o sudo zera o ambiente).
       NL_SUDO_ENV: NL_PESADO,NL_PESADO_TETO,NL_SHA,NL_FATIA,NL_TMP_BASE,GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_TEMP
-    steps:
+    steps: &passos_banco
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.NL_HEAD_SHA }}
           fetch-depth: 0   # os portões estáticos do build_local.sh clonam o SHA com histórico (portoes_estaticos.sh)
           persist-credentials: false   # nenhum passo fala com o GitHub; o token não fica no .git que o uid 1000 lê
 
@@ -1033,6 +987,32 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # NL-I.369: the other 14 pairs, at closing, with the environment and the steps of `banco`.
+  banco-fechamento:
+    name: banco-fechamento (${{ matrix.distro }})
+    needs: [modo, qt-cache-host, xsd-cache]
+    if: needs.modo.outputs.fechamento == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:   # same floor as in `banco`
+        include:
+          - distro: fedora45
+            pares: 7
+            slots: 64
+          - distro: manjaro
+            pares: 3
+            slots: 64
+          - distro: mint22.3
+            pares: 4
+            slots: 64
+    env: *ambiente_banco
+    steps: *passos_banco
+
+  # NL-I.369: no `needs` and no `if`, on purpose. The secret scan and the static gates run in every run, text included.
   higiene:
     name: higiene (segredos e travessão)
     runs-on: ubuntu-latest
@@ -1042,6 +1022,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.NL_HEAD_SHA }}
           fetch-depth: 0   # histórico inteiro, obrigatório para o modo git do gitleaks (L-28)
 
       - name: Workspace seguro para o git do host
@@ -1177,12 +1158,16 @@ jobs:
 
   camadas:
     name: camadas (portão A2 e autoteste)
+    needs: modo
+    if: needs.modo.outputs.testes == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.NL_HEAD_SHA }}
 
       - name: Portão de camadas (camadas.py)
         id: camadas
@@ -1208,12 +1193,16 @@ jobs:
   # O autoteste de limites usa um docker de mentira no PATH, por isso roda no runner e não num contêiner.
   autotestes:
     name: autotestes (piso dos portões, suíte Flatpak, limites de contêiner)
+    needs: modo
+    if: needs.modo.outputs.ferramentas == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.NL_HEAD_SHA }}
 
       - name: "Piso dos portões confere com a lista do commit (NL-3.0g, A1 do CTO)"
         run: |
@@ -1289,13 +1278,18 @@ jobs:
       - name: "Teto de processos em todo docker run, casos e varredura (NL-3.1h, v3.11)"
         run: bash tools/portoes/autoteste_pids_em_docker_run.sh "$GITHUB_WORKSPACE"
 
+      - name: "Self-test of the CI selector (NL-I.369)"
+        run: python3 -I .github/test_ci_modo.py
+
       # NL-3.0i (revisão de edc4cde) e NL-3.L (passo 11): o --ensaio do emitir_teste.sh não roda mais aqui. Ele precisa da CLI
       # compilada e do XSD de 24/11/2026 do build, e roda no job nativo (ubuntu26.04), depois do build (ver o passo lá).
 
-  # Build Flatpak contra o SDK KDE 6.11 (NL-0.5). Portão ATIVO desde a NL-0.5: o plano exige o build a cada fatia,
-  # e a API exclusiva do Qt 6.12 tem de quebrá-lo (ver o job mutacao). O CI nativo continua com Qt 6.12.
+  # Build Flatpak contra o SDK KDE 6.11 (NL-0.5). Since NL-I.369 it runs at closing, not on every push.
+  # A API exclusiva do Qt 6.12 tem de quebrá-lo (ver o job mutacao). O CI nativo continua com Qt 6.12.
   flatpak:
     name: flatpak (build contra SDK KDE 6.11 e bundle)
+    needs: modo
+    if: needs.modo.outputs.fechamento == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -1312,6 +1306,8 @@ jobs:
         - notalivre-flatpak:/var/lib/flatpak
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.NL_HEAD_SHA }}
 
       # Reserva do ZIP do XSD (decisão do líder, "Cópia no CI + reserva (Recomendado)"): o gov.br caiu três vezes no download
       # feito pelo próprio flatpak-builder. Mesmo cache e mesma chave dos jobs nativos; o ZIP vai para o caminho de checksum
@@ -1428,7 +1424,8 @@ jobs:
   # Portão: smoke QML offscreen (Qt 6.11.2), TCP 127.0.0.1 e os-release, todos dentro do sandbox.
   smoke-host:
     name: smoke no host do runner (plano B, sandbox)
-    needs: flatpak
+    needs: [modo, flatpak]
+    if: needs.modo.outputs.fechamento == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -1436,6 +1433,8 @@ jobs:
     steps:
       # NL-2.27b: sem este checkout, o job não tem os scripts de flatpak/host/ e os passos de medição saem com 127.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.NL_HEAD_SHA }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1531,12 +1530,16 @@ jobs:
   # A2, travessão, SPDX, hex e Flatpak 6.11 saíram da mutação do CI.
   mutacao:
     name: mutação do portão de segredos (gitleaks)
+    needs: modo
+    if: needs.modo.outputs.ferramentas == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.NL_HEAD_SHA }}
 
       - name: Imagem de higiene (mesma do job higiene)
         run: docker build -t notalivre-higiene:ci -f tools/portoes/higiene.Dockerfile tools/portoes
@@ -1546,7 +1549,7 @@ jobs:
         env:
           HIGIENE_IMAGEM: notalivre-higiene:ci
           NL_PORTOES: gitleaks
-        run: bash tools/mutacao/sabotar_portoes.sh "$GITHUB_SHA" "$RUNNER_TEMP/mutacao" docker
+        run: bash tools/mutacao/sabotar_portoes.sh "$NL_HEAD_SHA" "$RUNNER_TEMP/mutacao" docker
 
       # A0-15 (L-36): o próprio harness precisa reprovar quando um portão não reprova. Sabota o harness
       # (o a2 roda sem sabotagem) e exige rc 1. Se der rc diferente de 1, o harness é verde falso e o job cai.
@@ -1557,11 +1560,41 @@ jobs:
           MUTACAO_CONTROLE_HARNESS: "1"
         run: |
           rc=0
-          bash tools/mutacao/sabotar_portoes.sh "$GITHUB_SHA" "$RUNNER_TEMP/mutacao-controle" docker || rc=$?
+          bash tools/mutacao/sabotar_portoes.sh "$NL_HEAD_SHA" "$RUNNER_TEMP/mutacao-controle" docker || rc=$?
           echo "rc do controle do harness: $rc (esperado 1)"
           test "$rc" -eq 1
 
-      # DA-2.60: linha fixa do resumo. Os mutantes do servidor falso rodam no job nativo ubuntu26.04, a cada push.
+      # DA-2.60: fixed line of the summary. The mutants of the fake server run in nativo (ubuntu26.04), at closing.
       - name: Nota dos mutantes do servidor falso (fixa)
         run: |
-          printf '%s\n' '- Mutantes do servidor falso (CERT_OPTIONAL): rodam no job nativo ubuntu26.04 a cada push (DA-2.60), não aqui.' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' '- Mutants of the fake server (CERT_OPTIONAL): they run in nativo (ubuntu26.04), at closing (DA-2.60), not here.' >> "$GITHUB_STEP_SUMMARY"
+
+  # NL-I.369: the proof of a full closing. It runs only when every job above passed in this run, so a later run can trust
+  # its conclusion (ci_modo.py).
+  fechamento:
+    name: fechamento
+    needs: [modo, qt-cache, qt-cache-host, xsd-cache, nativo, nativo-fechamento, asan, banco, banco-fechamento, higiene, camadas, autotestes, flatpak, smoke-host, mutacao]
+    if: needs.modo.outputs.fechamento == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "full closing proven at $NL_HEAD_SHA"
+
+  # The only check to require in the branch protection: fails when a job failed, was cancelled or was skipped without
+  # `modo` having decided it.
+  final:
+    name: final
+    needs: [modo, qt-cache, qt-cache-host, xsd-cache, nativo, nativo-fechamento, asan, banco, banco-fechamento, higiene, camadas, autotestes, flatpak, smoke-host, mutacao, fechamento]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.NL_HEAD_SHA }}
+          persist-credentials: false
+
+      - name: Every expected job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 .github/ci_modo.py conferir
