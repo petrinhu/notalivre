@@ -129,7 +129,7 @@ fi
 if ativo flatpak611; then
     d=$(copiar flatpak611) || { echo "copia flatpak611 falhou"; exit 1; }
     printf '\n#include <QSharedPointer>\nstatic const auto kSabotagemQt612 = qSharedPointerStaticCast<QObject>(QSharedPointer<QObject>());\n' \
-        >> "$d/tests/sanidade/tst_sanidade.cpp"
+        >> "$d/tests/unit/back/dinheiro/tst_valor.cpp"
     log="$TRABALHO/flatpak611.log"
     rm -rf "$d/.fb-build" "$d/.fb-state" "$d/.fb-repo"
     if [ "$MODO" = docker ]; then

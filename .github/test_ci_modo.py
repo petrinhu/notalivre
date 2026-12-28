@@ -14,9 +14,9 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().with_name("ci_modo.py")
-SAIDAS = ("testes", "banco", "ferramentas", "fechamento")
+SAIDAS = ("testes", "banco", "ferramentas", "controle_ensaio", "autoteste_camadas", "fechamento")
 SEMPRE = ("modo", "higiene")
-RAPIDOS = ("nativo (ubuntu26.04)", "banco (ubuntu26.04)", "autotestes (tools)")
+RAPIDOS = ("nativo (ubuntu26.04)", "camadas (gate)", "banco (ubuntu26.04)", "autotestes (tools)")
 CONFERIDOS = SEMPRE + (
     "qt-cache", "nativo", "camadas", "qt-cache-host", "xsd-cache", "banco", "autotestes", "mutacao",
     "nativo-fechamento", "asan", "banco-fechamento", "flatpak", "smoke-host", "fechamento")
@@ -68,7 +68,7 @@ class TesteCiModo(unittest.TestCase):
                               env={**self.env, **env}, capture_output=True, text=True)
 
     def ligadas(self, evento, *runs, api=True, ref="refs/heads/onda-3"):
-        """Outputs that came out `true`; the four have to be written."""
+        """Outputs that came out `true`; all of them have to be written."""
         (self.base / "runs").write_text(json.dumps(list(runs) if api else None), encoding="utf-8")
         (self.base / "out").write_text("", encoding="utf-8")
         feito = self.rodar("decidir", GITHUB_EVENT_NAME=evento, GITHUB_REF=ref, MODO="testes",
@@ -122,7 +122,7 @@ class TesteCiModo(unittest.TestCase):
         self.git("merge", "-q", "--no-ff", "--no-commit", "fatia")
         self.commit(".github/workflows/ci.yml")
         self.assertEqual(self.ligadas("pull_request", self.run_verde(self.provado)),
-                         {"testes", "banco", "ferramentas"})
+                         set(SAIDAS) - {"fechamento"})
 
     def test_manual_run_always_closes_where_the_proof_is_reused(self):
         for ref, fecha in (("refs/heads/onda-3", True), ("refs/heads/main", True), ("refs/tags/v1.0", True),
@@ -136,6 +136,15 @@ class TesteCiModo(unittest.TestCase):
                 provado = self.git("rev-parse", "HEAD")
                 self.commit(nome)
                 self.assertIn("banco", self.ligadas("pull_request", self.run_verde(provado)))
+
+    def test_self_test_of_a_tool_only_when_that_tool_changes(self):
+        for nome, passo in (("tools/producao_restrita/x.sh", {"controle_ensaio"}),
+                            ("tools/portoes/camadas.py", {"autoteste_camadas"}), ("src/mid/sefin/x.cpp", set())):
+            with self.subTest(nome=nome):
+                provado = self.git("rev-parse", "HEAD")
+                self.commit(nome)
+                ligadas = self.ligadas("pull_request", self.run_verde(provado))
+                self.assertEqual(ligadas & {"controle_ensaio", "autoteste_camadas"}, passo)
 
     def test_api_error_runs_everything(self):
         self.assertEqual(self.ligadas("push", api=False), set(SAIDAS))
@@ -151,7 +160,8 @@ class TesteCiModo(unittest.TestCase):
         return self.rodar("conferir", NEEDS=json.dumps(needs))
 
     def test_final_job_only_accepts_the_skips_that_were_decided(self):
-        dispensa = {"banco": "false", "ferramentas": "false", "fechamento": "false", "testes": "true"}
+        dispensa = {"banco": "false", "ferramentas": "false", "fechamento": "false",
+                    "controle_ensaio": "false", "autoteste_camadas": "false", "testes": "true"}
         pulados = dict.fromkeys(CONFERIDOS[5:], "skipped")
         feito = self.conferir(dispensa, pulados)
         self.assertEqual(feito.returncode, 0, feito.stdout)

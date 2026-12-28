@@ -8,8 +8,7 @@
 # (SHA256SUMS da árvore de código) e NL_XSD_PRODREST_RAIZ (DPS_v1.01.xsd).
 
 set(NL_XSD_ZIP_CACHE "" CACHE PATH "Diretório com o ZIP do XSD já baixado (build sem rede). O SHA-256 é conferido do mesmo jeito.")
-# Sem -D, o diretório vem do ambiente: o CI exporta NL_XSD_ZIP_CACHE no passo do cache, e o configure aninhado
-# (tools/conteiner/sabotar_sanidade.sh) herda. Só valor local (set normal): não grava o ambiente no cache do CMake.
+# Sem -D, o diretório vem do ambiente: o CI exporta NL_XSD_ZIP_CACHE no passo do cache. Só valor local (set normal): não grava o ambiente no cache do CMake.
 if(NOT NL_XSD_ZIP_CACHE AND NOT "$ENV{NL_XSD_ZIP_CACHE}" STREQUAL "")
     set(NL_XSD_ZIP_CACHE "$ENV{NL_XSD_ZIP_CACHE}")
 endif()

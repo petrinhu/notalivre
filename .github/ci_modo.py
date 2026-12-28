@@ -3,7 +3,7 @@
 """Decides what this CI run has to test and, at the end, checks that it was tested (NL-I.369).
 
 Adapted from the CI template of the bigtech plugin. Standard library only, Python 3.11 or newer.
-  decidir   writes `testes`, `banco`, `ferramentas` and `fechamento` (true or false) and `motivo`
+  decidir   writes the outputs of SAIDAS and `fechamento` (true or false) and `motivo`
   conferir  final job: fails when a job failed, or was expected and did not pass
 
 A commit is proven for a job when it is an ancestor of HEAD and that job, not only the run, ended
@@ -46,7 +46,10 @@ BANCO = ("CMake*", "src/foundation/", "src/mid/CMakeLists.txt", "src/mid/persist
 FERRAMENTAS = ("tools/", "flatpak/", "tests/", "**/*.sh", ".gitleaks.toml")
 # Output: the job whose green proves it, and the only paths that call for it (none: any code).
 SAIDAS = {"testes": ("nativo", ()), "banco": ("banco", BANCO),
-          "ferramentas": ("autotestes", FERRAMENTAS)}
+          "ferramentas": ("autotestes", FERRAMENTAS),
+          # One step inside the job: the self-test of a tool, only when that tool changes.
+          "controle_ensaio": ("nativo", ("tools/producao_restrita/",)),
+          "autoteste_camadas": ("camadas", ("tools/portoes/camadas.py", "tools/portoes/autoteste_camadas.sh"))}
 # Job: the output that calls for it. With None, or absent from this table, it has to pass always.
 TRABALHOS = {
     "modo": None, "higiene": None,
