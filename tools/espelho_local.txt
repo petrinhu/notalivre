@@ -3,24 +3,28 @@
 # Espelho local do CI (R2, achado A0-02; L-36). Uma linha por job do ci.yml: NOME DO JOB NO CI | COMANDO LOCAL.
 # Os nomes são os do GitHub (matriz expandida). tools/espelho/comparar_jobs.py confere esta lista contra os jobs
 # do ci.yml e contra os nomes do último run empurrado. Executar tudo: tools/espelho/rodar_espelho.sh.
+# modo, fechamento and final only decide and check inside the CI run: locally they have nothing to do (NL-I.369).
 # Cada comando roda o próprio trabalho dentro de contêiner (L-50) e roda na trava única ~/.claude/bin/pesado (L-11, item 2).
+modo | true
 qt-cache | bash tools/conteiner/build_local.sh qt
 qt-cache-host | bash tools/conteiner/build_local.sh qt
 xsd-cache | NL_XSD_ZIP_SHA256=1ca83c1a7929f6d5684c9a17700fe3d3a375e4ea12b7ccb832bfc369768902c0 bash tools/ci/zip_xsd.sh "${NL_TMP_BASE:-/var/tmp}/notalivre-xsd-cache"
-nativo (fedora45) | NL_FATIA=espelho-fedora45 bash tools/conteiner/build_local.sh fedora45 debug && NL_FATIA=espelho-fedora45 bash tools/conteiner/build_local.sh fedora45 sabotagem-sanidade
+nativo-fechamento (fedora45) | NL_FATIA=espelho-fedora45 bash tools/conteiner/build_local.sh fedora45 debug && NL_FATIA=espelho-fedora45 bash tools/conteiner/build_local.sh fedora45 sabotagem-sanidade
 nativo (ubuntu26.04) | NL_FATIA=espelho-ubuntu26.04 bash tools/conteiner/build_local.sh ubuntu26.04 debug && NL_FATIA=espelho-ubuntu26.04 bash tools/espelho/ensaio_xsd_nativo.sh && NL_FATIA=espelho-ubuntu26.04 bash tools/conteiner/build_local.sh ubuntu26.04 sabotagem-sanidade
-nativo (manjaro) | NL_FATIA=espelho-manjaro bash tools/conteiner/build_local.sh manjaro debug && NL_FATIA=espelho-manjaro bash tools/conteiner/build_local.sh manjaro sabotagem-sanidade
-nativo (mint22.3) | NL_FATIA=espelho-mint22.3 bash tools/conteiner/build_local.sh mint22.3 debug && NL_FATIA=espelho-mint22.3 bash tools/conteiner/build_local.sh mint22.3 sabotagem-sanidade
+nativo-fechamento (manjaro) | NL_FATIA=espelho-manjaro bash tools/conteiner/build_local.sh manjaro debug && NL_FATIA=espelho-manjaro bash tools/conteiner/build_local.sh manjaro sabotagem-sanidade
+nativo-fechamento (mint22.3) | NL_FATIA=espelho-mint22.3 bash tools/conteiner/build_local.sh mint22.3 debug && NL_FATIA=espelho-mint22.3 bash tools/conteiner/build_local.sh mint22.3 sabotagem-sanidade
 asan (fedora45) | NL_FATIA=espelho-asan-fedora45 bash tools/conteiner/build_local.sh fedora45 asan-ubsan
 asan (manjaro) | NL_FATIA=espelho-asan-manjaro bash tools/conteiner/build_local.sh manjaro asan-ubsan
 asan (mint22.3) | NL_FATIA=espelho-asan-mint22.3 bash tools/conteiner/build_local.sh mint22.3 asan-ubsan
-banco (fedora45) | NL_FATIA=espelho-banco-fedora45 bash tools/conteiner/build_local.sh fedora45 banco && NL_SHA=$(git rev-parse HEAD) NL_FATIA=espelho-banco-fedora45 bash tools/conteiner/integracao_banco.sh fedora45 todos
+banco-fechamento (fedora45) | NL_FATIA=espelho-banco-fedora45 bash tools/conteiner/build_local.sh fedora45 banco && NL_SHA=$(git rev-parse HEAD) NL_FATIA=espelho-banco-fedora45 bash tools/conteiner/integracao_banco.sh fedora45 todos
 banco (ubuntu26.04) | NL_FATIA=espelho-banco-ubuntu26.04 bash tools/conteiner/build_local.sh ubuntu26.04 banco && NL_SHA=$(git rev-parse HEAD) NL_FATIA=espelho-banco-ubuntu26.04 bash tools/conteiner/integracao_banco.sh ubuntu26.04 todos
-banco (manjaro) | NL_FATIA=espelho-banco-manjaro bash tools/conteiner/build_local.sh manjaro banco && NL_SHA=$(git rev-parse HEAD) NL_FATIA=espelho-banco-manjaro bash tools/conteiner/integracao_banco.sh manjaro todos
-banco (mint22.3) | NL_FATIA=espelho-banco-mint22.3 bash tools/conteiner/build_local.sh mint22.3 banco && NL_SHA=$(git rev-parse HEAD) NL_FATIA=espelho-banco-mint22.3 bash tools/conteiner/integracao_banco.sh mint22.3 todos
+banco-fechamento (manjaro) | NL_FATIA=espelho-banco-manjaro bash tools/conteiner/build_local.sh manjaro banco && NL_SHA=$(git rev-parse HEAD) NL_FATIA=espelho-banco-manjaro bash tools/conteiner/integracao_banco.sh manjaro todos
+banco-fechamento (mint22.3) | NL_FATIA=espelho-banco-mint22.3 bash tools/conteiner/build_local.sh mint22.3 banco && NL_SHA=$(git rev-parse HEAD) NL_FATIA=espelho-banco-mint22.3 bash tools/conteiner/integracao_banco.sh mint22.3 todos
 higiene (segredos e travessão) | bash tools/espelho/job_higiene.sh
 camadas (portão A2 e autoteste) | bash tools/espelho/job_camadas.sh
 autotestes (piso dos portões, suíte Flatpak, limites de contêiner) | bash tools/espelho/job_autotestes.sh
 flatpak (build contra SDK KDE 6.11 e bundle) | bash tools/espelho/job_flatpak.sh
 smoke no host do runner (plano B, sandbox) | bash tools/espelho/job_smoke.sh
 mutação do portão de segredos (gitleaks) | bash tools/espelho/job_mutacao.sh
+fechamento | true
+final | true

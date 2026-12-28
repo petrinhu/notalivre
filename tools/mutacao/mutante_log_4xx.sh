@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
 # Mutantes do log do 4xx sem código E (NL-3.L, passo 15; NF-12, NF-33, L-27, L-35, L-36, L-49). Privacidade: o corpo da
-# resposta da Sefin nunca pode ir ao log. Roda no job nativo ubuntu26.04, a cada PR ou push em onda-* e main, e só quando o
-# diff toca o log do 4xx (passo `caminhos_log_4xx` do ci.yml; fail-secure: sem base confiável, roda).
+# resposta da Sefin nunca pode ir ao log.
+# Runs in the nativo job (ubuntu26.04), only at closing (NL-I.369).
 #
 # Sabota só uma CÓPIA extraída do SHA (git archive), fora do workspace. Cada par tem o seu arquivo de fonte (ARQS): uma
 # linha desse arquivo recebe, em cada par, um mutante. Diferente do mTLS (servidor em Python, lido em tempo de execução),

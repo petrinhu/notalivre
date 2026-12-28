@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
 # Mutantes do catálogo de localidades (NL-3.M, DA-3M.4; NF-12, NF-33, L-27, L-35, L-36). Pelo mesmo padrão do mutante do log
-# do 4xx (mutante_log_4xx.sh): roda no job nativo ubuntu26.04, a cada PR ou push, e só quando o diff toca o catálogo (passo
-# `caminhos_catalogo` do ci.yml; fail-secure: sem base confiável, roda).
+# do 4xx (mutante_log_4xx.sh).
+# Runs in the nativo job (ubuntu26.04), only at closing (NL-I.369).
 #
 # Sabota só uma CÓPIA extraída do SHA (git archive), fora do workspace. Cada par tem o seu arquivo de fonte (ARQS_REL): a
 # sabotagem é uma troca de UMA linha por trecho, com contagem exata 1 antes e depois, e o executável alvo tem de mudar de

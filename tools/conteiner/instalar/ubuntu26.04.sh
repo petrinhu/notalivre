@@ -7,6 +7,8 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
+# zstd: actions/cache compresses with it when present, and the compression is part of the cache's identity. Without it,
+# the qt-cache job saves a Qt that the other three distributions, which have zstd, never find (NL-I.369).
 apt-get update
 apt-get install -y --no-install-recommends \
     g++ cmake ninja-build pkg-config git ca-certificates \
@@ -14,7 +16,7 @@ apt-get install -y --no-install-recommends \
     libgl-dev libegl-dev libxkbcommon-dev libfontconfig-dev libfreetype-dev \
     libx11-dev libglib2.0-dev libdbus-1-dev libgssapi-krb5-2 libxml2-dev libxml2-utils \
     zlib1g-dev libsodium-dev xmlsec1 \
-    libmariadb-dev curl
+    libmariadb-dev curl zstd
 apt-get clean
 rm -rf /var/lib/apt/lists/*
 

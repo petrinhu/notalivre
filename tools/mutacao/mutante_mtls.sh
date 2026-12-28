@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
-# Mutantes de mTLS no servidor falso (NL-2.11, DA-2.60 item 2; NL-3.0j, E6; L-36, L-27, L-49). Roda a cada push em onda-* e
-# main e em pull_request, no job nativo ubuntu26.04 (não em fatia/*).
+# Mutantes de mTLS no servidor falso (NL-2.11, DA-2.60 item 2; NL-3.0j, E6; L-36, L-27, L-49).
+# Runs in the nativo job (ubuntu26.04), only at closing (NL-I.369).
 #
 # Sabota só uma CÓPIA extraída do SHA (git archive), fora do workspace: a linha que exige o certificado de cliente em
 # tools/servidor_falso/servidor.py recebe, em cada par, um valor mais fraco (CERT_OPTIONAL ou CERT_NONE). O lançador é
