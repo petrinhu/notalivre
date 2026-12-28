@@ -33,7 +33,7 @@ env:
   NL_XSD_ZIP_URL: https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/producao-restrita/esquemas-xsd-producao-restrita-20261124.zip
   # Espelho do mesmo ZIP, branch de dados espelho-xsd fixada pelo commit 4e2ced7 (decisão do líder, 27/11/2026, "Branch de dados, sem release (Recomendado)"): o gov.br recusa os
   # runners do GitHub (run 46007980323, SSL connect error em todas as tentativas). O download tenta primeiro NL_XSD_ZIP_URL
-  # e, só se falhar no transporte, esta URL. O SHA-256 é conferido nas duas; divergência é fatal na hora.
+  # e, se falhar ou vier com outro SHA-256, esta URL. O SHA-256 é conferido nas duas; divergência na última é fatal (NL-I.398).
   NL_XSD_ZIP_ESPELHO: https://raw.githubusercontent.com/petrinhu/notalivre/4e2ced77726878fbbb2af83de82854ef84189533/esquemas-xsd-producao-restrita-20261124.zip
 
   # XLSX do anexo A (NL-3.M, passo 1, opção 1; decisão do líder, 28/11/2026): URL e SHA-256 espelham tools/tabelas/fontes.json
@@ -220,7 +220,7 @@ jobs:
           key: xsd-prodrest-20261124-1ca83c1a7929f6d5684c9a17700fe3d3a375e4ea12b7ccb832bfc369768902c0
 
       # Só no miss: cmake e ca-certificates pelo apt da imagem (NF-05, no CI sem pergunta, registrado no resumo) e o ZIP
-      # pelo mesmo tools/ci/baixar_zip_xsd.cmake do nativo. O SHA-256 é conferido depois do download; divergência é fatal na hora.
+      # pelo mesmo tools/ci/baixar_zip_xsd.cmake do nativo. O SHA-256 é conferido depois de cada download (NL-I.398).
       - name: ZIP do XSD do gov.br (só em cache miss; 5 tentativas, SHA-256 conferido)
         if: steps.xsd-cache.outputs.cache-hit != 'true'
         run: |
@@ -1280,6 +1280,9 @@ jobs:
 
       - name: "Self-test of the CI selector (NL-I.369)"
         run: python3 -I .github/test_ci_modo.py
+
+      - name: "Self-test of the XSD download and its mirror (NL-I.398)"
+        run: bash tools/ci/autoteste_baixar_zip_xsd.sh
 
       # NL-3.0i (revisão de edc4cde) e NL-3.L (passo 11): o --ensaio do emitir_teste.sh não roda mais aqui. Ele precisa da CLI
       # compilada e do XSD de 24/11/2026 do build, e roda no job nativo (ubuntu26.04), depois do build (ver o passo lá).

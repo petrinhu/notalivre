@@ -36,5 +36,6 @@ passo "autoteste-cota-conteiner" "${CONT[@]}" sh -c 'mkdir -p /tmp/home && bash 
 passo "teto-em-todo-conteiner" "${CONT[@]}" sh -c 'mkdir -p /tmp/home && bash tools/portoes/autoteste_cota_em_todo_conteiner.sh /src'
 passo "pids-em-docker-run" "${CONT[@]}" sh -c 'mkdir -p /tmp/home && bash tools/portoes/autoteste_pids_em_docker_run.sh /src'
 passo "self-test-ci-modo" "${CONT[@]}" python3 -I .github/test_ci_modo.py
+passo "self-test-baixar-zip-xsd" "${CONT[@]}" bash tools/ci/autoteste_baixar_zip_xsd.sh
 [ "$PASSOS_FALHOS" -eq 0 ] && { echo "JOB autotestes: VERDE"; exit 0; }
 echo "JOB autotestes: VERMELHO ($PASSOS_FALHOS passo(s) com rc diferente de 0)"; exit 1

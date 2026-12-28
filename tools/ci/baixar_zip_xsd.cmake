@@ -7,7 +7,9 @@
 # "Branch de dados, sem release (Recomendado)"; run 46007980323, o gov.br recusou os runners com SSL connect error).
 # Para cada URL: até 5 tentativas em qualquer falha de download (transporte ou HTTP). Passa à URL seguinte só se as 5
 # falharem. O download é feito sem EXPECTED_HASH: com ele, o CMake aborta na hora em resposta HTTP de erro, sem tentar
-# a seguinte. O SHA-256 é conferido depois, com file(SHA256). Divergência é fatal na hora, sem cair para o espelho.
+# a seguinte. O SHA-256 é conferido depois, com file(SHA256).
+# A wrong hash moves on to the next URL, with a warning, and is fatal at the last one (NL-I.398): since 28/12/2026 gov.br
+# answers 200 with a web page at the ZIP address. Every URL has to give the same SHA-256, so integrity does not change.
 # Em qualquer falha final o arquivo de destino é apagado e o script sai com erro.
 
 foreach(_nl_var NL_URLS NL_DESTINO NL_SHA256)
@@ -54,7 +56,7 @@ function(nl_baixar_url _nl_url)
     set(NL_RES_MSG "${_nl_msg}" PARENT_SCOPE)
 endfunction()
 
-# Laço pelas URLs: a primeira que servir o ZIP com o SHA-256 certo encerra; hash divergente encerra com erro.
+# Laço pelas URLs: a primeira que servir o ZIP com o SHA-256 certo encerra.
 # Arquivo já presente com o SHA-256 esperado não vai à rede (como o EXPECTED_HASH fazia antes).
 set(_nl_servida "")
 set(_nl_ultima_msg "")
@@ -73,10 +75,7 @@ foreach(_nl_url IN LISTS _nl_urls_usar)
         break()
     endif()
     set(_nl_ultima_msg "${NL_RES_MSG}")
-    if(NL_RES_MSG MATCHES "HASH mismatch")
-        break()
-    endif()
-    message(STATUS "baixar_zip_xsd: ${_nl_url} falhou em 5 tentativas; passando à URL seguinte, se houver")
+    message(NOTICE "::warning::baixar_zip_xsd: ${_nl_url} falhou (${_nl_ultima_msg}); passando à URL seguinte, se houver")
 endforeach()
 
 if(_nl_servida STREQUAL "")
