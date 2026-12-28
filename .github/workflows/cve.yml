@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Petrus Alves da Silva Costa
+---
+# Known vulnerabilities in the libraries that go inside the Flatpak with a fixed version (libsodium, MariaDB Connector/C).
+# NOT judged, because the repository does not fix the version that the user runs:
+#   - Qt, OpenSSL, libxml2 and zlib, which come from the KDE runtime and are updated by Flathub.
+# NOT judged, because it only builds and tests: Qt 6.12.0 and aqtinstall of the CI, the packages of the distributions and
+# the images of the database servers, some of them old on purpose.
+#
+# Separate from ci.yml: a red answer here must not void the proofs that ci_modo.py reuses, and no proof replaces this one.
+# In a PR it runs only when the pins or the check change, so a new advisory never blocks unrelated work. On main and on
+# onda-*, on every push that is not text only: a slice may reach the wave without a PR (NF-08), and the daily run, which
+# GitHub starts only from the default branch, does not see the wave. A tag always runs: path filters ignore tags.
+name: cve
+
+on:
+  push:
+    branches: [main, 'onda-*']
+    tags: ['v*']
+    paths-ignore: ['**/*.md']
+  pull_request:
+    paths: [flatpak/io.github.petrinhu.notalivre.yml, .github/cve_pins.sh, .github/workflows/cve.yml]
+  schedule:
+    - cron: '17 6 * * *'  # UTC; the database changes without the code changing
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cve-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  pins:
+    name: known vulnerabilities (pinned libraries)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: .github/cve_pins.sh flatpak/io.github.petrinhu.notalivre.yml
