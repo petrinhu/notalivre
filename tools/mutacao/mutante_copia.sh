@@ -5,8 +5,8 @@
 # L-36). Os 17 mutantes da seção 4.4 do plano, M1 a M17, aprovados pelo líder em 28/11/2026, em 19 pares: o M10 e o M12
 # rodam também em limpezaQueFalhaDevolveOErroPrimario e arquivoTrocadoComCabecalhoRuimRecusadoPelaIdentidade (DA-3.1c.67).
 # Nenhum mutante além deles.
-# Roda no job nativo ubuntu26.04, a cada PR ou push, e só quando o diff toca a cópia (passo `caminhos_copia` do ci.yml;
-# fail-secure: sem base confiável, roda). Pelo mesmo molde de mutante_log_4xx.sh e mutante_catalogo.sh.
+# Runs in the nativo job (ubuntu26.04), only at closing (NL-I.369).
+# Pelo mesmo molde de mutante_log_4xx.sh e mutante_catalogo.sh.
 #
 # Sabota só uma CÓPIA extraída do SHA (git archive), fora do workspace. Cada par tem o seu arquivo de fonte (ARQS_REL): a
 # sabotagem é a troca de um trecho de UMA linha, com contagem exata de 1 antes da troca. O executável do alvo tem de mudar de
