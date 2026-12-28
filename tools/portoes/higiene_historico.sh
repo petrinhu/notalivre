@@ -21,8 +21,13 @@ fi
 # sai rc 0 com este escopo. Na cópia do espelho (clone da worktree), um branch remoto que não foi buscado localmente
 # não entra no espelho e entra no CI. Não há paridade total, e isso fica registrado aqui.
 LOG="$(mktemp "${TMPDIR:-/var/tmp}/historico.XXXXXX")" || exit 1
-trap 'rm -f -- "$LOG"' EXIT
-gitleaks git "$RAIZ" --config "$CFG" --redact --no-banner --no-color --exit-code 1 --log-opts="--branches --remotes --tags HEAD" > "$LOG" 2>&1
+# By default git shows nothing of a merge commit: `remerge` shows what was written inside it. It has to write
+# temporary objects, and the CI mounts RAIZ read-only: they go to a folder of their own.
+OBJETOS="$(mktemp -d "${TMPDIR:-/var/tmp}/objetos.XXXXXX")" || exit 1
+trap 'rm -rf -- "$LOG" "$OBJETOS"' EXIT
+GIT_ALTERNATE_OBJECT_DIRECTORIES="$(git -C "$RAIZ" rev-parse --path-format=absolute --git-path objects 2>/dev/null)" \
+GIT_OBJECT_DIRECTORY="$OBJETOS" \
+    gitleaks git "$RAIZ" --config "$CFG" --redact --no-banner --no-color --exit-code 1 --log-opts="--full-history --diff-merges=remerge --branches --remotes --tags HEAD" > "$LOG" 2>&1
 rc=$?
 cat "$LOG"
 lidos="$(grep -oE '[0-9]+ commits scanned' "$LOG" | tail -n 1 | grep -oE '^[0-9]+')"
@@ -32,6 +37,10 @@ if [ "$rc" -ne 0 ]; then
 fi
 if [ -z "$lidos" ] || [ "$lidos" -lt 1 ]; then
     echo "REPROVA: piso de varredura: commits_lidos=${lidos:-ausente} (zero commit lido é falso verde, L-36)"
+    exit 1
+fi
+if grep -q 'stderr is not empty' "$LOG"; then
+    echo "REPROVA: o git falhou no meio: o gitleaks para ali e sai com rc 0 (histórico incompleto)"
     exit 1
 fi
 echo "commits_lidos=$lidos gitleaks_rc=$rc"
