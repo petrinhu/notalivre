@@ -41,7 +41,8 @@ SELECIONA = False  # True: run only the test files that cite what changed
 # The link graph of tests/integracao/banco, and what builds and runs those tests.
 BANCO = ("CMake*", "src/foundation/", "src/mid/CMakeLists.txt", "src/mid/persistencia/",
          "src/mid/include/nl/mid/persistencia/", "tests/CMakeLists.txt", "tests/cmake/",
-         "tests/integracao/", "tools/conteiner/", "tools/ci/", "third_party/")
+         "tests/funcoes_fora_do_ctest.txt", "tests/integracao/", "tools/conteiner/", "tools/ci/",
+         "tools/portoes/", "third_party/")
 FERRAMENTAS = ("tools/", "flatpak/", "tests/", "**/*.sh", ".gitleaks.toml")
 # Output: the job whose green proves it, and the only paths that call for it (none: any code).
 SAIDAS = {"testes": ("nativo", ()), "banco": ("banco", BANCO),
@@ -145,6 +146,8 @@ def pedidos_desde(base: str, leitores: dict[str, str], so: tuple[str, ...]) -> s
              "--", ".github/"):
         raise RodaTudo(f".github/ was touched after {base}")
     nomes = mudados(f"{base}..HEAD")
+    if any(casa(n, (".github/",)) for n in nomes):  # a change made in the merge commit itself
+        raise RodaTudo(f".github/ differs from {base}")
     if so:
         return {"tudo"} if any(casa(n, so) and not casa(n, FORA) for n in nomes) else set()
     return set().union(*(testes_de(nome, leitores) for nome in nomes))
@@ -193,6 +196,9 @@ def avaliar(trabalho: str, so: tuple[str, ...] = ()) -> tuple[str, str, str]:
 def decidir(env) -> dict[str, str]:
     evento = env.get("GITHUB_EVENT_NAME", "")
     fecha, motivo = env.get("MODO") == "completo", evento  # only a manual run has MODO
+    # A lighter green run there would stand beside the pushes that close, with the same name.
+    if evento == "workflow_dispatch" and re.match(r"refs/(tags/|heads/(main$|onda-))", env.get("GITHUB_REF", "")):
+        fecha = True
     if evento == "push":  # ci.yml limits it to onda-*, main and tags
         pedidos, porque, _ = avaliar("fechamento")
         fecha, motivo = bool(pedidos), f"{motivo}; fechamento: {porque}"

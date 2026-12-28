@@ -67,11 +67,11 @@ class TesteCiModo(unittest.TestCase):
         return subprocess.run([sys.executable, "-I", str(SCRIPT), comando], cwd=self.raiz,
                               env={**self.env, **env}, capture_output=True, text=True)
 
-    def ligadas(self, evento, *runs, api=True):
+    def ligadas(self, evento, *runs, api=True, ref="refs/heads/onda-3"):
         """Outputs that came out `true`; the four have to be written."""
         (self.base / "runs").write_text(json.dumps(list(runs) if api else None), encoding="utf-8")
         (self.base / "out").write_text("", encoding="utf-8")
-        feito = self.rodar("decidir", GITHUB_EVENT_NAME=evento, GITHUB_REF="refs/heads/onda-3",
+        feito = self.rodar("decidir", GITHUB_EVENT_NAME=evento, GITHUB_REF=ref, MODO="testes",
                            GITHUB_OUTPUT=str(self.base / "out"))
         self.assertEqual(feito.returncode, 0, feito.stderr)
         linhas = (self.base / "out").read_text(encoding="utf-8").splitlines()
@@ -114,6 +114,28 @@ class TesteCiModo(unittest.TestCase):
         self.commit(".github/workflows/ci.yml")
         self.git("revert", "--no-edit", "HEAD")
         self.assertEqual(self.ligadas("push", self.run_verde(self.provado, fechamento=True)), set(SAIDAS))
+
+    def test_ci_touched_only_in_the_merge_commit_voids_the_proof(self):
+        self.git("switch", "-q", "-c", "fatia")
+        self.commit("docs/a.md")
+        self.git("switch", "-q", "onda-3")
+        self.git("merge", "-q", "--no-ff", "--no-commit", "fatia")
+        self.commit(".github/workflows/ci.yml")
+        self.assertEqual(self.ligadas("pull_request", self.run_verde(self.provado)),
+                         {"testes", "banco", "ferramentas"})
+
+    def test_manual_run_always_closes_where_the_proof_is_reused(self):
+        for ref, fecha in (("refs/heads/onda-3", True), ("refs/heads/main", True), ("refs/tags/v1.0", True),
+                           ("refs/heads/fatia/x", False), ("refs/heads/main-x", False)):
+            with self.subTest(ref=ref):
+                self.assertEqual("fechamento" in self.ligadas("workflow_dispatch", ref=ref), fecha)
+
+    def test_gates_that_the_database_job_runs(self):
+        for nome in ("tools/portoes/x.py", "tests/funcoes_fora_do_ctest.txt"):
+            with self.subTest(nome=nome):
+                provado = self.git("rev-parse", "HEAD")
+                self.commit(nome)
+                self.assertIn("banco", self.ligadas("pull_request", self.run_verde(provado)))
 
     def test_api_error_runs_everything(self):
         self.assertEqual(self.ligadas("push", api=False), set(SAIDAS))

@@ -1584,7 +1584,8 @@ jobs:
       - run: echo "full closing proven at $NL_HEAD_SHA"
 
   # The only check to require in the branch protection: fails when a job failed, was cancelled or was skipped without
-  # `modo` having decided it.
+  # `modo` having decided it. A green `final` in a PR is not a closing: before the PR of a wave to main is merged, it needs
+  # a manual run with modo=completo, or the green closing of the push to the wave branch.
   final:
     name: final
     needs: [modo, qt-cache, qt-cache-host, xsd-cache, nativo, nativo-fechamento, asan, banco, banco-fechamento, higiene, camadas, autotestes, flatpak, smoke-host, mutacao, fechamento]
