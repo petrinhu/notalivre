@@ -64,8 +64,10 @@
 #   5b3 e 5b3-c: sem efeito nas funções. Os slots novos estão em tests/integracao (job banco), fora do junitxml da unidade.
 #       Medido no run 46252445438 (SHA 7e56a3b, verde nos 20 jobs): 2215, igual a 5a67a58.
 # Flatpak: a estimativa de 1933 foi confirmada pelo medido do run 46252445438 (funcoes=1933 esperadas=1933).
-fedora45 2215
-ubuntu26.04 2215
-manjaro 2215
-mint22.3 2215
-flatpak 1933
+# 28/12/2026: saiu o tst_sanidade, 1 slot + initTestCase + cleanupTestCase: 2215 -> 2212 (medido no run 52395968000) e Flatpak 1933 -> 1930
+#   (o próximo fechamento mede).
+fedora45 2212
+ubuntu26.04 2212
+manjaro 2212
+mint22.3 2212
+flatpak 1930
