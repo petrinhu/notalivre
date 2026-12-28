@@ -10,7 +10,9 @@
 #   H4 chave privada commitada reprova e o rc 1 do gitleaks chega ao veredito;
 #   H5 clone raso (--depth 1) com commits reprova: o piso não pega histórico incompleto (NL-3.E, revisão);
 #   H6 segredo só em HEAD destacado (nenhum branch nem tag aponta para ele) reprova (NL-3.E, revisão r2);
-#   H7 segredo só em tag, com branches limpos, reprova (NL-3.E, revisão r2).
+#   H7 segredo só em tag, com branches limpos, reprova (NL-3.E, revisão r2);
+#   H8 a secret that only the merge commit has (written while resolving a conflict) fails;
+#   H9 a history that git cannot read to the end fails, although gitleaks exits 0 with commits read.
 # Uso: autoteste_historico.sh   (sem argumentos; roda no contêiner de higiene)
 set -u
 
@@ -113,6 +115,31 @@ git -C "$H7" "${GIT_AUT[@]}" commit -q -m "test: segredo na tag" || { echo "ABOR
 git -C "$H7" tag v1
 git -C "$H7" checkout -q main
 controle h7-so-em-tag 1 'REPROVA: gitleaks rc=1' "$H7"
+
+# H8: neither parent has the secret; without `remerge`, git shows nothing of a merge commit.
+H8="$TMP/h8"; git init -q -b main "$H8"
+printf '%s\n' "$CFG" > "$H8/.gitleaks.toml"
+echo limpo > "$H8/a.txt"; git -C "$H8" add a.txt
+git -C "$H8" "${GIT_AUT[@]}" commit -q -m "test: pai 1" || { echo "ABORTA: pai 1 H8"; exit 1; }
+PAI2="$(git -C "$H8" "${GIT_AUT[@]}" commit-tree -p HEAD -m "test: pai 2" "HEAD^{tree}")" || { echo "ABORTA: pai 2 H8"; exit 1; }
+grava_chave "$H8/chave.txt"; git -C "$H8" add chave.txt
+MESCLA="$(git -C "$H8" "${GIT_AUT[@]}" commit-tree -p HEAD -p "$PAI2" -m "test: segredo na mescla" "$(git -C "$H8" write-tree)")" || { echo "ABORTA: mescla H8"; exit 1; }
+git -C "$H8" update-ref refs/heads/main "$MESCLA"
+controle h8-so-no-commit-de-mescla 1 'REPROVA: gitleaks rc=1' "$H8"
+
+# H9: the blob of the oldest of 200 commits is missing. git fails only at the end, after gitleaks read the others.
+H9="$TMP/h9"; git init -q -b main "$H9"
+printf '%s\n' "$CFG" > "$H9/.gitleaks.toml"
+echo primeiro > "$H9/a0.txt"; git -C "$H9" add a0.txt
+git -C "$H9" "${GIT_AUT[@]}" commit -q -m "test: 0" || { echo "ABORTA: commit 0 H9"; exit 1; }
+for i in $(seq 1 200); do
+    printf 'commit refs/heads/main\ncommitter t <t@invalid> %s +0000\ndata 1\nx\n' "$((4000000000 + i))"
+    if [ "$i" -eq 1 ]; then echo "from refs/heads/main^0"; fi
+    printf 'M 100644 inline a%s.txt\ndata <<FIM\n%s\nFIM\n\n' "$i" "$(seq 1 3000)"
+done | git -C "$H9" fast-import --quiet || { echo "ABORTA: historico H9"; exit 1; }
+BLOB="$(git -C "$H9" rev-parse main:a0.txt)"
+rm -f -- "$H9/.git/objects/${BLOB:0:2}/${BLOB:2}"
+controle h9-git-falha-no-meio 1 'REPROVA: o git falhou no meio' "$H9"
 
 echo "FALHAS=$FALHAS"
 [ "$FALHAS" -eq 0 ] || { echo "AUTOTESTE HISTORICO: REPROVADO"; exit 1; }
