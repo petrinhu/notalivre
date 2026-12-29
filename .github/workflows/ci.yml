@@ -1029,6 +1029,9 @@ jobs:
 
       - name: Segredos no histórico (gitleaks git)
         id: segredos_historico
+        # The push already scanned this commit (secret-scan.yml, or this job on onda-*). In a PR it runs only for a fork,
+        # or for a branch older than secret-scan.yml.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || hashFiles('.github/workflows/secret-scan.yml') == ''
         # O contêiner roda como root sobre um workspace de outro dono (L-49): o safe.directory vai dentro dele.
         # NL-3.E: o portão tem piso (zero commit lido reprova); o autoteste dele roda logo abaixo.
         run: |
